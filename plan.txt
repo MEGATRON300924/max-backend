@@ -1052,3 +1052,11 @@ FAMILY ROUTING TYPECHECK HOTFIX — 2026-11-26
 - Fixed the TypeScript TS7006 error in sendFamilyMessage by explicitly typing the MAX Home roster member used by the recipient lookup.
 - This is a compile-time annotation only; recipient resolution, authorization checks, message confirmation and delivery behavior are unchanged.
 - CI validation pending on fix/family-roster-typecheck. No merge or new deployment performed.
+
+
+## MAX Live Mode voice context — 2026-12-01
+- Voice conversation endpoint accepts the X-MAX-Interaction-Mode header with allow-listed values voice/live; unknown values safely fall back to voice.
+- Live requests persist interactionMode=live_voice in user and assistant message metadata.
+- The orchestrator receives a dedicated MAX Live Mode system context explaining that the transcript is direct speech addressed to MAX, and that responses should be concise and speakable.
+- The prompt explicitly prohibits MAX from claiming to visually see or biometrically identify the physical speaker.
+- This is interaction-mode awareness, not yet a real-time streaming voice session or speaker identity verification.
