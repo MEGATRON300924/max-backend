@@ -2,15 +2,18 @@ import { Router } from 'express';
 import { requireAuth } from '../middleware/auth.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
+import { maxAuthService } from '../services/max-auth.service.js';
 
 export const profileRouter = Router();
 
 profileRouter.get('/', requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = await resolveEcosystemUser(req.auth!);
+    const authProfile = await maxAuthService.profile<{ user?: { country?: string | null } }>(user.authSubject);
     res.json({
       data: {
         id: user.id,
+        country: authProfile.user?.country ?? null,
         authSubject: user.authSubject,
         email: user.email,
         displayName: user.displayName,
