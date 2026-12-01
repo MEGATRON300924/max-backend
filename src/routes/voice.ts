@@ -70,7 +70,7 @@ voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (r
       'Respond naturally as a voice assistant: conversational, clear, concise, and easy to understand when spoken aloud. Avoid markdown tables, long headings, and unnecessary formatting.',
       'Answer the spoken request directly. If the transcript is incomplete, ambiguous, or appears to contain recognition errors, ask the user to repeat or clarify instead of guessing.',
       'Do not claim to see the user, identify their voice, or know who is physically speaking beyond the authenticated MAX account context.'
-    ].join('\\n') : undefined;
+    ].join('\n') : undefined;
     const generated = await orchestrate({ ...user }, conversation.id, turns, transcript.text, liveModeContext);
     const assistantMetadata = { input: isLiveMode ? 'live_voice' : 'voice', interactionMode, intent: generated.intent, tools: generated.tools, confirmations: jsonMetadata(generated.confirmations), interactionId: generated.interactionId };
     const assistantMessage = await prisma.message.create({ data: { conversationId: conversation.id, role: 'ASSISTANT', content: generated.text, provider: generated.provider, model: generated.model, metadata: assistantMetadata } });
