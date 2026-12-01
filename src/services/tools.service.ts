@@ -71,7 +71,7 @@ export type MaxTool = {
 
 const githubFileInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), path: z.string().trim().min(1).max(400), ref: z.string().trim().max(200).optional() });
 const githubRepositoryInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100) });
-const integrationConnectInput = z.object({ provider: z.enum(['google', 'spotify', 'discord', 'microsoft', 'github']) });
+const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github']) });
 const githubPullRequestInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), baseBranch: z.string().trim().min(1).max(200), branchName: z.string().trim().min(1).max(200), title: z.string().trim().min(1).max(250), body: z.string().max(10000).default(''), files: z.array(z.object({ path: z.string().min(1).max(400), content: z.string().max(100000) })).min(1).max(30) });
 
 const memoryInput = z.object({
@@ -163,6 +163,8 @@ const googleIdInput = z.object({ id: z.string().trim().min(1).max(500) });
 const googleDriveListInput = z.object({ q: z.string().max(2000).optional(), pageSize: z.number().int().min(1).max(100).optional(), pageToken: z.string().max(2000).optional(), orderBy: z.string().max(500).optional() });
 const googleGmailListInput = z.object({ q: z.string().max(2000).optional(), maxResults: z.number().int().min(1).max(100).optional(), pageToken: z.string().max(2000).optional() });
 const googleTasksInput = z.object({ taskListId: z.string().max(500).optional() });
+const youtubeMusicSearchInput = z.object({ q: z.string().trim().min(1).max(500), maxResults: z.number().int().min(1).max(50).optional(), pageToken: z.string().max(2000).optional() });
+const youtubeMusicPageInput = z.object({ maxResults: z.number().int().min(1).max(50).optional(), pageToken: z.string().max(2000).optional() });
 const googleYouTubeVideosInput = z.object({ videoIds: z.string().trim().min(1).max(5000) });
 const googleYouTubeSearchInput = z.object({ q: z.string().trim().min(1).max(500), type: z.enum(['video','channel','playlist']).optional(), maxResults: z.number().int().min(1).max(50).optional(), pageToken: z.string().max(2000).optional() });
 const googleContactsInput = z.object({ pageSize: z.number().int().min(1).max(1000).optional() });
@@ -443,6 +445,14 @@ const tools: MaxTool[] = [
 
 
   {
+    name: 'youtube_music.search', capability: 'music', description: 'Search the connected YouTube Music account for tracks. This searches music catalogue metadata; it does not claim playback has started.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'youtube_music_search', description: 'Search YouTube Music for a song or artist. Return matching tracks with their YouTube watch URLs for playback handoff.', parameters: { type: 'object', properties: { q: { type: 'string' }, maxResults: { type: 'number' }, pageToken: { type: 'string' } }, required: ['q'] } }
+  },
+  {
+    name: 'youtube_music.playlists', capability: 'music', description: 'List playlists from the connected YouTube Music account.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'youtube_music_playlists', description: 'List the user YouTube Music playlists.', parameters: { type: 'object', properties: { maxResults: { type: 'number' }, pageToken: { type: 'string' } } } }
+  },
+  {
     name: 'spotify.me', capability: 'music', description: 'Read the connected Spotify profile.', enabled: true, requiresConfirmation: false,
     declaration: { name: 'spotify_me', description: 'Get the connected Spotify profile.', parameters: { type: 'object', properties: {} } }
   },
@@ -688,6 +698,8 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'google.youtube.videos') return googleYouTubeVideosInput.parse(input);
   if (name === 'google.contacts.list') return googleContactsInput.parse(input);
   if (name === 'google.youtube.search') return googleYouTubeSearchInput.parse(input);
+  if (name === 'youtube_music.search') return youtubeMusicSearchInput.parse(input);
+  if (name === 'youtube_music.playlists') return youtubeMusicPageInput.parse(input);
   if (name === 'google.sheets.get') return googleSheetInput.parse(input);
   if (name === 'google.sheets.update') return googleSheetWriteInput.parse(input);
   if (name === 'spotify.top.artists' || name === 'spotify.top.tracks') return spotifyTopInput.parse(input);
@@ -740,6 +752,7 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       const { provider } = integrationConnectInput.parse(input);
       const connectPaths: Record<z.infer<typeof integrationConnectInput>['provider'], string> = {
         google: '/connected-accounts/google/calendar/connect',
+        youtube_music: '/connected-accounts/google/youtube-music/connect',
         spotify: '/connected-accounts/spotify/connect',
         discord: '/connected-accounts/discord/connect',
         microsoft: '/connected-accounts/microsoft/connect',
