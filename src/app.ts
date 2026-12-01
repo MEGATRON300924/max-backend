@@ -49,7 +49,7 @@ app.use(cors({ origin: corsOrigins, credentials: true }));
 app.use(express.json({
   limit: '2mb',
   verify: (req, _res, buffer) => {
-    if (req.url?.startsWith(`${env.API_PREFIX}/discord/interactions`)) {
+    if (req.url?.startsWith(`${env.API_PREFIX}/discord/interactions`) || req.url?.startsWith(`${env.API_PREFIX}/pay/webhook`)) {
       (req as express.Request & { rawBody?: Buffer }).rawBody = Buffer.from(buffer);
     }
   }
