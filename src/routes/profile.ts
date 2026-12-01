@@ -9,11 +9,11 @@ export const profileRouter = Router();
 profileRouter.get('/', requireAuth, async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = await resolveEcosystemUser(req.auth!);
-    const authProfile = await maxAuthService.profile<{ user?: { country?: string | null } }>(user.authSubject);
+    const authProfile = await maxAuthService.profile<{ profile?: { country?: string | null } }>(user.authSubject);
     res.json({
       data: {
         id: user.id,
-        country: authProfile.user?.country ?? null,
+        country: authProfile.profile?.country ?? null,
         authSubject: user.authSubject,
         email: user.email,
         displayName: user.displayName,
