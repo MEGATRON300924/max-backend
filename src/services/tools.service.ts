@@ -175,6 +175,7 @@ const googleGmailModifyInput = z.object({ messageId: z.string().trim().min(1).ma
 const googleSheetWriteInput = z.object({ spreadsheetId: z.string().trim().min(1).max(500), range: z.string().trim().min(1).max(1000), values: z.array(z.array(z.unknown())).max(10000), valueInputOption: z.string().max(100).optional() });
 const spotifyTimeRange = z.enum(['short_term', 'medium_term', 'long_term']).optional();
 const spotifyTopInput = z.object({ timeRange: spotifyTimeRange, limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).max(1000).optional() });
+const spotifySearchInput = z.object({ q: z.string().trim().min(1).max(300), limit: z.number().int().min(1).max(50).optional() });
 const spotifyRecentlyPlayedInput = z.object({ limit: z.number().int().min(1).max(50).optional() });
 const spotifyPageInput = z.object({ limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).max(10000).optional() });
 const browserSearchInput = z.object({ query: z.string().trim().min(1).max(1000), maxResults: z.number().int().min(1).max(10).optional() });
@@ -453,6 +454,9 @@ const tools: MaxTool[] = [
     declaration: { name: 'youtube_music_playlists', description: 'List the user YouTube Music playlists.', parameters: { type: 'object', properties: { maxResults: { type: 'number' }, pageToken: { type: 'string' } } } }
   },
   {
+    name: 'spotify.search', capability: 'music', description: 'Search the connected Spotify catalogue for tracks, artists, or albums.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'spotify_search', description: 'Search Spotify for a track, artist, or album and return playback URIs.', parameters: { type: 'object', properties: { q: { type: 'string' }, limit: { type: 'number' } }, required: ['q'] } },
+  {
     name: 'spotify.me', capability: 'music', description: 'Read the connected Spotify profile.', enabled: true, requiresConfirmation: false,
     declaration: { name: 'spotify_me', description: 'Get the connected Spotify profile.', parameters: { type: 'object', properties: {} } }
   },
@@ -703,6 +707,7 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'google.sheets.get') return googleSheetInput.parse(input);
   if (name === 'google.sheets.update') return googleSheetWriteInput.parse(input);
   if (name === 'spotify.top.artists' || name === 'spotify.top.tracks') return spotifyTopInput.parse(input);
+  if (name === 'spotify.search') return spotifySearchInput.parse(input);
   if (name === 'spotify.recently-played') return spotifyRecentlyPlayedInput.parse(input);
   if (name === 'spotify.saved-tracks' || name === 'spotify.playlists') return spotifyPageInput.parse(input);
   if (name === 'spotify.play') return spotifyPlayInput.parse(input);
@@ -954,6 +959,9 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       // The current MAX Auth internal API does not expose the user's playlist collection.
       // Until that endpoint is implemented, return a truthful search-based fallback instead of pretending this lists personal playlists.
       result = { success: true, tool: name, source: 'youtube_search', note: 'Personal YouTube Music playlists are not yet available through the connected-account API. Showing public playlist search results instead.', ...(await maxAuthGoogleRequest(context.userId, '/youtube/search', { query: { q: 'music playlists', type: 'playlist', maxResults: data.maxResults, pageToken: data.pageToken } })) as object };
+    } else if (name === 'spotify.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof spotifySearchInput>;
+      result = { success: true, tool: name, ...(await maxAuthSpotifyRequest(context.userId, '/search', { query: data })) as object };
     } else if (name === 'spotify.me') {
       result = { success: true, tool: name, ...(await maxAuthSpotifyRequest(context.userId, '/me')) as object };
     } else if (name === 'spotify.top.artists') {
