@@ -55,6 +55,8 @@ voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (r
     if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
     const interactionMode = z.enum(['voice', 'live']).catch('voice').parse(req.get('x-max-interaction-mode') ?? 'voice');
     const isLiveMode = interactionMode === 'live';
+    const visualContextHeader = isLiveMode ? String(req.get('x-max-visual-context') ?? '').trim().slice(0, 6000) : '';
+    const visualContext = visualContextHeader.replace(/[\\u0000-\\u001f\\u007f]/g, ' ').trim();
     const transcript = await transcribeWithElevenLabs(getAudio(req), mimeType(req));
     const inputMetadata = {
       input: isLiveMode ? 'live_voice' : 'voice',
@@ -67,6 +69,11 @@ voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (r
     const liveModeContext = isLiveMode ? [
       '[MAX LIVE MODE — ACTIVE VOICE CONVERSATION]',
       'The user deliberately entered MAX Live Mode and is speaking to you through the active microphone. Treat this transcript as the user speaking directly to MAX now, not as an uploaded recording, quoted text, or a request to analyze an audio file.',
+      ...(visualContext ? [
+        '[CURRENT LIVE VISUAL CONTEXT]',
+        'The user has explicitly enabled camera or screen sharing. The following is a description generated from a recent frame of that live visual source. Use it to answer the user\'s spoken request when relevant. Treat it as potentially incomplete; do not claim to see details that are not described.',
+        visualContext
+      ] : []),
       'Respond naturally as a voice assistant: conversational, clear, concise, and easy to understand when spoken aloud. Avoid markdown tables, long headings, and unnecessary formatting.',
       'Answer the spoken request directly. If the transcript is incomplete, ambiguous, or appears to contain recognition errors, ask the user to repeat or clarify instead of guessing.',
       'Do not claim to see the user, identify their voice, or know who is physically speaking beyond the authenticated MAX account context.'
