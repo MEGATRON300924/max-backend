@@ -7,6 +7,7 @@ type PersonalizationSnapshot = {
   version?: number;
   user?: {
     displayName?: string | null;
+    country?: string | null;
     language?: string | null;
     timezone?: string | null;
     subscriptionTier?: string | null;
@@ -68,6 +69,11 @@ export async function getPersonalizationContext(userId: string, intent: string) 
   const base = await getMaxAuthPersonalizationSnapshot(userId);
 
   const context: Record<string, unknown> = {
+    user: {
+      country: base.user?.country ?? null,
+      language: base.user?.language ?? null,
+      timezone: base.user?.timezone ?? null
+    },
     profile: base.profile ?? {},
     connectedServices: (base.connectedAccounts ?? []).map((account) => ({
       provider: account.provider,
