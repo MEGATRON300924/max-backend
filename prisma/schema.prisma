@@ -794,3 +794,46 @@ model ProjectFile {
   @@map("project_files")
   @@schema("max_backend")
 }
+
+model BillingSubscription {
+  id                       String   @id @default(uuid()) @db.Uuid
+  authSubject              String   @unique @map("auth_subject")
+  email                    String
+  plan                     String
+  interval                 String
+  status                   String   @default("ACTIVE")
+  provider                 String   @default("PAYSTACK")
+  providerSubscriptionCode String?  @unique @map("provider_subscription_code")
+  providerCustomerCode     String?  @map("provider_customer_code")
+  currentPeriodStart       DateTime @map("current_period_start")
+  currentPeriodEnd         DateTime @map("current_period_end")
+  cancelAtPeriodEnd        Boolean  @default(false) @map("cancel_at_period_end")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  @@index([status, currentPeriodEnd])
+  @@map("billing_subscriptions")
+  @@schema("max_backend")
+}
+
+model BillingPayment {
+  id               String    @id @default(uuid()) @db.Uuid
+  authSubject      String    @map("auth_subject")
+  email            String
+  plan             String
+  interval         String
+  amountKobo       Int       @map("amount_kobo")
+  currency         String    @default("NGN")
+  providerReference String   @unique @map("provider_reference")
+  status           String    @default("PENDING")
+  checkoutUrl      String?   @map("checkout_url")
+  paidAt           DateTime? @map("paid_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@index([authSubject, createdAt])
+  @@index([status, createdAt])
+  @@map("billing_payments")
+  @@schema("max_backend")
+}
+
