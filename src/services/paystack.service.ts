@@ -193,10 +193,38 @@ export async function verifyPaystackCheckout(authSubject: string, reference: str
 
 export function verifyPaystackWebhook(req: Request) {
   const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
-  const signature = req.header('x-paystack-signature');
-  if (!rawBody || !signature) return false;
-  const expected = createHmac('sha512', requireSecret()).update(rawBody).digest('hex');
-  const supplied = Buffer.from(signature, 'utf8');
+  if (!rawBody) return false;
+
+  // Current Paystack signing-secret format: timestamped HMAC over t.<timestamp>.<raw body>.
+  const modernHeader = req.header('paystack-signature');
+  if (modernHeader && env.PAYSTACK_WEBHOOK_SECRET) {
+    const parts = new Map<string, string[]>();
+    for (const part of modernHeader.split(',')) {
+      const separator = part.indexOf('=');
+      if (separator < 1) continue;
+      const key = part.slice(0, separator).trim();
+      const value = part.slice(separator + 1).trim();
+      parts.set(key, [...(parts.get(key) ?? []), value]);
+    }
+    const timestamp = Number(parts.get('t')?.[0]);
+    if (!Number.isFinite(timestamp) || Math.abs(Math.floor(Date.now() / 1000) - timestamp) > 300) return false;
+    const signed = Buffer.concat([Buffer.from('t.' + timestamp + '.', 'utf8'), rawBody]);
+    const expected = createHmac('sha512', env.PAYSTACK_WEBHOOK_SECRET).update(signed).digest('hex');
+    const signatures = parts.get('v1') ?? [];
+    return signatures.some((entry) => {
+      const separator = entry.indexOf(':');
+      const candidate = separator >= 0 ? entry.slice(separator + 1) : entry;
+      const supplied = Buffer.from(candidate, 'utf8');
+      const expectedBuffer = Buffer.from(expected, 'utf8');
+      return supplied.length === expectedBuffer.length && timingSafeEqual(supplied, expectedBuffer);
+    });
+  }
+
+  // Backward-compatible signature while the account still sends X-Paystack-Signature.
+  const legacyHeader = req.header('x-paystack-signature');
+  if (!legacyHeader || !env.PAYSTACK_SECRET_KEY) return false;
+  const expected = createHmac('sha512', env.PAYSTACK_SECRET_KEY).update(rawBody).digest('hex');
+  const supplied = Buffer.from(legacyHeader, 'utf8');
   const expectedBuffer = Buffer.from(expected, 'utf8');
   return supplied.length === expectedBuffer.length && timingSafeEqual(supplied, expectedBuffer);
 }
