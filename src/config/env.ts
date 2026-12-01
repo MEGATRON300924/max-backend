@@ -49,7 +49,15 @@ const schema = z.object({
   GITHUB_APP_PRIVATE_KEY: z.string().optional(),
   GITHUB_APP_INSTALLATION_ID: z.string().optional(),
   GITHUB_ALLOWED_OWNERS: z.string().default(''),
-  GITHUB_ALLOWED_AUTH_SUBJECTS: z.string().default('')
+  GITHUB_ALLOWED_AUTH_SUBJECTS: z.string().default(''),
+  PAYSTACK_SECRET_KEY: z.string().optional(),
+  PAYSTACK_PUBLIC_KEY: z.string().optional(),
+  PAYSTACK_CALLBACK_URL: z.string().url().optional(),
+  PAYSTACK_PLAN_CODE_STUDENT_MONTHLY: z.string().optional(),
+  PAYSTACK_PLAN_CODE_PLUS_MONTHLY: z.string().optional(),
+  PAYSTACK_PLAN_CODE_PRO_MONTHLY: z.string().optional(),
+  PAYSTACK_PLAN_CODE_ULTRA_MONTHLY: z.string().optional(),
+  PAYSTACK_PLAN_CODE_ONE_MONTHLY: z.string().optional()
 });
 
 const parsed = schema.safeParse(process.env);
