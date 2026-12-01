@@ -68,6 +68,7 @@ model EcosystemUser {
   homeMemberships  HomeMember[]
 
   projectWorkspaces ProjectWorkspace[]
+  schoolMemberships SchoolMembership[]
 
   @@index([email])
   @@map("ecosystem_users")
