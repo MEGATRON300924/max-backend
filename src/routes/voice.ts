@@ -55,10 +55,11 @@ voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (r
     if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
     const interactionMode = z.enum(['voice', 'live']).catch('voice').parse(req.get('x-max-interaction-mode') ?? 'voice');
     const isLiveMode = interactionMode === 'live';
-    const transcript = await transcribeWithElevenLabs(getAudio(req), mimeType(req));
+    const transcript = await transcribeWithElevenLabs(getAudio(req), mimeType(req), { focusPrimarySpeaker: isLiveMode });
     const inputMetadata = {
       input: isLiveMode ? 'live_voice' : 'voice',
       interactionMode,
+      ...(transcript.speakerFocus ? { speakerFocus: transcript.speakerFocus } : {}),
       sttProvider: 'elevenlabs',
       sttModel: env.ELEVENLABS_STT_MODEL
     };
