@@ -7,6 +7,7 @@ Paystack is the NGN payment provider for Nigerian MAX subscriptions. Internation
 Configure these on the MAX backend hosting service. Never expose the secret key to a browser or desktop client.
 
 - `PAYSTACK_SECRET_KEY`: Paystack test secret key during development; live key only after acceptance testing.
+- `PAYSTACK_WEBHOOK_SECRET`: current Paystack webhook signing secret (`whsec_...`) from Developers > API configuration. The integration also supports the legacy `x-paystack-signature` while it remains enabled.
 - `PAYSTACK_PUBLIC_KEY`: optional client-side key if a future popup integration is used. The current flow uses Paystack's hosted authorization URL.
 - `PAYSTACK_CALLBACK_URL`: optional HTTPS URL in the MAX web app to receive the browser redirect.
 - `PAYSTACK_PLAN_CODE_STUDENT_MONTHLY`
