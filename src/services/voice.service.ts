@@ -21,20 +21,110 @@ function assertAudio(audio: Buffer) {
   if (audio.length > env.ELEVENLABS_MAX_AUDIO_BYTES) throw new ApiError(413, 'AUDIO_TOO_LARGE', 'The audio file is too large');
 }
 
-export async function transcribeWithElevenLabs(audio: Buffer, mimeType = 'audio/webm') {
+
+type ElevenLabsWord = {
+  text: string;
+  type?: 'word' | 'spacing' | 'audio_event' | string;
+  speaker_id?: string | null;
+  start?: number | null;
+  end?: number | null;
+};
+
+type SpeakerFocusResult = {
+  applied: boolean;
+  speakerCount: number;
+  selectedSpeakerId: string | null;
+  excludedSpeakerCount: number;
+};
+
+/**
+ * Keeps the most prominent diarized speaker for a Live Mode turn.
+ * This is speaker separation, not voice identity verification.
+ */
+export function focusTranscriptOnPrimarySpeaker(
+  body: { text?: string; words?: ElevenLabsWord[] }
+): { text: string; speakerFocus: SpeakerFocusResult } {
+  const words = Array.isArray(body.words) ? body.words : [];
+  const speakerCounts = new Map<string, number>();
+  const firstSeen = new Map<string, number>();
+
+  words.forEach((word, index) => {
+    if (word.type !== 'word' || !word.text?.trim() || !word.speaker_id) return;
+    speakerCounts.set(word.speaker_id, (speakerCounts.get(word.speaker_id) ?? 0) + 1);
+    if (!firstSeen.has(word.speaker_id)) firstSeen.set(word.speaker_id, index);
+  });
+
+  const ranked = [...speakerCounts.entries()].sort((a, b) =>
+    b[1] - a[1] || (firstSeen.get(a[0]) ?? 0) - (firstSeen.get(b[0]) ?? 0)
+  );
+  const selectedSpeakerId = ranked[0]?.[0] ?? null;
+
+  if (!selectedSpeakerId || ranked.length < 2) {
+    return {
+      text: (body.text ?? '').trim(),
+      speakerFocus: {
+        applied: Boolean(selectedSpeakerId),
+        speakerCount: ranked.length,
+        selectedSpeakerId,
+        excludedSpeakerCount: 0
+      }
+    };
+  }
+
+  const selectedWords = words.filter((word) => word.speaker_id === selectedSpeakerId
+    && (word.type === 'word' || word.type === 'spacing'));
+  let text = '';
+  for (const word of selectedWords) {
+    if (word.type === 'spacing') {
+      text += word.text;
+    } else {
+      if (text && !/\s$/.test(text)) text += ' ';
+      text += word.text;
+    }
+  }
+
+  const normalized = text.trim();
+  return {
+    text: normalized || (body.text ?? '').trim(),
+    speakerFocus: {
+      applied: Boolean(normalized),
+      speakerCount: ranked.length,
+      selectedSpeakerId,
+      excludedSpeakerCount: Math.max(0, ranked.length - 1)
+    }
+  };
+}
+
+export async function transcribeWithElevenLabs(
+  audio: Buffer,
+  mimeType = 'audio/webm',
+  options: { focusPrimarySpeaker?: boolean } = {}
+) {
   const apiKey = requireApiKey();
   assertAudio(audio);
   const form = new FormData();
   form.append('model_id', env.ELEVENLABS_STT_MODEL);
   if (env.ELEVENLABS_STT_LANGUAGE) form.append('language_code', env.ELEVENLABS_STT_LANGUAGE);
+  if (options.focusPrimarySpeaker) {
+    form.append('diarize', 'true');
+    form.append('num_speakers', '4');
+  }
   const audioBuffer = new ArrayBuffer(audio.byteLength);
   new Uint8Array(audioBuffer).set(audio);
   form.append('file', new Blob([audioBuffer], { type: mimeType }), 'max-voice.webm');
   const response = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': apiKey }, body: form });
   if (!response.ok) throw new ApiError(502, 'VOICE_STT_PROVIDER_ERROR', providerError(await response.text().catch(() => '')) || 'ElevenLabs speech recognition failed');
-  const body = await response.json() as { text?: string; language_code?: string; language_probability?: number };
+  const body = await response.json() as { text?: string; language_code?: string; language_probability?: number; words?: ElevenLabsWord[] };
   if (!body.text?.trim()) throw new ApiError(502, 'VOICE_EMPTY_TRANSCRIPT', 'ElevenLabs returned no transcript');
-  return { text: body.text.trim(), languageCode: body.language_code ?? null, languageProbability: body.language_probability ?? null };
+  const focused = options.focusPrimarySpeaker ? focusTranscriptOnPrimarySpeaker(body) : null;
+  const text = focused?.text || body.text.trim();
+  if (!text) throw new ApiError(502, 'VOICE_EMPTY_TRANSCRIPT', 'ElevenLabs returned no usable foreground speech');
+  return {
+    text,
+    languageCode: body.language_code ?? null,
+    languageProbability: body.language_probability ?? null,
+    ...(focused ? { speakerFocus: focused.speakerFocus } : {})
+  };
 }
 
 export async function synthesizeWithElevenLabs(text: string) {

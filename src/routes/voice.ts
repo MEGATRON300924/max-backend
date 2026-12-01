@@ -55,18 +55,23 @@ voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (r
     if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
     const interactionMode = z.enum(['voice', 'live']).catch('voice').parse(req.get('x-max-interaction-mode') ?? 'voice');
     const isLiveMode = interactionMode === 'live';
-    const transcript = await transcribeWithElevenLabs(getAudio(req), mimeType(req));
+    const transcript = await transcribeWithElevenLabs(getAudio(req), mimeType(req), { focusPrimarySpeaker: isLiveMode });
     const inputMetadata = {
       input: isLiveMode ? 'live_voice' : 'voice',
       interactionMode,
+      ...(transcript.speakerFocus ? { speakerFocus: transcript.speakerFocus } : {}),
       sttProvider: 'elevenlabs',
       sttModel: env.ELEVENLABS_STT_MODEL
     };
     await prisma.message.create({ data: { conversationId: conversation.id, role: 'USER', content: transcript.text, metadata: inputMetadata } });
     const turns = turnsFromConversation([...conversation.messages.filter((m) => m.role === 'USER' || m.role === 'ASSISTANT'), { role: 'USER', content: transcript.text }]);
+    const speakerFocusInstruction = transcript.speakerFocus?.applied
+      ? `Speaker focus selected the most prominent detected speaker (${transcript.speakerFocus.selectedSpeakerId}) from ${transcript.speakerFocus.speakerCount} detected speakers and excluded ${transcript.speakerFocus.excludedSpeakerCount} other speaker track(s). Treat the filtered transcript as the user's foreground speech, but ask for repetition if it seems incomplete.`
+      : 'Speaker diarization did not confidently isolate one speaker. Treat the transcript cautiously and ask the user to repeat if background speech may have interfered.';
     const liveModeContext = isLiveMode ? [
       '[MAX LIVE MODE — ACTIVE VOICE CONVERSATION]',
       'The user deliberately entered MAX Live Mode and is speaking to you through the active microphone. Treat this transcript as the user speaking directly to MAX now, not as an uploaded recording, quoted text, or a request to analyze an audio file.',
+      speakerFocusInstruction,
       'Respond naturally as a voice assistant: conversational, clear, concise, and easy to understand when spoken aloud. Avoid markdown tables, long headings, and unnecessary formatting.',
       'Answer the spoken request directly. If the transcript is incomplete, ambiguous, or appears to contain recognition errors, ask the user to repeat or clarify instead of guessing.',
       'Do not claim to see the user, identify their voice, or know who is physically speaking beyond the authenticated MAX account context.'
