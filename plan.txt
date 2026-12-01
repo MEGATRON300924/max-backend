@@ -1060,3 +1060,11 @@ FAMILY ROUTING TYPECHECK HOTFIX — 2026-11-26
 - The orchestrator receives a dedicated MAX Live Mode system context explaining that the transcript is direct speech addressed to MAX, and that responses should be concise and speakable.
 - The prompt explicitly prohibits MAX from claiming to visually see or biometrically identify the physical speaker.
 - This is interaction-mode awareness, not yet a real-time streaming voice session or speaker identity verification.
+
+
+## Live Mode primary-speaker focus — 2026-12-01
+- Live Mode only enables ElevenLabs batch diarization (diarize=true, num_speakers=4) so word-level speaker IDs are returned.
+- Added a primary-speaker transcript selector: counts diarized spoken words, selects the most prominent speaker (earliest speaker breaks ties), and reconstructs that speaker's words while excluding other detected speakers.
+- Non-Live voice messages continue using the configured STT model without diarization.
+- Speaker-focus metadata records whether selection was applied, the number of detected speakers, the selected ephemeral speaker ID, and the number of other speaker tracks excluded.
+- This is diarization-based transcript filtering, not acoustic source separation or guaranteed foreground isolation. Overlapping speech, equal-length turns, or incorrect diarization can still confuse the selection; the implementation falls back to the provider transcript if speaker labels are absent.
