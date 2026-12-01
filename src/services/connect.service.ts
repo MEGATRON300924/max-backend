@@ -14,6 +14,7 @@ async function authUserRequest<T>(token: string, path: string, init: RequestInit
 const providerPaths: Record<string, string> = {
   spotify: '/connected-accounts/spotify/connect',
   google: '/connected-accounts/google/calendar/connect',
+  youtube_music: '/connected-accounts/google/youtube-music/connect',
   discord: '/connected-accounts/discord/connect'
 };
 
