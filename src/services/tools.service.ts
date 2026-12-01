@@ -944,6 +944,16 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'google.youtube.search') {
       const data = validateToolInput(name, input) as z.infer<typeof googleYouTubeSearchInput>;
       result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/youtube/search', { query: data })) as object };
+    } else if (name === 'youtube_music.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof youtubeMusicSearchInput>;
+      // YouTube Music catalog lookup uses the authenticated Google YouTube API.
+      // This returns candidate video metadata/URLs; playback must be handed to a client player.
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/youtube/search', { query: { q: data.q, type: 'video', maxResults: data.maxResults, pageToken: data.pageToken } })) as object };
+    } else if (name === 'youtube_music.playlists') {
+      const data = validateToolInput(name, input) as z.infer<typeof youtubeMusicPageInput>;
+      // The current MAX Auth internal API does not expose the user's playlist collection.
+      // Until that endpoint is implemented, return a truthful search-based fallback instead of pretending this lists personal playlists.
+      result = { success: true, tool: name, source: 'youtube_search', note: 'Personal YouTube Music playlists are not yet available through the connected-account API. Showing public playlist search results instead.', ...(await maxAuthGoogleRequest(context.userId, '/youtube/search', { query: { q: 'music playlists', type: 'playlist', maxResults: data.maxResults, pageToken: data.pageToken } })) as object };
     } else if (name === 'spotify.me') {
       result = { success: true, tool: name, ...(await maxAuthSpotifyRequest(context.userId, '/me')) as object };
     } else if (name === 'spotify.top.artists') {
