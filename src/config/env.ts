@@ -51,6 +51,7 @@ const schema = z.object({
   GITHUB_ALLOWED_OWNERS: z.string().default(''),
   GITHUB_ALLOWED_AUTH_SUBJECTS: z.string().default(''),
   PAYSTACK_SECRET_KEY: z.string().optional(),
+  PAYSTACK_WEBHOOK_SECRET: z.string().optional(),
   PAYSTACK_PUBLIC_KEY: z.string().optional(),
   PAYSTACK_CALLBACK_URL: z.string().url().optional(),
   PAYSTACK_PLAN_CODE_STUDENT_MONTHLY: z.string().optional(),
