@@ -53,14 +53,29 @@ voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (r
     const conversationId = z.string().uuid().parse(req.params.conversationId);
     const conversation = await prisma.conversation.findFirst({ where: { id: conversationId, userId: user.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
     if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
+    const interactionMode = z.enum(['voice', 'live']).catch('voice').parse(req.get('x-max-interaction-mode') ?? 'voice');
+    const isLiveMode = interactionMode === 'live';
     const transcript = await transcribeWithElevenLabs(getAudio(req), mimeType(req));
-    await prisma.message.create({ data: { conversationId: conversation.id, role: 'USER', content: transcript.text, metadata: { input: 'voice', sttProvider: 'elevenlabs', sttModel: env.ELEVENLABS_STT_MODEL } } });
+    const inputMetadata = {
+      input: isLiveMode ? 'live_voice' : 'voice',
+      interactionMode,
+      sttProvider: 'elevenlabs',
+      sttModel: env.ELEVENLABS_STT_MODEL
+    };
+    await prisma.message.create({ data: { conversationId: conversation.id, role: 'USER', content: transcript.text, metadata: inputMetadata } });
     const turns = turnsFromConversation([...conversation.messages.filter((m) => m.role === 'USER' || m.role === 'ASSISTANT'), { role: 'USER', content: transcript.text }]);
-    const generated = await orchestrate({ ...user }, conversation.id, turns, transcript.text);
-    const assistantMetadata = { input: 'voice', intent: generated.intent, tools: generated.tools, confirmations: jsonMetadata(generated.confirmations), interactionId: generated.interactionId };
+    const liveModeContext = isLiveMode ? [
+      '[MAX LIVE MODE — ACTIVE VOICE CONVERSATION]',
+      'The user deliberately entered MAX Live Mode and is speaking to you through the active microphone. Treat this transcript as the user speaking directly to MAX now, not as an uploaded recording, quoted text, or a request to analyze an audio file.',
+      'Respond naturally as a voice assistant: conversational, clear, concise, and easy to understand when spoken aloud. Avoid markdown tables, long headings, and unnecessary formatting.',
+      'Answer the spoken request directly. If the transcript is incomplete, ambiguous, or appears to contain recognition errors, ask the user to repeat or clarify instead of guessing.',
+      'Do not claim to see the user, identify their voice, or know who is physically speaking beyond the authenticated MAX account context.'
+    ].join('\n') : undefined;
+    const generated = await orchestrate({ ...user }, conversation.id, turns, transcript.text, liveModeContext);
+    const assistantMetadata = { input: isLiveMode ? 'live_voice' : 'voice', interactionMode, intent: generated.intent, tools: generated.tools, confirmations: jsonMetadata(generated.confirmations), interactionId: generated.interactionId };
     const assistantMessage = await prisma.message.create({ data: { conversationId: conversation.id, role: 'ASSISTANT', content: generated.text, provider: generated.provider, model: generated.model, metadata: assistantMetadata } });
     const speech = await synthesizeVoiceResponse(generated.text);
     await prisma.message.update({ where: { id: assistantMessage.id }, data: { metadata: { ...assistantMetadata, ttsProvider: speech.provider, ttsModel: speech.model, ttsVoiceId: speech.voiceId } } });
-    res.json({ data: { transcript, response: { messageId: assistantMessage.id, text: generated.text, provider: generated.provider, model: generated.model, intent: generated.intent, tools: generated.tools, confirmations: generated.confirmations, interactionId: generated.interactionId }, audio: { contentType: speech.contentType, base64: speech.audio.toString('base64'), provider: speech.provider, model: speech.model, voiceId: speech.voiceId, requestId: speech.requestId } } });
+    res.json({ data: { interactionMode, transcript, response: { messageId: assistantMessage.id, text: generated.text, provider: generated.provider, model: generated.model, intent: generated.intent, tools: generated.tools, confirmations: generated.confirmations, interactionId: generated.interactionId }, audio: { contentType: speech.contentType, base64: speech.audio.toString('base64'), provider: speech.provider, model: speech.model, voiceId: speech.voiceId, requestId: speech.requestId } } });
   } catch (error) { next(error); }
 });
