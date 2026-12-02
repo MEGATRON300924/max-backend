@@ -72,8 +72,17 @@ export async function getPersonalizationContext(userId: string, intent: string) 
     user: {
       country: base.user?.country ?? null,
       language: base.user?.language ?? null,
-      timezone: base.user?.timezone ?? null
+      timezone: base.user?.timezone ?? null,
+      subscriptionTier: base.user?.subscriptionTier ?? null
     },
+    studentExperience: String(base.user?.subscriptionTier ?? '').toUpperCase() === 'STUDENT'
+      ? {
+          enabled: true,
+          plan: 'STUDENT',
+          audience: 'all education levels and independent learners',
+          profile: (base.profile?.preferences as Record<string, unknown> | undefined)?.education ?? null
+        }
+      : { enabled: false },
     profile: base.profile ?? {},
     connectedServices: (base.connectedAccounts ?? []).map((account) => ({
       provider: account.provider,
