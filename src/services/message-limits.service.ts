@@ -32,7 +32,7 @@ export async function getConversationMessageLimit(userId: string, accessToken?: 
     if (!response.ok) throw new Error('MAX Auth plan lookup failed');
     const payload = await response.json() as PlanResponse;
     const limit = payload.data?.plan?.limits?.messagesPerConversation;
-    if (!Number.isSafeInteger(limit) || Number(limit) < 1) {
+    if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1) {
       throw new Error('MAX Auth returned no valid conversation message allowance');
     }
     planLimitCache.set(userId, { expiresAt: Date.now() + PLAN_LIMIT_CACHE_TTL_MS, limit: Number(limit) });
@@ -93,7 +93,7 @@ export async function createUserMessageWithinAllowance(params: {
         conversationId: params.conversationId,
         role: 'USER',
         content: params.content,
-        ...(params.metadata ? { metadata: params.metadata } : {})
+        ...(params.metadata ? { metadata: JSON.parse(JSON.stringify(params.metadata)) } : {})
       },
       ...(params.selectIdOnly ? { select: { id: true } } : {})
     });
