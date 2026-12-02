@@ -134,12 +134,19 @@ async function postGeminiInteraction(body: Record<string, unknown>) {
   let lastFailure: { status: number; message: string } | null = null;
   for (let index = 0; index < credentials.length; index += 1) {
     const credential = credentials[index];
-    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': credential.apiKey },
-      signal: AbortSignal.timeout(60_000),
-      body: JSON.stringify(withModel(body, credential.model))
-    });
+    let response: Response;
+    try {
+      response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-goog-api-key': credential.apiKey },
+        signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify(withModel(body, credential.model))
+      });
+    } catch (error) {
+      lastFailure = { status: 503, message: error instanceof Error ? error.message : 'Gemini request failed before receiving a response' };
+      if (index < credentials.length - 1) continue;
+      break;
+    }
     if (response.ok) {
       const payload = await response.json() as InteractionPayload;
       return { ...payload, model: credential.model };
@@ -206,19 +213,26 @@ async function streamGemini(
   let lastFailure: { status: number; message: string } | null = null;
   for (let index = 0; index < credentials.length; index += 1) {
     const credential = credentials[index];
-    const candidate = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'x-goog-api-key': credential.apiKey },
-      signal: AbortSignal.timeout(60_000),
-      body: JSON.stringify({ ...withModel(body, credential.model), stream: true })
-    });
+    let candidate: Response;
+    try {
+      candidate = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'x-goog-api-key': credential.apiKey },
+        signal: AbortSignal.timeout(60_000),
+        body: JSON.stringify({ ...withModel(body, credential.model), stream: true })
+      });
+    } catch (error) {
+      lastFailure = { status: 503, message: error instanceof Error ? error.message : 'Gemini stream failed before receiving a response' };
+      if (index < credentials.length - 1) continue;
+      break;
+    }
     if (candidate.ok && candidate.body) {
       response = candidate;
       selectedModel = credential.model;
       break;
     }
     const providerMessage = await candidate.text().catch(() => '');
-    lastFailure = { status: candidate.status, message: providerMessage };
+    lastFailure = { status: candidate.ok ? 502 : candidate.status, message: providerMessage || (candidate.ok ? 'Gemini returned no stream body' : '') };
     const hasNextCredential = index < credentials.length - 1;
     if (!hasNextCredential || !shouldFailover(candidate.status, providerMessage)) break;
   }
