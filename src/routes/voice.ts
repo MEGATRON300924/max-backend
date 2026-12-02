@@ -9,6 +9,7 @@ import { orchestrate } from '../services/orchestrator.service.js';
 import { transcribeWithElevenLabs } from '../services/voice.service.js';
 import { getVoiceProviderStatus, synthesizeVoiceResponse } from '../services/voice-provider.service.js';
 import { env } from '../config/env.js';
+import { assertConversationMessageAllowance, createUserMessageWithinAllowance } from '../services/message-limits.service.js';
 
 export const voiceRouter = Router();
 voiceRouter.use(requireAuth);
@@ -50,9 +51,11 @@ voiceRouter.post('/speak', async (req: AuthenticatedRequest, res, next) => {
 voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = await resolveEcosystemUser(req.auth!);
+    const accessToken = req.header('authorization')?.replace(/^Bearer\s+/i, '').trim();
     const conversationId = z.string().uuid().parse(req.params.conversationId);
     const conversation = await prisma.conversation.findFirst({ where: { id: conversationId, userId: user.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
     if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
+    await assertConversationMessageAllowance({ userId: user.id, conversationId, accessToken });
     const interactionMode = z.enum(['voice', 'live']).catch('voice').parse(req.get('x-max-interaction-mode') ?? 'voice');
     const isLiveMode = interactionMode === 'live';
     const visualContextHeader = isLiveMode ? String(req.get('x-max-visual-context') ?? '').trim().slice(0, 6000) : '';
@@ -64,7 +67,13 @@ voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (r
       sttProvider: 'elevenlabs',
       sttModel: env.ELEVENLABS_STT_MODEL
     };
-    await prisma.message.create({ data: { conversationId: conversation.id, role: 'USER', content: transcript.text, metadata: inputMetadata } });
+    await createUserMessageWithinAllowance({
+      userId: user.id,
+      conversationId: conversation.id,
+      accessToken,
+      content: transcript.text,
+      metadata: inputMetadata
+    });
     const turns = turnsFromConversation([...conversation.messages.filter((m) => m.role === 'USER' || m.role === 'ASSISTANT'), { role: 'USER', content: transcript.text }]);
     const liveModeContext = isLiveMode ? [
       '[MAX LIVE MODE — ACTIVE VOICE CONVERSATION]',
