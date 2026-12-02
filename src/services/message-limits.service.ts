@@ -23,7 +23,7 @@ export async function getConversationMessageLimit(userId: string, accessToken?: 
   }
 
   try {
-    const base = env.MAX_AUTH_API_URL.replace(/\\/+$/, '');
+    const base = env.MAX_AUTH_API_URL.replace(/\/+$/, '');
     const response = await fetch(base + '/subscriptions/me', {
       headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json' },
       cache: 'no-store',
