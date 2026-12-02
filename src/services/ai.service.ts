@@ -133,7 +133,7 @@ async function postGeminiInteraction(body: Record<string, unknown>) {
 
   let lastFailure: { status: number; message: string } | null = null;
   for (let index = 0; index < credentials.length; index += 1) {
-    const credential = credentials[index];
+    const credential = credentials[index]!;
     let response: Response;
     try {
       response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
@@ -209,10 +209,10 @@ async function streamGemini(
   if (!credentials.length) throw new ApiError(503, 'AI_NOT_CONFIGURED', 'Gemini is not configured for this feature');
 
   let response: Response | null = null;
-  let selectedModel = credentials[0].model;
+  let selectedModel = credentials[0]!.model;
   let lastFailure: { status: number; message: string } | null = null;
   for (let index = 0; index < credentials.length; index += 1) {
-    const credential = credentials[index];
+    const credential = credentials[index]!;
     let candidate: Response;
     try {
       candidate = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
