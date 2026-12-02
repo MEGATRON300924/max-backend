@@ -12,6 +12,7 @@ import { createChatImageUploadSignature, cloudinaryImageUrl, deleteCloudinaryIma
 import { assertDeviceForUser, createEvent } from '../services/event.service.js';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
+import { createUserMessageWithinAllowance } from '../services/message-limits.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
 const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100) });
@@ -628,14 +629,13 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
         || attachments.some(attachment => !attachment.mimeType.startsWith('image/'))) {
       throw new ApiError(404, 'ATTACHMENT_NOT_FOUND', 'One or more uploaded images do not belong to this conversation.');
     }
-    const userMessage = await prisma.message.create({
-      data: {
-        conversationId: conversation.id,
-        role: 'USER',
-        content: input.content,
-        metadata: { clientPlatform: clientPlatformFromRequest(req) }
-      },
-      select: { id: true }
+    const userMessage = await createUserMessageWithinAllowance({
+      userId: user.id,
+      conversationId: conversation.id,
+      accessToken: user.authAccessToken,
+      content: input.content,
+      metadata: { clientPlatform: clientPlatformFromRequest(req) },
+      selectIdOnly: true
     });
     if (input.attachmentIds.length) {
       await prisma.conversationAttachment.updateMany({
@@ -707,14 +707,13 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       ...(input.documentContext ? { documentContext: input.documentContext } : {}),
       ...(input.cloudFiles.length ? { cloudFiles: input.cloudFiles } : {})
     };
-    const userMessage = await prisma.message.create({
-      data: {
-        conversationId: conversation.id,
-        role: 'USER',
-        content: input.content,
-        ...(Object.keys(messageMetadata).length ? { metadata: messageMetadata } : {})
-      },
-      select: { id: true }
+    const userMessage = await createUserMessageWithinAllowance({
+      userId: user.id,
+      conversationId: conversation.id,
+      accessToken: user.authAccessToken,
+      content: input.content,
+      metadata: messageMetadata,
+      selectIdOnly: true
     });
     if (input.attachmentIds.length) {
       await prisma.conversationAttachment.updateMany({
