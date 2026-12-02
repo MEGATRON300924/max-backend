@@ -51,7 +51,7 @@ voiceRouter.post('/speak', async (req: AuthenticatedRequest, res, next) => {
 voiceRouter.post('/conversations/:conversationId/respond', audioParser, async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = await resolveEcosystemUser(req.auth!);
-    const accessToken = req.header('authorization')?.replace(/^Bearer\\s+/i, '').trim();
+    const accessToken = req.header('authorization')?.replace(/^Bearer\s+/i, '').trim();
     const conversationId = z.string().uuid().parse(req.params.conversationId);
     const conversation = await prisma.conversation.findFirst({ where: { id: conversationId, userId: user.id }, include: { messages: { orderBy: { createdAt: 'asc' } } } });
     if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'Conversation not found');
