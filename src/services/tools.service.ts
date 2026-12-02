@@ -456,6 +456,8 @@ const tools: MaxTool[] = [
   {
     name: 'spotify.search', capability: 'music', description: 'Search the connected Spotify catalogue for tracks, artists, or albums.', enabled: true, requiresConfirmation: false,
     declaration: { name: 'spotify_search', description: 'Search Spotify for a track, artist, or album and return playback URIs.', parameters: { type: 'object', properties: { q: { type: 'string' }, limit: { type: 'number' } }, required: ['q'] } } },
+    declaration: { name: 'spotify_search', description: 'Search Spotify for a track, artist, or album and return playback URIs.', parameters: { type: 'object', properties: { q: { type: 'string' }, limit: { type: 'number' } }, required: ['q'] } },
+  },
   {
     name: 'spotify.me', capability: 'music', description: 'Read the connected Spotify profile.', enabled: true, requiresConfirmation: false,
     declaration: { name: 'spotify_me', description: 'Get the connected Spotify profile.', parameters: { type: 'object', properties: {} } }
