@@ -44,7 +44,39 @@ type StreamResult = {
   functionCalls: GeminiFunctionCall[];
   interactionId: string | null;
   status: string | null;
+  model: string;
 };
+
+type GeminiCredential = { apiKey: string; model: string; label: string };
+
+function geminiCredentials(): GeminiCredential[] {
+  const configured: Array<GeminiCredential | null> = [
+    env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'primary' } : null,
+    env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'fallback' } : null,
+    env.GEMINI_TERTIARY_API_KEY ? { apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL, label: 'tertiary' } : null
+  ];
+  const seen = new Set<string>();
+  return configured.filter((item): item is GeminiCredential => {
+    if (!item) return false;
+    const identity = `${item.apiKey}:${item.model}`;
+    if (seen.has(identity)) return false;
+    seen.add(identity);
+    return true;
+  });
+}
+
+function shouldFailover(status: number, providerMessage: string) {
+  if ([408, 425, 429, 500, 502, 503, 504].includes(status)) return true;
+  return /RESOURCE_EXHAUSTED|QUOTA_EXCEEDED|rate.?limit|too many requests/i.test(providerMessage);
+}
+
+function providerErrorMessage(status: number, providerMessage: string, fallback: string) {
+  return providerMessage.slice(0, 500) || `${fallback} (HTTP ${status})`;
+}
+
+function withModel(body: Record<string, unknown>, model: string) {
+  return { ...body, model };
+}
 
 function extractGemini(payload: InteractionPayload) {
   const steps = payload.steps ?? [];
@@ -96,18 +128,31 @@ function geminiRequestBody(
 }
 
 async function postGeminiInteraction(body: Record<string, unknown>) {
-  if (!env.GEMINI_API_KEY) throw new ApiError(503, 'AI_NOT_CONFIGURED', 'Gemini is not configured for this feature');
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    signal: AbortSignal.timeout(60_000),
-    body: JSON.stringify(body)
-  });
-  if (!response.ok) {
+  const credentials = geminiCredentials();
+  if (!credentials.length) throw new ApiError(503, 'AI_NOT_CONFIGURED', 'Gemini is not configured for this feature');
+
+  let lastFailure: { status: number; message: string } | null = null;
+  for (let index = 0; index < credentials.length; index += 1) {
+    const credential = credentials[index];
+    const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': credential.apiKey },
+      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify(withModel(body, credential.model))
+    });
+    if (response.ok) {
+      const payload = await response.json() as InteractionPayload;
+      return { ...payload, model: credential.model };
+    }
+
     const providerMessage = await response.text().catch(() => '');
-    throw new ApiError(502, 'AI_PROVIDER_ERROR', providerMessage.slice(0, 500) || 'Gemini could not complete the request');
+    lastFailure = { status: response.status, message: providerMessage };
+    const hasNextCredential = index < credentials.length - 1;
+    if (!hasNextCredential || !shouldFailover(response.status, providerMessage)) break;
   }
-  return await response.json() as InteractionPayload;
+
+  const failure = lastFailure ?? { status: 502, message: '' };
+  throw new ApiError(502, 'AI_PROVIDER_ERROR', providerErrorMessage(failure.status, failure.message, 'Gemini could not complete the request'));
 }
 
 export async function generateGeminiResponse(turns: ChatTurn[]) {
@@ -124,7 +169,7 @@ export async function generateGeminiResponseWithTools(
 ) {
   const payload = await postGeminiInteraction(geminiRequestBody(turns, functions, systemInstruction, responseFormat));
   const extracted = extractGemini(payload);
-  return { ...extracted, provider: 'gemini', model: env.GEMINI_MODEL, interactionId: payload.id ?? null };
+  return { ...extracted, provider: 'gemini', model: payload.model ?? env.GEMINI_MODEL, interactionId: payload.id ?? null };
 }
 
 export async function continueGeminiInteraction(
@@ -146,23 +191,40 @@ export async function continueGeminiInteraction(
     ...(functions.length ? { tools: functionTools(functions) } : {})
   });
   const extracted = extractGemini(payload);
-  return { ...extracted, provider: 'gemini', model: env.GEMINI_MODEL, interactionId: payload.id ?? interactionId };
+  return { ...extracted, provider: 'gemini', model: payload.model ?? env.GEMINI_MODEL, interactionId: payload.id ?? interactionId };
 }
 
 async function streamGemini(
   body: Record<string, unknown>,
   onText: (text: string) => void
 ): Promise<StreamResult> {
-  if (!env.GEMINI_API_KEY) throw new ApiError(503, 'AI_NOT_CONFIGURED', 'Gemini is not configured for this feature');
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'x-goog-api-key': env.GEMINI_API_KEY },
-    signal: AbortSignal.timeout(60_000),
-    body: JSON.stringify({ ...body, stream: true })
-  });
-  if (!response.ok || !response.body) {
-    const providerMessage = await response.text().catch(() => '');
-    throw new ApiError(502, 'AI_PROVIDER_ERROR', providerMessage.slice(0, 500) || 'Gemini could not start the stream');
+  const credentials = geminiCredentials();
+  if (!credentials.length) throw new ApiError(503, 'AI_NOT_CONFIGURED', 'Gemini is not configured for this feature');
+
+  let response: Response | null = null;
+  let selectedModel = credentials[0].model;
+  let lastFailure: { status: number; message: string } | null = null;
+  for (let index = 0; index < credentials.length; index += 1) {
+    const credential = credentials[index];
+    const candidate = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'x-goog-api-key': credential.apiKey },
+      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify({ ...withModel(body, credential.model), stream: true })
+    });
+    if (candidate.ok && candidate.body) {
+      response = candidate;
+      selectedModel = credential.model;
+      break;
+    }
+    const providerMessage = await candidate.text().catch(() => '');
+    lastFailure = { status: candidate.status, message: providerMessage };
+    const hasNextCredential = index < credentials.length - 1;
+    if (!hasNextCredential || !shouldFailover(candidate.status, providerMessage)) break;
+  }
+  if (!response?.body) {
+    const failure = lastFailure ?? { status: 502, message: '' };
+    throw new ApiError(502, 'AI_PROVIDER_ERROR', providerErrorMessage(failure.status, failure.message, 'Gemini could not start the stream'));
   }
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -234,7 +296,7 @@ async function streamGemini(
   });
   if (!interactionId) throw new ApiError(502, 'AI_MISSING_INTERACTION_ID', 'Gemini returned no interaction identifier');
   if (!fullText.trim() && !functionCalls.length) throw new ApiError(502, 'AI_EMPTY_RESPONSE', 'Gemini returned no response');
-  return { text: fullText, functionCalls, interactionId, status };
+  return { text: fullText, functionCalls, interactionId, status, model: selectedModel };
 }
 
 export async function streamGeminiResponseWithTools(
@@ -244,7 +306,7 @@ export async function streamGeminiResponseWithTools(
   onText: (text: string) => void
 ) {
   const result = await streamGemini(geminiRequestBody(turns, functions, systemInstruction), onText);
-  return { ...result, provider: 'gemini', model: env.GEMINI_MODEL };
+  return { ...result, provider: 'gemini', model: result.model };
 }
 
 export async function streamGeminiInteraction(
