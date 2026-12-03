@@ -2,12 +2,10 @@ import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../middleware/errors.js';
 import { env } from '../config/env.js';
 
-type PlanResponse = {
+type EntitlementsResponse = {
   data?: {
-    plan?: {
-      limits?: {
-        messagesPerConversation?: number;
-      };
+    limits?: {
+      messagesPerConversation?: number;
     };
   };
 };
@@ -15,32 +13,39 @@ type PlanResponse = {
 const planLimitCache = new Map<string, { expiresAt: number; limit: number }>();
 const PLAN_LIMIT_CACHE_TTL_MS = 30_000;
 
-export async function getConversationMessageLimit(userId: string, accessToken?: string): Promise<number> {
+export async function getConversationMessageLimit(userId: string, _accessToken?: string): Promise<number> {
   const cached = planLimitCache.get(userId);
   if (cached && cached.expiresAt > Date.now()) return cached.limit;
-  if (!accessToken) {
-    throw new ApiError(401, 'MAX_AUTH_TOKEN_REQUIRED', 'Sign in to MAX again to verify your message allowance.');
-  }
 
   try {
-    const base = env.MAX_AUTH_API_URL.replace(/\/+$/, '');
-    const response = await fetch(base + '/subscriptions/me', {
-      headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json' },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(3_000)
-    });
-    if (!response.ok) throw new Error('MAX Auth plan lookup failed');
-    const payload = await response.json() as PlanResponse;
-    const limit = payload.data?.plan?.limits?.messagesPerConversation;
+    if (!env.MAX_AUTH_SERVICE_TOKEN) {
+      throw new Error('MAX Auth service credential is not configured');
+    }
+    const base = env.MAX_AUTH_INTERNAL_URL.replace(/\\/+$/, '');
+    const response = await fetch(
+      base + '/users/' + encodeURIComponent(userId) + '/subscription-entitlements',
+      {
+        headers: {
+          'x-max-auth-service-token': env.MAX_AUTH_SERVICE_TOKEN,
+          'x-max-user-id': userId,
+          Accept: 'application/json'
+        },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(3_000)
+      }
+    );
+    if (!response.ok) throw new Error('MAX Auth internal entitlement lookup failed');
+    const payload = await response.json() as EntitlementsResponse;
+    const limit = payload.data?.limits?.messagesPerConversation;
     if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1) {
       throw new Error('MAX Auth returned no valid conversation message allowance');
     }
-    planLimitCache.set(userId, { expiresAt: Date.now() + PLAN_LIMIT_CACHE_TTL_MS, limit: Number(limit) });
+    planLimitCache.set(userId, { expiresAt: Date.now() + PLAN_LIMIT_CACHE_TTL_MS, limit });
     if (planLimitCache.size > 5_000) {
       const now = Date.now();
       for (const [key, value] of planLimitCache) if (value.expiresAt <= now) planLimitCache.delete(key);
     }
-    return Number(limit);
+    return limit;
   } catch {
     throw new ApiError(503, 'MESSAGE_LIMIT_UNAVAILABLE', 'MAX could not verify your plan message limit. Please retry in a moment.');
   }
