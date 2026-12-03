@@ -19,7 +19,7 @@ export async function getConversationMessageLimit(userId: string, _accessToken?:
 
   try {
     if (!env.MAX_AUTH_SERVICE_TOKEN) {
-      throw new Error('MAX Auth service credential is not configured');
+      throw new Error('service_token_missing');
     }
     const base = env.MAX_AUTH_INTERNAL_URL.replace(/\/+$/, '');
     const response = await fetch(
@@ -34,11 +34,19 @@ export async function getConversationMessageLimit(userId: string, _accessToken?:
         signal: AbortSignal.timeout(3_000)
       }
     );
-    if (!response.ok) throw new Error('MAX Auth internal entitlement lookup failed');
-    const payload = await response.json() as EntitlementsResponse;
+    if (!response.ok) {
+      // Log only the HTTP status; never log credentials, headers, or response bodies.
+      throw new Error('auth_http_' + response.status);
+    }
+    let payload: EntitlementsResponse;
+    try {
+      payload = await response.json() as EntitlementsResponse;
+    } catch {
+      throw new Error('auth_invalid_json');
+    }
     const limit = payload.data?.limits?.messagesPerConversation;
     if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1) {
-      throw new Error('MAX Auth returned no valid conversation message allowance');
+      throw new Error('auth_invalid_entitlement_payload');
     }
     planLimitCache.set(userId, { expiresAt: Date.now() + PLAN_LIMIT_CACHE_TTL_MS, limit });
     if (planLimitCache.size > 5_000) {
@@ -46,7 +54,20 @@ export async function getConversationMessageLimit(userId: string, _accessToken?:
       for (const [key, value] of planLimitCache) if (value.expiresAt <= now) planLimitCache.delete(key);
     }
     return limit;
-  } catch {
+  } catch (error) {
+    const reason = error instanceof Error
+      ? error.message.startsWith('auth_http_') || [
+          'service_token_missing',
+          'auth_invalid_json',
+          'auth_invalid_entitlement_payload',
+          'AbortError',
+          'TimeoutError',
+          'fetch failed'
+        ].includes(error.message)
+        ? error.message
+        : 'auth_network_or_unexpected_error'
+      : 'auth_unknown_error';
+    console.error('[message-limits] MAX Auth entitlement lookup failed', { reason });
     throw new ApiError(503, 'MESSAGE_LIMIT_UNAVAILABLE', 'MAX could not verify your plan message limit. Please retry in a moment.');
   }
 }
