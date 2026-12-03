@@ -17,24 +17,35 @@ export async function getConversationMessageLimit(userId: string, _accessToken?:
   const cached = planLimitCache.get(userId);
   if (cached && cached.expiresAt > Date.now()) return cached.limit;
 
+  let stage = 'configuration';
+  let statusCode: number | undefined;
+  let safeErrorCode: string | undefined;
+  let targetPath = '/users/:userId/subscription-entitlements';
   try {
     if (!env.MAX_AUTH_SERVICE_TOKEN) {
       throw new Error('MAX Auth service credential is not configured');
     }
     const base = env.MAX_AUTH_INTERNAL_URL.replace(/\/+$/, '');
-    const response = await fetch(
-      base + '/users/' + encodeURIComponent(userId) + '/subscription-entitlements',
-      {
-        headers: {
-          'x-max-auth-service-token': env.MAX_AUTH_SERVICE_TOKEN,
-          'x-max-user-id': userId,
-          Accept: 'application/json'
-        },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(3_000)
-      }
-    );
-    if (!response.ok) throw new Error('MAX Auth internal entitlement lookup failed');
+    const target = new URL(base + '/users/' + encodeURIComponent(userId) + '/subscription-entitlements');
+    targetPath = target.pathname.replace(/\/users\/[^/]+\//, '/users/:userId/');
+    stage = 'http_request';
+    const response = await fetch(target, {
+      headers: {
+        'x-max-auth-service-token': env.MAX_AUTH_SERVICE_TOKEN,
+        'x-max-user-id': userId,
+        Accept: 'application/json'
+      },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(3_000)
+    });
+    statusCode = response.status;
+    if (!response.ok) {
+      stage = 'http_response';
+      const body = await response.json().catch(() => null) as { error?: { code?: string } } | null;
+      safeErrorCode = body?.error?.code;
+      throw new Error('MAX Auth internal entitlement lookup returned HTTP ' + response.status);
+    }
+    stage = 'response_parse';
     const payload = await response.json() as EntitlementsResponse;
     const limit = payload.data?.limits?.messagesPerConversation;
     if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1) {
@@ -46,7 +57,15 @@ export async function getConversationMessageLimit(userId: string, _accessToken?:
       for (const [key, value] of planLimitCache) if (value.expiresAt <= now) planLimitCache.delete(key);
     }
     return limit;
-  } catch {
+  } catch (error) {
+    console.error('[message-limits] MAX Auth entitlement lookup failed', {
+      stage,
+      statusCode,
+      errorCode: safeErrorCode,
+      targetPath,
+      errorName: error instanceof Error ? error.name : 'UnknownError',
+      errorMessage: error instanceof Error ? error.message : 'Unknown entitlement lookup failure'
+    });
     throw new ApiError(503, 'MESSAGE_LIMIT_UNAVAILABLE', 'MAX could not verify your plan message limit. Please retry in a moment.');
   }
 }
