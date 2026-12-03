@@ -1,6 +1,7 @@
-import { SignJWT, importPKCS8 } from 'jose';
+import { SignJWT } from 'jose';
 import { env } from '../config/env.js';
 import { ApiError } from '../middleware/errors.js';
+import { importGithubAppPrivateKey } from './github-app-key.js';
 
 const API = 'https://api.github.com';
 type GithubRepo = { full_name: string; name: string; owner: { login: string }; default_branch: string; private: boolean; html_url: string };
@@ -12,7 +13,7 @@ function config() {
 }
 async function appJwt() {
   const { appId, privateKey } = config();
-  const key = await importPKCS8(privateKey, 'RS256');
+  const key = await importGithubAppPrivateKey(privateKey);
   const now = Math.floor(Date.now() / 1000);
   return new SignJWT({}).setProtectedHeader({ alg: 'RS256' }).setIssuedAt(now - 30).setIssuer(appId).setExpirationTime(now + 8 * 60).sign(key);
 }
