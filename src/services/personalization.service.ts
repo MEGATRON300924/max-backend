@@ -5,6 +5,13 @@ import { maxAuthGoogleRequest } from './max-auth-google.service.js';
 
 type PersonalizationSnapshot = {
   version?: number;
+  childSafety?: {
+    isMinor?: boolean;
+    ageGroup?: "UNDER_16" | "AGE_16_17";
+    parentalConsentStatus?: string;
+    guardianAccountLinked?: boolean;
+    consentApprovedAt?: string | null;
+  };
   user?: {
     displayName?: string | null;
     country?: string | null;
@@ -75,6 +82,7 @@ export async function getPersonalizationContext(userId: string, intent: string) 
       timezone: base.user?.timezone ?? null,
       subscriptionTier: base.user?.subscriptionTier ?? null
     },
+    childSafety: base.childSafety ?? { isMinor: false, parentalConsentStatus: "NOT_APPLICABLE" },
     studentExperience: String(base.user?.subscriptionTier ?? '').toUpperCase() === 'STUDENT'
       ? {
           enabled: true,
