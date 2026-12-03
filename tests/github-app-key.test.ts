@@ -4,23 +4,28 @@ import { ApiError } from '../src/middleware/errors.js';
 import { importGithubAppPrivateKey } from '../src/services/github-app-key.js';
 
 describe('GitHub App private key import', () => {
-  function makeKey(type: 'pkcs1' | 'pkcs8') {
-    const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    return pair.privateKey.export({ type, format: 'pem' }).toString();
+  function makePkcs1Key() {
+    return generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
+      .export({ type: 'pkcs1', format: 'pem' }).toString();
+  }
+
+  function makePkcs8Key() {
+    return generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
+      .export({ type: 'pkcs8', format: 'pem' }).toString();
   }
 
   it('imports GitHub-downloaded PKCS#1 RSA private keys', async () => {
-    const key = await importGithubAppPrivateKey(makeKey('pkcs1'));
+    const key = await importGithubAppPrivateKey(makePkcs1Key());
     expect(key).toBeTruthy();
   });
 
   it('imports PKCS#8 RSA private keys', async () => {
-    const key = await importGithubAppPrivateKey(makeKey('pkcs8'));
+    const key = await importGithubAppPrivateKey(makePkcs8Key());
     expect(key).toBeTruthy();
   });
 
   it('normalises escaped newlines from environment variables', async () => {
-    const pem = makeKey('pkcs1');
+    const pem = makePkcs1Key();
     const escaped = pem.replace(/\n/g, '\\n');
     const key = await importGithubAppPrivateKey(escaped);
     expect(key).toBeTruthy();
