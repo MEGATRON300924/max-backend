@@ -31,10 +31,12 @@ describe('GitHub App private key import', () => {
     expect(key).toBeTruthy();
   });
 
-  it('returns an actionable configuration error for unsupported PEM formats', async () => {
-    await expect(importGithubAppPrivateKey('not-a-private-key')).rejects.toMatchObject({
-      status: 503,
-      code: 'GITHUB_APP_PRIVATE_KEY_INVALID'
-    } satisfies Partial<ApiError>);
+  it('returns an actionable configuration error for unsupported PEM formats', () => {
+    expect(() => importGithubAppPrivateKey('not-a-private-key')).toThrow(
+      expect.objectContaining({
+        status: 503,
+        code: 'GITHUB_APP_PRIVATE_KEY_INVALID'
+      } satisfies Partial<ApiError>)
+    );
   });
 });
