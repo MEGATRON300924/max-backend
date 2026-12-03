@@ -25,14 +25,23 @@ export async function getConversationMessageLimit(userId: string, _accessToken?:
     if (!env.MAX_AUTH_SERVICE_TOKEN) {
       throw new Error('MAX Auth service credential is not configured');
     }
+    stage = 'identity_lookup';
+    const ecosystemUser = await prisma.ecosystemUser.findUnique({
+      where: { id: userId },
+      select: { authSubject: true }
+    });
+    const authUserId = ecosystemUser?.authSubject;
+    if (!authUserId) {
+      throw new Error('MAX Backend account has no linked MAX Auth subject');
+    }
     const base = env.MAX_AUTH_INTERNAL_URL.replace(/\/+$/, '');
-    const target = new URL(base + '/users/' + encodeURIComponent(userId) + '/subscription-entitlements');
+    const target = new URL(base + '/users/' + encodeURIComponent(authUserId) + '/subscription-entitlements');
     targetPath = target.pathname.replace(/\/users\/[^/]+\//, '/users/:userId/');
     stage = 'http_request';
     const response = await fetch(target, {
       headers: {
         'x-max-auth-service-token': env.MAX_AUTH_SERVICE_TOKEN,
-        'x-max-user-id': userId,
+        'x-max-user-id': authUserId,
         Accept: 'application/json'
       },
       cache: 'no-store',
