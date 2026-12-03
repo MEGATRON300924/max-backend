@@ -21,7 +21,7 @@ export async function getConversationMessageLimit(userId: string, _accessToken?:
     if (!env.MAX_AUTH_SERVICE_TOKEN) {
       throw new Error('MAX Auth service credential is not configured');
     }
-    const base = env.MAX_AUTH_INTERNAL_URL.replace(/\\/+$/, '');
+    const base = env.MAX_AUTH_INTERNAL_URL.replace(/\/+$/, '');
     const response = await fetch(
       base + '/users/' + encodeURIComponent(userId) + '/subscription-entitlements',
       {
