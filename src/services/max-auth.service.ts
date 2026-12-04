@@ -56,6 +56,23 @@ async function request<T>(
 export const maxAuthService = {
   request,
 
+  partnerLinks<T = unknown>(userId: string) {
+    return request<T>(userId, '/partner-links');
+  },
+
+  partnerConnectorToken<T = unknown>(userId: string, body: {
+    applicationId: string;
+    linkId: string;
+    resourceId?: string;
+    operation: string;
+    conversationId: string;
+    planId?: string;
+    usageBudget?: number;
+    confirmed: boolean;
+  }) {
+    return request<T>(userId, '/partner-connector-token', { method: 'POST', body });
+  },
+
   personalization<T = unknown>(userId: string) {
     return request<T>(userId, '/personalization');
   },
