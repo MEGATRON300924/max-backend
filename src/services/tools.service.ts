@@ -46,6 +46,7 @@ type PartnerLink = {
   id: string;
   partnerCustomerId: string;
   externalAccountId?: string | null;
+  consentedScopes: string[];
   partner: {
     applicationId: string;
     name: string;
@@ -1255,7 +1256,7 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         businessName: link.partner.businessName,
         partnerCustomerId: link.partnerCustomerId,
         externalAccountId: link.externalAccountId ?? null,
-        availableScopes: link.partner.approvedScopes
+        availableScopes: link.consentedScopes.filter((scope) => link.partner.approvedScopes.includes(scope))
       })) };
     } else if (name === 'hosting.servers.list') {
       const data = validateToolInput(name, input) as z.infer<typeof hostingLinkInput>;
