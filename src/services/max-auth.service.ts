@@ -37,7 +37,9 @@ async function request<T>(
       'X-MAX-Auth-Service-Token': env.MAX_AUTH_SERVICE_TOKEN,
       'X-MAX-User-Id': userId
     },
-    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    cache: "no-store",
+    signal: AbortSignal.timeout(12000)
   });
 
   const body = await response.json().catch(() => ({}));
