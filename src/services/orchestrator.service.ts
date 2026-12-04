@@ -435,6 +435,7 @@ async function processToolCalls(
     try {
       const output = await executeTool(tool.name, {
         userId: user.id,
+        conversationId,
         authSubject: user.authSubject,
         authAccessToken: user.authAccessToken,
         scopes: user.scopes,
