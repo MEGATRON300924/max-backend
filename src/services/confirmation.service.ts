@@ -45,6 +45,17 @@ function formatDateTime(value: unknown) {
 }
 
 function formatConfirmationSummary(toolName: string, args: Record<string, unknown>) {
+  if (toolName === 'hosting.plugins.install') {
+    const plugin = String(args.pluginName || "the selected plugin");
+    const version = typeof args.version === "string" && args.version ? " " + args.version : "";
+    return `Install ${plugin}${version} on server ${String(args.resourceId || "the selected server")}`;
+  }
+  if (toolName === 'hosting.config.write') {
+    return `Update ${String(args.filePath || "the selected configuration file")} on server ${String(args.resourceId || "the selected server")} with a backup`;
+  }
+  if (toolName === 'hosting.server.control') {
+    return `${String(args.action || "Control")} server ${String(args.resourceId || "the selected server")}`;
+  }
   if (toolName === 'home.execute') {
     const parameters = typeof args.parameters === 'object' && args.parameters !== null ? args.parameters as Record<string, unknown> : {};
     const action = String(args.action || '').toLowerCase();
