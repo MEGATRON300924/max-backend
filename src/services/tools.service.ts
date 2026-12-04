@@ -97,6 +97,16 @@ async function assertPublicPartnerConnectorUrl(raw: string) {
   return url.toString().replace(/\/+$/, "");
 }
 
+function assertSafePartnerFilePath(value: string) {
+  const normalized = value.replace(/\\/g, "/").trim();
+  const segments = normalized.split("/").filter(Boolean);
+  if (!normalized || normalized.includes("\\0") || segments.includes("..") ||
+      /(?:^|\\/)(?:\\.env(?:\\..*)?|\\.ssh|id_rsa|id_ed25519|[^/]*\\.(?:pem|key|p12|pfx)|credentials?|secrets?)(?:\\/|$)/i.test(normalized)) {
+    throw new ApiError(403, "HOSTING_FILE_PATH_REJECTED", "This path is not permitted for MAX to access.");
+  }
+  return normalized;
+}
+
 async function getPartnerLink(context: ToolContext, linkId: string) {
   const userId = context.authSubject || context.userId;
   const response = await maxAuthService.partnerLinks<{ links: PartnerLink[] }>(userId);
@@ -139,11 +149,13 @@ async function callPartnerConnector(
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const code = typeof payload?.error?.code === "string" ? payload.error.code : "PARTNER_CONNECTOR_FAILED";
-    const message = typeof payload?.error?.message === "string" ? payload.error.message.slice(0, 300) : "The hosting provider could not complete this operation.";
-    throw new ApiError(response.status, code, message);
+    const code = typeof payload?.error?.code === "string" && /^[A-Z0-9_]{1,80}$/.test(payload.error.code) ? payload.error.code : "PARTNER_CONNECTOR_FAILED";
+    throw new ApiError(response.status, code, "The hosting provider could not complete this operation.");
   }
-  return payload?.data ?? payload;
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) throw new ApiError(502, "PARTNER_CONNECTOR_RESPONSE_INVALID", "The hosting provider returned an invalid response.");
+  const data = payload.data ?? payload;
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw new ApiError(502, "PARTNER_CONNECTOR_RESPONSE_INVALID", "The hosting provider returned an invalid response.");
+  return data;
 }
 
 const hostingLinkListInput = z.object({}).strict();
@@ -1263,12 +1275,14 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'hosting.files.list') {
       const data = validateToolInput(name, input) as z.infer<typeof hostingFilesInput>;
       const link = await getPartnerLink(context, data.linkId);
-      const payload = await callPartnerConnector(context, link, 'files.list', data.resourceId, 'GET', '/servers/' + encodeURIComponent(data.resourceId) + '/files', undefined, { path: data.path }) as Record<string, unknown>;
+      const safePath = assertSafePartnerFilePath(data.path);
+      const payload = await callPartnerConnector(context, link, 'files.list', data.resourceId, 'GET', '/servers/' + encodeURIComponent(data.resourceId) + '/files', undefined, { path: safePath }) as Record<string, unknown>;
       result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
     } else if (name === 'hosting.files.read') {
       const data = validateToolInput(name, input) as z.infer<typeof hostingFilesInput>;
       const link = await getPartnerLink(context, data.linkId);
-      const payload = await callPartnerConnector(context, link, 'files.read', data.resourceId, 'GET', '/servers/' + encodeURIComponent(data.resourceId) + '/files/read', undefined, { path: data.path }) as Record<string, unknown>;
+      const safePath = assertSafePartnerFilePath(data.path);
+      const payload = await callPartnerConnector(context, link, 'files.read', data.resourceId, 'GET', '/servers/' + encodeURIComponent(data.resourceId) + '/files/read', undefined, { path: safePath }) as Record<string, unknown>;
       result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
     } else if (name === 'hosting.plugins.install') {
       const data = validateToolInput(name, input) as z.infer<typeof hostingPluginInput>;
@@ -1278,7 +1292,8 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'hosting.config.write') {
       const data = validateToolInput(name, input) as z.infer<typeof hostingConfigInput>;
       const link = await getPartnerLink(context, data.linkId);
-      const payload = await callPartnerConnector(context, link, 'config.write', data.resourceId, 'PUT', '/servers/' + encodeURIComponent(data.resourceId) + '/config', { filePath: data.filePath, content: data.content, backup: data.backup }) as Record<string, unknown>;
+      const safePath = assertSafePartnerFilePath(data.filePath);
+      const payload = await callPartnerConnector(context, link, 'config.write', data.resourceId, 'PUT', '/servers/' + encodeURIComponent(data.resourceId) + '/config', { filePath: safePath, content: data.content, backup: data.backup }) as Record<string, unknown>;
       result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
     } else if (name === 'hosting.server.control') {
       const data = validateToolInput(name, input) as z.infer<typeof hostingControlInput>;
