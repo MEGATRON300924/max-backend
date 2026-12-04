@@ -71,9 +71,9 @@ function isPrivateIpv4(address: string) {
 
 function isPrivateIpv6(address: string) {
   const value = address.toLowerCase();
-  return value === "::" || value === "::1" || value.startsWith("fc") ||
+  return value === "::" || value === "::1" || value.startsWith("::ffff:") || value.startsWith("fc") ||
     value.startsWith("fd") || value.startsWith("fe8") || value.startsWith("fe9") ||
-    value.startsWith("fea") || value.startsWith("feb") || value.startsWith("ff") ||
+    value.startsWith("fea") || value.startsWith("feb") || value.startsWith("fec") || value.startsWith("ff") ||
     value.startsWith("2001:db8:");
 }
 
@@ -1234,6 +1234,57 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       if (!context.authSubject) throw new ApiError(401, 'AUTH_SUBJECT_REQUIRED', 'MAX Home requires an authenticated MAX identity');
       const data = homeInput.parse(input);
       result = { success: true, tool: name, result: await executeHomeAction(context.authAccessToken, data) };
+    } else if (name === 'hosting.links.list') {
+      if (!context.authSubject) throw new ApiError(401, 'MAX_AUTH_REQUIRED', 'Sign in with MAX Auth to use linked hosting accounts.');
+      const response = await maxAuthService.partnerLinks<{ links: PartnerLink[] }>(context.authSubject);
+      result = { success: true, tool: name, links: (response.links ?? []).map((link) => ({
+        linkId: link.id,
+        provider: link.partner.name,
+        businessName: link.partner.businessName,
+        partnerCustomerId: link.partnerCustomerId,
+        externalAccountId: link.externalAccountId ?? null,
+        availableScopes: link.partner.approvedScopes
+      })) };
+    } else if (name === 'hosting.servers.list') {
+      const data = validateToolInput(name, input) as z.infer<typeof hostingLinkInput>;
+      const link = await getPartnerLink(context, data.linkId);
+      const payload = await callPartnerConnector(context, link, 'servers.list', undefined, 'GET', '/servers') as Record<string, unknown>;
+      result = { success: true, tool: name, provider: link.partner.name, linkId: link.id, ...(payload ?? {}) };
+    } else if (name === 'hosting.server.inspect') {
+      const data = validateToolInput(name, input) as z.infer<typeof hostingServerInput>;
+      const link = await getPartnerLink(context, data.linkId);
+      const payload = await callPartnerConnector(context, link, 'servers.get', data.resourceId, 'GET', '/servers/' + encodeURIComponent(data.resourceId)) as Record<string, unknown>;
+      result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
+    } else if (name === 'hosting.console.read') {
+      const data = validateToolInput(name, input) as z.infer<typeof hostingConsoleInput>;
+      const link = await getPartnerLink(context, data.linkId);
+      const payload = await callPartnerConnector(context, link, 'console.read', data.resourceId, 'GET', '/servers/' + encodeURIComponent(data.resourceId) + '/console', undefined, { limit: data.limit }) as Record<string, unknown>;
+      result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
+    } else if (name === 'hosting.files.list') {
+      const data = validateToolInput(name, input) as z.infer<typeof hostingFilesInput>;
+      const link = await getPartnerLink(context, data.linkId);
+      const payload = await callPartnerConnector(context, link, 'files.list', data.resourceId, 'GET', '/servers/' + encodeURIComponent(data.resourceId) + '/files', undefined, { path: data.path }) as Record<string, unknown>;
+      result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
+    } else if (name === 'hosting.files.read') {
+      const data = validateToolInput(name, input) as z.infer<typeof hostingFilesInput>;
+      const link = await getPartnerLink(context, data.linkId);
+      const payload = await callPartnerConnector(context, link, 'files.read', data.resourceId, 'GET', '/servers/' + encodeURIComponent(data.resourceId) + '/files/read', undefined, { path: data.path }) as Record<string, unknown>;
+      result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
+    } else if (name === 'hosting.plugins.install') {
+      const data = validateToolInput(name, input) as z.infer<typeof hostingPluginInput>;
+      const link = await getPartnerLink(context, data.linkId);
+      const payload = await callPartnerConnector(context, link, 'plugins.install', data.resourceId, 'POST', '/servers/' + encodeURIComponent(data.resourceId) + '/plugins/install', { pluginName: data.pluginName, ...(data.version ? { version: data.version } : {}) }) as Record<string, unknown>;
+      result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
+    } else if (name === 'hosting.config.write') {
+      const data = validateToolInput(name, input) as z.infer<typeof hostingConfigInput>;
+      const link = await getPartnerLink(context, data.linkId);
+      const payload = await callPartnerConnector(context, link, 'config.write', data.resourceId, 'PUT', '/servers/' + encodeURIComponent(data.resourceId) + '/config', { filePath: data.filePath, content: data.content, backup: data.backup }) as Record<string, unknown>;
+      result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, ...(payload ?? {}) };
+    } else if (name === 'hosting.server.control') {
+      const data = validateToolInput(name, input) as z.infer<typeof hostingControlInput>;
+      const link = await getPartnerLink(context, data.linkId);
+      const payload = await callPartnerConnector(context, link, 'server.' + data.action, data.resourceId, 'POST', '/servers/' + encodeURIComponent(data.resourceId) + '/actions', { action: data.action }) as Record<string, unknown>;
+      result = { success: true, tool: name, provider: link.partner.name, resourceId: data.resourceId, action: data.action, ...(payload ?? {}) };
     } else {
       throw new ApiError(501, 'TOOL_NOT_IMPLEMENTED', `MAX tool ${name} is registered but not implemented`);
     }
