@@ -32,7 +32,7 @@ homeRouter.post('/actions', async (req: AuthenticatedRequest, res, next) => {
   try {
     const input = actionSchema.parse(req.body);
     const authorization = req.header('authorization');
-    const accessToken = authorization?.replace(/^Bearer\\s+/i, '').trim();
+    const accessToken = authorization?.replace(/^Bearer\s+/i, '').trim();
     const data = await executeHomeAction(accessToken, input);
     res.json({ data });
   } catch (error) {
