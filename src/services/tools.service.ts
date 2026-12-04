@@ -100,8 +100,8 @@ async function assertPublicPartnerConnectorUrl(raw: string) {
 function assertSafePartnerFilePath(value: string) {
   const normalized = value.replace(/\\/g, "/").trim();
   const segments = normalized.split("/").filter(Boolean);
-  if (!normalized || normalized.includes("\\0") || segments.includes("..") ||
-      /(?:^|\\/)(?:\\.env(?:\\..*)?|\\.ssh|id_rsa|id_ed25519|[^/]*\\.(?:pem|key|p12|pfx)|credentials?|secrets?)(?:\\/|$)/i.test(normalized)) {
+  if (!normalized || normalized.includes("\0") || segments.includes("..") ||
+      /(?:^|\/)(?:\.env(?:\..*)?|\.ssh|id_rsa|id_ed25519|[^/]*\.(?:pem|key|p12|pfx)|credentials?|secrets?)(?:\/|$)/i.test(normalized)) {
     throw new ApiError(403, "HOSTING_FILE_PATH_REJECTED", "This path is not permitted for MAX to access.");
   }
   return normalized;
