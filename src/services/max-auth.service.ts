@@ -37,7 +37,9 @@ async function request<T>(
       'X-MAX-Auth-Service-Token': env.MAX_AUTH_SERVICE_TOKEN,
       'X-MAX-User-Id': userId
     },
-    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    cache: "no-store",
+    signal: AbortSignal.timeout(12000)
   });
 
   const body = await response.json().catch(() => ({}));
@@ -55,6 +57,23 @@ async function request<T>(
 
 export const maxAuthService = {
   request,
+
+  partnerLinks<T = unknown>(userId: string) {
+    return request<T>(userId, '/partner-links');
+  },
+
+  partnerConnectorToken<T = unknown>(userId: string, body: {
+    applicationId: string;
+    linkId: string;
+    resourceId?: string;
+    operation: string;
+    conversationId: string;
+    planId?: string;
+    usageBudget?: number;
+    confirmed: boolean;
+  }) {
+    return request<T>(userId, '/partner-connector-token', { method: 'POST', body });
+  },
 
   personalization<T = unknown>(userId: string) {
     return request<T>(userId, '/personalization');
