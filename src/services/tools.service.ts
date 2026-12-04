@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../middleware/errors.js';
 import { listHomeDevices, executeHomeAction, listFamilyMembers, sendFamilyMessage } from './home.service.js';
@@ -14,6 +16,7 @@ import { generateStudioAsset } from './studio.service.js';
 import { tvSearch, tvAssistant } from './tv.service.js';
 import { getGithubFile, inspectGithubRepository, createGithubPullRequest } from './github.service.js';
 import { getHotelOverview, listHotelGuests, listHotelRegistrations, listHotelRequests } from './hotels.service.js';
+import { maxAuthService } from './max-auth.service.js';
 
 async function maxAuthUserGet(accessToken: string | undefined, path: string) {
   if (!accessToken) throw new ApiError(401, 'MAX_AUTH_REQUIRED', 'Sign in with your MAX Auth account to use this connected service.');
@@ -30,6 +33,7 @@ async function maxAuthUserGet(accessToken: string | undefined, path: string) {
 
 type ToolContext = {
   userId: string;
+  conversationId?: string;
   authSubject?: string;
   confirmed?: boolean;
   authAccessToken?: string;
@@ -37,6 +41,119 @@ type ToolContext = {
   timezone?: string | null;
   tier?: string | null;
 };
+
+type PartnerLink = {
+  id: string;
+  partnerCustomerId: string;
+  externalAccountId?: string | null;
+  partner: {
+    applicationId: string;
+    name: string;
+    connectorBaseUrl: string | null;
+    approvedScopes: string[];
+    businessId: string;
+    businessName: string;
+  };
+};
+
+function isPrivateIpv4(address: string) {
+  const parts = address.split(".").map(Number);
+  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return true;
+  const [a, b, c] = parts;
+  return a === 0 || a === 10 || a === 127 || a >= 224 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && (b === 0 || b === 2 || b === 168)) ||
+    (a === 198 && (b === 18 || b === 19 || b === 51)) ||
+    (a === 203 && b === 0 && c === 113) ||
+    (a === 100 && b >= 64 && b <= 127);
+}
+
+function isPrivateIpv6(address: string) {
+  const value = address.toLowerCase();
+  return value === "::" || value === "::1" || value.startsWith("fc") ||
+    value.startsWith("fd") || value.startsWith("fe8") || value.startsWith("fe9") ||
+    value.startsWith("fea") || value.startsWith("feb") || value.startsWith("ff") ||
+    value.startsWith("2001:db8:");
+}
+
+async function assertPublicPartnerConnectorUrl(raw: string) {
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new ApiError(400, "PARTNER_CONNECTOR_URL_INVALID", "The approved partner connector URL is invalid."); }
+  if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+    throw new ApiError(403, "PARTNER_CONNECTOR_URL_REJECTED", "Partner connectors must use a public HTTPS URL without embedded credentials, query strings or fragments.");
+  }
+  const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  if (!hostname || hostname === "localhost" || hostname.endsWith(".localhost") ||
+      hostname.endsWith(".local") || hostname.endsWith(".internal") || isIP(hostname)) {
+    throw new ApiError(403, "PARTNER_CONNECTOR_HOST_REJECTED", "Private, local and IP-literal partner connector hosts are not allowed.");
+  }
+  let addresses: Array<{ address: string; family: number }>;
+  try { addresses = await lookup(hostname, { all: true, verbatim: true }); }
+  catch { throw new ApiError(502, "PARTNER_CONNECTOR_DNS_FAILED", "MAX could not resolve the approved partner connector host."); }
+  if (!addresses.length || addresses.some((item) => item.family === 4 ? isPrivateIpv4(item.address) : isPrivateIpv6(item.address))) {
+    throw new ApiError(403, "PARTNER_CONNECTOR_HOST_REJECTED", "The partner connector host resolves to a private or reserved network address.");
+  }
+  return url.toString().replace(/\/+$/, "");
+}
+
+async function getPartnerLink(context: ToolContext, linkId: string) {
+  const userId = context.authSubject || context.userId;
+  const response = await maxAuthService.partnerLinks<{ links: PartnerLink[] }>(userId);
+  const link = response.links?.find((item) => item.id === linkId);
+  if (!link) throw new ApiError(403, "HOSTING_ACCOUNT_NOT_LINKED", "This hosting account is not linked to the signed-in MAX user.");
+  if (!link.partner.connectorBaseUrl) throw new ApiError(503, "PARTNER_CONNECTOR_NOT_CONFIGURED", "This partner has not configured its connector endpoint.");
+  return link;
+}
+
+async function callPartnerConnector(
+  context: ToolContext,
+  link: PartnerLink,
+  operation: string,
+  resourceId: string | undefined,
+  method: "GET" | "POST" | "PUT",
+  path: string,
+  body?: Record<string, unknown>,
+  query?: Record<string, string | number | undefined>
+) {
+  if (!context.conversationId) throw new ApiError(400, "CONVERSATION_CONTEXT_REQUIRED", "A conversation context is required for hosting operations.");
+  const userId = context.authSubject || context.userId;
+  const tokenContext = await maxAuthService.partnerConnectorToken<{ connectorBaseUrl: string; token: string; expiresIn: number }>(userId, {
+    applicationId: link.partner.applicationId,
+    linkId: link.id,
+    ...(resourceId ? { resourceId } : {}),
+    operation,
+    conversationId: context.conversationId,
+    confirmed: Boolean(context.confirmed)
+  });
+  const baseUrl = await assertPublicPartnerConnectorUrl(tokenContext.connectorBaseUrl);
+  const target = new URL(baseUrl + path);
+  for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined) target.searchParams.set(key, String(value));
+  const response = await fetch(target, {
+    method,
+    headers: { Accept: "application/json", Authorization: "Bearer " + tokenContext.token, ...(body ? { "Content-Type": "application/json" } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+    cache: "no-store",
+    redirect: "error",
+    signal: AbortSignal.timeout(15000)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const code = typeof payload?.error?.code === "string" ? payload.error.code : "PARTNER_CONNECTOR_FAILED";
+    const message = typeof payload?.error?.message === "string" ? payload.error.message.slice(0, 300) : "The hosting provider could not complete this operation.";
+    throw new ApiError(response.status, code, message);
+  }
+  return payload?.data ?? payload;
+}
+
+const hostingLinkListInput = z.object({}).strict();
+const hostingLinkInput = z.object({ linkId: z.string().uuid() }).strict();
+const hostingServerInput = z.object({ linkId: z.string().uuid(), resourceId: z.string().trim().min(1).max(180) }).strict();
+const hostingConsoleInput = z.object({ linkId: z.string().uuid(), resourceId: z.string().trim().min(1).max(180), limit: z.number().int().min(1).max(200).default(100) }).strict();
+const hostingFilesInput = z.object({ linkId: z.string().uuid(), resourceId: z.string().trim().min(1).max(180), path: z.string().trim().min(1).max(1000).default("/") }).strict();
+const hostingPluginInput = z.object({ linkId: z.string().uuid(), resourceId: z.string().trim().min(1).max(180), pluginName: z.string().trim().min(1).max(120), version: z.string().trim().max(80).optional() }).strict();
+const hostingConfigInput = z.object({ linkId: z.string().uuid(), resourceId: z.string().trim().min(1).max(180), filePath: z.string().trim().min(1).max(1000), content: z.string().max(50000), backup: z.boolean().default(true) }).strict();
+const hostingControlInput = z.object({ linkId: z.string().uuid(), resourceId: z.string().trim().min(1).max(180), action: z.enum(["start", "stop", "restart"]) }).strict();
 
 async function ensureGithubRepositoryLinked(context: ToolContext, owner: string, repo: string) {
   if (!context.authSubject) throw new ApiError(401, 'GITHUB_MAX_ACCOUNT_REQUIRED', 'Sign in to MAX Auth before using GitHub.');
@@ -670,7 +787,79 @@ const tools: MaxTool[] = [
       }
     }
   }
-];
+,
+  {
+    name: "hosting.links.list",
+    capability: "hosting",
+    description: "List active hosting accounts explicitly linked to the authenticated MAX user.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: false,
+    declaration: { name: "hosting_links_list", description: "List the hosting providers and customer accounts this MAX user has explicitly linked. Call this first; never guess a provider or linked account ID. If several accounts match, ask the user which one.", parameters: { type: "object", properties: {} } }
+  },
+  {
+    name: "hosting.servers.list",
+    capability: "hosting",
+    description: "List servers belonging to one linked hosting account.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: false,
+    declaration: { name: "hosting_servers_list", description: "List servers for a selected linked hosting account. Use only linkId returned by hosting_links_list. Ask the user to choose if there are multiple candidate servers.", parameters: { type: "object", properties: { linkId: { type: "string", description: "Linked hosting account ID returned by hosting_links_list." } }, required: ["linkId"] } }
+  },
+  {
+    name: "hosting.server.inspect",
+    capability: "hosting",
+    description: "Inspect a server owned by the linked hosting customer.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: false,
+    declaration: { name: "hosting_server_inspect", description: "Inspect server software, version, status, limits, allocations, startup metadata and installed plugins. Use a resourceId returned by hosting_servers_list. This is read-only.", parameters: { type: "object", properties: { linkId: { type: "string" }, resourceId: { type: "string" } }, required: ["linkId", "resourceId"] } }
+  },
+  {
+    name: "hosting.console.read",
+    capability: "hosting",
+    description: "Read recent console output for a linked server.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: false,
+    declaration: { name: "hosting_console_read", description: "Read recent console output for a selected linked server. This is read-only; do not execute console commands.", parameters: { type: "object", properties: { linkId: { type: "string" }, resourceId: { type: "string" }, limit: { type: "integer" } }, required: ["linkId", "resourceId"] } }
+  },
+  {
+    name: "hosting.files.list",
+    capability: "hosting",
+    description: "List files in a permitted server directory.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: false,
+    declaration: { name: "hosting_files_list", description: "List files in a permitted server directory. Use this to inspect plugin directories and configuration files; never traverse outside the provider-authorized server root.", parameters: { type: "object", properties: { linkId: { type: "string" }, resourceId: { type: "string" }, path: { type: "string" } }, required: ["linkId", "resourceId"] } }
+  },
+  {
+    name: "hosting.files.read",
+    capability: "hosting",
+    description: "Read a permitted server file. Never read secrets or private keys.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: false,
+    declaration: { name: "hosting_files_read", description: "Read a permitted text configuration or log file. Do not read secrets, environment files, private keys or files outside the server root.", parameters: { type: "object", properties: { linkId: { type: "string" }, resourceId: { type: "string" }, path: { type: "string" } }, required: ["linkId", "resourceId", "path"] } }
+  },
+  {
+    name: "hosting.plugins.install",
+    capability: "hosting",
+    description: "Install a verified compatible plugin after explicit confirmation.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: true,
+    declaration: { name: "hosting_plugins_install", description: "Install a named plugin on a selected linked server only after explaining the exact plugin, source, version, compatibility checks, files and backup plan and obtaining explicit user confirmation. Never accept arbitrary download URLs or binary paths.", parameters: { type: "object", properties: { linkId: { type: "string" }, resourceId: { type: "string" }, pluginName: { type: "string" }, version: { type: "string" } }, required: ["linkId", "resourceId", "pluginName"] } }
+  },
+  {
+    name: "hosting.config.write",
+    capability: "hosting",
+    description: "Update a validated server configuration file after explicit confirmation.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: true,
+    declaration: { name: "hosting_config_write", description: "Write a validated configuration file only after showing the exact file path, proposed content and backup plan and obtaining explicit confirmation. Do not overwrite unrelated settings.", parameters: { type: "object", properties: { linkId: { type: "string" }, resourceId: { type: "string" }, filePath: { type: "string" }, content: { type: "string" }, backup: { type: "boolean" } }, required: ["linkId", "resourceId", "filePath", "content"] } }
+  },
+  {
+    name: "hosting.server.control",
+    capability: "hosting",
+    description: "Start, stop or restart a linked server after explicit confirmation.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: true,
+    declaration: { name: "hosting_server_control", description: "Start, stop or restart a selected linked server only after explaining the service impact and obtaining explicit confirmation. Never assume a restart is included in plugin installation unless the user confirmed it.", parameters: { type: "object", properties: { linkId: { type: "string" }, resourceId: { type: "string" }, action: { type: "string", enum: ["start", "stop", "restart"] } }, required: ["linkId", "resourceId", "action"] } }
+  }];
 
 export function listTools() {
   return tools.map(({ declaration, ...tool }) => ({ ...tool }));
@@ -685,6 +874,14 @@ export function resolveGeminiTool(name: string) {
 }
 
 export function validateToolInput(name: string, input: unknown) {
+  if (name === 'hosting.links.list') return hostingLinkListInput.parse(input);
+  if (name === 'hosting.servers.list') return hostingLinkInput.parse(input);
+  if (name === 'hosting.server.inspect') return hostingServerInput.parse(input);
+  if (name === 'hosting.console.read') return hostingConsoleInput.parse(input);
+  if (name === 'hosting.files.list' || name === 'hosting.files.read') return hostingFilesInput.parse(input);
+  if (name === 'hosting.plugins.install') return hostingPluginInput.parse(input);
+  if (name === 'hosting.config.write') return hostingConfigInput.parse(input);
+  if (name === 'hosting.server.control') return hostingControlInput.parse(input);
   if (name === 'integrations.connect') return integrationConnectInput.parse(input);
   if (name === 'github.file.get') return githubFileInput.parse(input);
   if (name === 'github.repository.inspect') return githubRepositoryInput.parse(input);
