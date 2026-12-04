@@ -202,6 +202,7 @@ export async function executeConfirmedAction(userId: string, authSubject: string
     const startedAt = Date.now();
     const result = await executeTool(action.toolName, {
       userId,
+      conversationId: action.conversationId,
       authSubject,
       authAccessToken,
       timezone,
