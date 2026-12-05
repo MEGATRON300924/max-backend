@@ -1,0 +1,38 @@
+# MAX School API
+
+These endpoints extend the merged MAX Education foundation in MAX Backend. All endpoints require a valid MAX Auth bearer token and are mounted under `/api/v1/schools`.
+
+## School membership
+
+- `GET /` — list the authenticated account's active school memberships.
+- `POST /` — create a school; the authenticated account becomes its OWNER.
+- `GET /:schoolId` — read a school the account actively belongs to.
+- `GET /:schoolId/members` — OWNER/ADMIN only; list active members and their school profiles.
+
+## Invitations
+
+- `POST /:schoolId/invitations` — OWNER/ADMIN can invite ADMIN, TEACHER, STUDENT, STAFF or PARENT; TEACHER can invite STUDENT only.
+  - Body: `{ "email": "student@example.com", "role": "STUDENT" }`
+  - The response includes a one-time raw `token` for secure sharing. Only its SHA-256 digest is stored.
+  - Invitations expire after seven days. A new invitation for the same email revokes any older pending invitation.
+- `POST /invitations/accept` — accept using `{ "token": "..." }`. The signed-in MAX account email must match the invitation email. A Student or Teacher profile is provisioned automatically.
+
+The API currently returns a shareable token; delivery through MAX notifications/email is a separate integration and is not claimed to be active.
+
+## Academic structure
+
+- `POST /:schoolId/academic-years` — OWNER/ADMIN create an academic year.
+  - Body: `{ "name": "2026/2027", "startDate": "2026-09-01", "endDate": "2027-07-31" }`
+- `GET /:schoolId/classrooms` — OWNER/ADMIN/TEACHER can list school classrooms; STUDENT sees only their enrolled classroom.
+- `POST /:schoolId/classrooms` — OWNER/ADMIN/TEACHER create a classroom.
+- `POST /:schoolId/subjects` — OWNER/ADMIN/TEACHER create a subject.
+- `POST /:schoolId/classrooms/:classroomId/subjects` — link a school subject to a classroom and optionally assign a teacher membership by authenticated subject.
+- `PUT /:schoolId/classrooms/:classroomId/students/:membershipId` — OWNER/ADMIN/TEACHER enrol an active student in a classroom.
+
+## Security boundaries
+
+- The school role is always read from the active membership associated with the verified MAX Auth principal; client-supplied roles are never trusted.
+- All classroom and subject lookups are scoped to the school in the URL.
+- Invitation tokens are single-use, expire, and are stored as hashes.
+- Parent classroom access is intentionally not exposed until explicit parent-to-student linking and permissions are implemented.
+- This API does not yet include assignment publishing, document extraction, grading, student group projects, or teacher dashboards. Those are subsequent implementation slices.
