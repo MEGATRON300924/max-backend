@@ -12,17 +12,16 @@ const router = Router();
 router.use(requireAuth);
 
 const idSchema = z.string().uuid();
-const roleSchema = z.enum(['OWNER', 'ADMIN', 'TEACHER', 'STUDENT', 'STAFF', 'PARENT']);
 const inviteRoleSchema = z.enum(['ADMIN', 'TEACHER', 'STUDENT', 'STAFF', 'PARENT']);
 const schoolNameSchema = z.string().trim().min(2).max(200);
 const invitationExpiryMs = 7 * 24 * 60 * 60 * 1000;
 
-function slugBase(value: string) {
+export function schoolSlugBase(value: string) {
   return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70) || 'school';
 }
 
-function hashToken(token: string) {
+export function hashSchoolInvitationToken(token: string) {
   return createHash('sha256').update(token).digest('hex');
 }
 
@@ -64,7 +63,7 @@ router.post('/', async (req: AuthenticatedRequest, res, next) => {
     await resolveEcosystemUser(principal);
     const school = await prisma.$transaction(async (tx) => {
       const created = await tx.school.create({
-        data: { name: input.name, slug: slugBase(input.name) + '-' + randomUUID().slice(0, 8) }
+        data: { name: input.name, slug: schoolSlugBase(input.name) + '-' + randomUUID().slice(0, 8) }
       });
       await tx.schoolMembership.create({
         data: { schoolId: created.id, authSubject: principal.subject, role: 'OWNER', status: 'ACTIVE' }
@@ -82,7 +81,7 @@ router.post('/invitations/accept', async (req: AuthenticatedRequest, res, next) 
     if (!principal.email) throw new ApiError(403, 'INVITATION_EMAIL_REQUIRED', 'Your MAX account must have an email address to accept this invitation');
     const user = await resolveEcosystemUser(principal);
     const invitation = await prisma.schoolInvitation.findUnique({
-      where: { tokenHash: hashToken(input.token) },
+      where: { tokenHash: hashSchoolInvitationToken(input.token) },
       include: { school: { select: { id: true, name: true, status: true } } }
     });
     if (!invitation || invitation.status !== 'PENDING') {
@@ -161,7 +160,7 @@ router.post('/:schoolId/invitations', async (req: AuthenticatedRequest, res, nex
       });
       return tx.schoolInvitation.create({
         data: {
-          schoolId, email, intendedRole: input.role, tokenHash: hashToken(token),
+          schoolId, email, intendedRole: input.role, tokenHash: hashSchoolInvitationToken(token),
           invitedBySubject: principal.subject, expiresAt: new Date(Date.now() + invitationExpiryMs)
         },
         select: { id: true, email: true, intendedRole: true, status: true, expiresAt: true, createdAt: true }
@@ -211,7 +210,7 @@ router.post('/:schoolId/academic-years', async (req: AuthenticatedRequest, res, 
 router.get('/:schoolId/classrooms', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
-    const { membership } = await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER', 'STUDENT', 'STAFF', 'PARENT']);
+    const { membership } = await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER', 'STUDENT']);
     const where = membership.role === 'STUDENT'
       ? { schoolId, studentProfiles: { some: { membershipId: membership.id } } }
       : { schoolId };
