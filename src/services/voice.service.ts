@@ -37,13 +37,14 @@ export async function transcribeWithElevenLabs(audio: Buffer, mimeType = 'audio/
   return { text: body.text.trim(), languageCode: body.language_code ?? null, languageProbability: body.language_probability ?? null };
 }
 
-export async function synthesizeWithElevenLabs(text: string) {
+export async function synthesizeWithElevenLabs(text: string, selectedVoiceId?: string) {
   const apiKey = requireApiKey();
-  if (!env.ELEVENLABS_VOICE_ID) throw new ApiError(503, 'VOICE_NOT_CONFIGURED', 'MAX voice ID is not configured');
+  const voiceId = selectedVoiceId || env.ELEVENLABS_VOICE_ID;
+  if (!voiceId) throw new ApiError(503, 'VOICE_NOT_CONFIGURED', 'MAX voice ID is not configured');
   const normalized = text.trim();
   if (!normalized) throw new ApiError(400, 'TEXT_REQUIRED', 'Text is required for speech synthesis');
   if (normalized.length > 10000) throw new ApiError(400, 'TEXT_TOO_LONG', 'Text is too long for one MAX voice response');
-  const url = new URL('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(env.ELEVENLABS_VOICE_ID));
+  const url = new URL('https://api.elevenlabs.io/v1/text-to-speech/' + encodeURIComponent(voiceId));
   url.searchParams.set('output_format', env.ELEVENLABS_TTS_OUTPUT_FORMAT);
   const response = await fetch(url, { method: 'POST', headers: { 'xi-api-key': apiKey, 'Content-Type': 'application/json', Accept: 'audio/mpeg' }, body: JSON.stringify({ text: normalized, model_id: env.ELEVENLABS_TTS_MODEL }) });
   if (!response.ok) throw new ApiError(502, 'VOICE_TTS_PROVIDER_ERROR', providerError(await response.text().catch(() => '')) || 'ElevenLabs speech synthesis failed');
