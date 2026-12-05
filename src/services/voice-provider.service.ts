@@ -16,8 +16,13 @@ export type VoiceSynthesisResult = {
   characterCost: string | null;
 };
 
-function hasElevenLabs() {
-  return Boolean(env.ELEVENLABS_API_KEY && env.ELEVENLABS_VOICE_ID);
+function voiceIdForSlot(voiceSlot: '1' | '2') {
+  const selected = voiceSlot === '1' ? env.ELEVENLABS_VOICE_1_ID : env.ELEVENLABS_VOICE_2_ID;
+  return selected || env.ELEVENLABS_VOICE_ID;
+}
+
+function hasElevenLabs(voiceSlot: '1' | '2' = '2') {
+  return Boolean(env.ELEVENLABS_API_KEY && voiceIdForSlot(voiceSlot));
 }
 
 function hasKokoro() {
@@ -69,21 +74,23 @@ async function synthesizeWithKokoro(text: string): Promise<VoiceSynthesisResult>
   };
 }
 
-export async function synthesizeVoiceResponse(text: string): Promise<VoiceSynthesisResult> {
+export async function synthesizeVoiceResponse(text: string, voiceSlot: '1' | '2' = '2'): Promise<VoiceSynthesisResult> {
   const normalized = text.trim();
   if (!normalized) throw new ApiError(400, 'TEXT_REQUIRED', 'Text is required for speech synthesis');
   if (normalized.length > 10000) throw new ApiError(400, 'TEXT_TOO_LONG', 'Text is too long for one MAX voice response');
 
+  const selectedVoiceId = voiceIdForSlot(voiceSlot);
+  const elevenLabsAvailable = hasElevenLabs(voiceSlot);
   let primaryError: unknown;
-  if (hasElevenLabs() && (Date.now() >= elevenLabsUnavailableUntil || !hasKokoro())) {
+  if (elevenLabsAvailable && (Date.now() >= elevenLabsUnavailableUntil || !hasKokoro())) {
     try {
-      const result = await synthesizeWithElevenLabs(normalized);
+      const result = await synthesizeWithElevenLabs(normalized, selectedVoiceId);
       elevenLabsUnavailableUntil = 0;
       return {
         ...result,
         provider: 'elevenlabs',
         model: env.ELEVENLABS_TTS_MODEL,
-        voiceId: env.ELEVENLABS_VOICE_ID!
+        voiceId: selectedVoiceId!
       };
     } catch (error) {
       primaryError = error;
@@ -103,21 +110,21 @@ export async function synthesizeVoiceResponse(text: string): Promise<VoiceSynthe
   }
 
   if (primaryError) throw primaryError;
-  if (hasElevenLabs()) {
-    const result = await synthesizeWithElevenLabs(normalized);
+  if (elevenLabsAvailable) {
+    const result = await synthesizeWithElevenLabs(normalized, selectedVoiceId);
     elevenLabsUnavailableUntil = 0;
     return {
       ...result,
       provider: 'elevenlabs',
       model: env.ELEVENLABS_TTS_MODEL,
-      voiceId: env.ELEVENLABS_VOICE_ID!
+      voiceId: selectedVoiceId!
     };
   }
   throw new ApiError(503, 'VOICE_NOT_CONFIGURED', 'No MAX speech synthesis provider is configured');
 }
 
 export function getVoiceProviderStatus() {
-  const elevenLabs = hasElevenLabs();
+  const elevenLabs = hasElevenLabs('1') || hasElevenLabs('2');
   const kokoro = hasKokoro();
   return {
     speechToText: Boolean(env.ELEVENLABS_API_KEY),

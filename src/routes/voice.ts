@@ -37,8 +37,11 @@ voiceRouter.post('/transcribe', audioParser, async (req: AuthenticatedRequest, r
 
 voiceRouter.post('/speak', async (req: AuthenticatedRequest, res, next) => {
   try {
-    const input = z.object({ text: z.string().trim().min(1).max(10000) }).parse(req.body);
-    const result = await synthesizeVoiceResponse(input.text);
+    const input = z.object({
+      text: z.string().trim().min(1).max(10000),
+      voiceSlot: z.enum(['1', '2']).optional().default('2')
+    }).parse(req.body);
+    const result = await synthesizeVoiceResponse(input.text, input.voiceSlot);
     res.setHeader('content-type', result.contentType);
     res.setHeader('cache-control', 'no-store');
     res.setHeader('x-max-voice-provider', result.provider);

@@ -33,6 +33,8 @@ const schema = z.object({
   MAX_VOICE_ENGINE_VOICE: z.string().min(2).max(80).default('af_sarah'),
   MAX_VOICE_ENGINE_TIMEOUT_MS: z.coerce.number().int().positive().max(120000).default(45000),
   ELEVENLABS_VOICE_ID: z.string().optional(),
+  ELEVENLABS_VOICE_1_ID: z.string().optional(),
+  ELEVENLABS_VOICE_2_ID: z.string().optional(),
   ELEVENLABS_TTS_MODEL: z.string().default('eleven_multilingual_v2'),
   ELEVENLABS_TTS_OUTPUT_FORMAT: z.string().default('mp3_44100_128'),
   ELEVENLABS_STT_MODEL: z.string().default('scribe_v2'),
