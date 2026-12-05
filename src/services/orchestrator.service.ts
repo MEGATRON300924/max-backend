@@ -698,5 +698,42 @@ export async function orchestrateStream(
     fullText += interaction.text;
   }
 
-  throw new Error('MAX tool execution limit reached');
+  // Inspect the final streaming continuation before reporting the round limit.
+  // The fourth tool round can already have produced MAX's final answer.
+  if (!interaction.functionCalls.length) {
+    const finalText = fullText.trim()
+      ? fullText
+      : 'The requested actions finished, but MAX did not receive a final response. Please ask me to verify the result.';
+    return {
+      text: finalText,
+      provider: interaction.provider,
+      model: interaction.model,
+      intent,
+      tools: executed,
+      confirmations,
+      connections,
+      interactionId
+    };
+  }
+
+  const completedTools = executed.length ? executed.join(', ') : 'none';
+  const pendingTools = [...new Set(interaction.functionCalls.map((call) => call.name))];
+  const pendingSummary = pendingTools.length
+    ? ` Remaining actions were not run: ${pendingTools.join(', ')}.`
+    : '';
+  const approvalSummary = confirmations.length
+    ? ` Awaiting approval: ${confirmations.map((item) => item.toolName).join(', ')}.`
+    : '';
+  const limitMessage = `I completed ${completedTools === 'none' ? 'no connector actions' : 'these actions: ' + completedTools}, but reached the per-turn tool-round limit. I stopped before running further actions. Ask me to continue and I can handle the remaining checks.${pendingSummary}${approvalSummary}`;
+  onText(limitMessage);
+  return {
+    text: limitMessage,
+    provider: interaction.provider,
+    model: interaction.model,
+    intent,
+    tools: executed,
+    confirmations,
+    connections,
+    interactionId
+  };
 }
