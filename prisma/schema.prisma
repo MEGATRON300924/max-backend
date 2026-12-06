@@ -797,7 +797,9 @@ model ProjectFile {
 }
 
 enum SchoolStatus {
+  PENDING_REVIEW
   ACTIVE
+  REJECTED
   SUSPENDED
   ARCHIVED
   @@schema("max_backend")
@@ -849,6 +851,15 @@ model School {
   status         SchoolStatus          @default(ACTIVE)
   deploymentMode SchoolDeploymentMode @default(CONNECTED) @map("deployment_mode")
   settings       Json?
+  submittedBySubject       String?   @map("submitted_by_subject")
+  applicationContactEmail  String?   @map("application_contact_email") @db.VarChar(255)
+  applicationWebsite       String?   @map("application_website") @db.VarChar(500)
+  applicationAddress       String?   @map("application_address") @db.VarChar(300)
+  institutionType          String?   @map("institution_type") @db.VarChar(80)
+  verificationDocumentUrl String?   @map("verification_document_url") @db.VarChar(1000)
+  reviewNotes              String?   @map("review_notes") @db.VarChar(2000)
+  reviewedAt               DateTime? @map("reviewed_at")
+  reviewedBySubject        String?   @map("reviewed_by_subject")
   createdAt      DateTime              @default(now()) @map("created_at")
   updatedAt      DateTime              @updatedAt @map("updated_at")
   memberships    SchoolMembership[]
