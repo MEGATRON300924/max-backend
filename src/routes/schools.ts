@@ -35,7 +35,8 @@ function requireSchoolVerificationAdmin(req: AuthenticatedRequest) {
   const scopes = Array.isArray(claims.scopes) ? claims.scopes : [];
   const roles = Array.isArray(claims.roles) ? claims.roles : [];
   const platformRole = typeof claims.platform_role === 'string' ? claims.platform_role : '';
-  const allowed = scopes.includes('schools:verify') || roles.some((role) => ['MAX_ADMIN', 'SUPER_ADMIN'].includes(String(role).toUpperCase())) || ['MAX_ADMIN', 'SUPER_ADMIN'].includes(platformRole.toUpperCase());
+  const authUser = claims.user && typeof claims.user === 'object' ? claims.user as Record<string, unknown> : {};
+  const allowed = authUser.isAdmin === true || scopes.includes('schools:verify') || roles.some((role) => ['MAX_ADMIN', 'SUPER_ADMIN'].includes(String(role).toUpperCase())) || ['MAX_ADMIN', 'SUPER_ADMIN'].includes(platformRole.toUpperCase());
   if (!allowed) throw new ApiError(403, 'SCHOOL_VERIFICATION_ADMIN_REQUIRED', 'A MAX platform administrator is required to review school applications');
 }
 
