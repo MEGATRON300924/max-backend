@@ -30,6 +30,15 @@ function currentPrincipal(req: AuthenticatedRequest) {
   return req.auth;
 }
 
+function requireSchoolVerificationAdmin(req: AuthenticatedRequest) {
+  const claims = currentPrincipal(req).claims;
+  const scopes = Array.isArray(claims.scopes) ? claims.scopes : [];
+  const roles = Array.isArray(claims.roles) ? claims.roles : [];
+  const platformRole = typeof claims.platform_role === 'string' ? claims.platform_role : '';
+  const allowed = scopes.includes('schools:verify') || roles.some((role) => ['MAX_ADMIN', 'SUPER_ADMIN'].includes(String(role).toUpperCase())) || ['MAX_ADMIN', 'SUPER_ADMIN'].includes(platformRole.toUpperCase());
+  if (!allowed) throw new ApiError(403, 'SCHOOL_VERIFICATION_ADMIN_REQUIRED', 'A MAX platform administrator is required to review school applications');
+}
+
 async function requireSchoolRole(schoolId: string, req: AuthenticatedRequest, roles: SchoolRole[]) {
   const principal = currentPrincipal(req);
   const membership = await requireSchoolMembership(schoolId, principal.subject, roles);
@@ -56,21 +65,62 @@ router.get('/', async (req: AuthenticatedRequest, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.get('/applications/mine', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const principal = currentPrincipal(req);
+    const applications = await prisma.school.findMany({
+      where: { memberships: { some: { authSubject: principal.subject, role: 'OWNER' } } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, name: true, slug: true, status: true, applicationContactEmail: true, applicationWebsite: true, applicationAddress: true, institutionType: true, verificationDocumentUrl: true, reviewNotes: true, reviewedAt: true, createdAt: true }
+    });
+    res.json({ data: applications });
+  } catch (error) { next(error); }
+});
+
+router.get('/applications/pending', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    requireSchoolVerificationAdmin(req);
+    const applications = await prisma.school.findMany({
+      where: { status: 'PENDING_REVIEW' },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, slug: true, applicationContactEmail: true, applicationWebsite: true, applicationAddress: true, institutionType: true, verificationDocumentUrl: true, createdAt: true }
+    });
+    res.json({ data: applications });
+  } catch (error) { next(error); }
+});
+
 router.post('/', async (req: AuthenticatedRequest, res, next) => {
   try {
-    const input = z.object({ name: schoolNameSchema }).parse(req.body);
+    const input = z.object({
+      name: schoolNameSchema,
+      contactEmail: z.string().trim().email().max(255),
+      website: z.string().trim().url().max(500).optional().or(z.literal('')),
+      address: z.string().trim().min(5).max(300),
+      institutionType: z.string().trim().min(2).max(80),
+      verificationDocumentUrl: z.string().trim().url().max(1000)
+    }).parse(req.body);
     const principal = currentPrincipal(req);
     await resolveEcosystemUser(principal);
     const school = await prisma.$transaction(async (tx) => {
       const created = await tx.school.create({
-        data: { name: input.name, slug: schoolSlugBase(input.name) + '-' + randomUUID().slice(0, 8) }
+        data: {
+          name: input.name,
+          slug: schoolSlugBase(input.name) + '-' + randomUUID().slice(0, 8),
+          status: 'PENDING_REVIEW',
+          submittedBySubject: principal.subject,
+          applicationContactEmail: input.contactEmail,
+          applicationWebsite: input.website || null,
+          applicationAddress: input.address,
+          institutionType: input.institutionType,
+          verificationDocumentUrl: input.verificationDocumentUrl
+        }
       });
       await tx.schoolMembership.create({
         data: { schoolId: created.id, authSubject: principal.subject, role: 'OWNER', status: 'ACTIVE' }
       });
       return created;
     });
-    res.status(201).json({ data: { id: school.id, name: school.name, slug: school.slug, role: 'OWNER' } });
+    res.status(201).json({ data: { id: school.id, name: school.name, slug: school.slug, status: school.status, role: 'OWNER' } });
   } catch (error) { next(error); }
 });
 
@@ -132,6 +182,23 @@ router.post('/invitations/accept', async (req: AuthenticatedRequest, res, next) 
     res.status(200).json({
       data: { school: invitation.school, membership: { id: membership.id, role: membership.role, status: membership.status }, accountId: user.id }
     });
+  } catch (error) { next(error); }
+});
+
+router.post('/:schoolId/review', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    requireSchoolVerificationAdmin(req);
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const input = z.object({ decision: z.enum(['APPROVE', 'REJECT']), notes: z.string().trim().max(2000).optional() }).parse(req.body);
+    const principal = currentPrincipal(req);
+    const existing = await prisma.school.findUnique({ where: { id: schoolId }, select: { id: true, status: true } });
+    if (!existing || existing.status !== 'PENDING_REVIEW') throw new ApiError(409, 'SCHOOL_APPLICATION_NOT_PENDING', 'Only pending school applications can be reviewed');
+    const school = await prisma.school.update({
+      where: { id: schoolId },
+      data: { status: input.decision === 'APPROVE' ? 'ACTIVE' : 'REJECTED', reviewNotes: input.notes || null, reviewedAt: new Date(), reviewedBySubject: principal.subject },
+      select: { id: true, name: true, status: true, reviewNotes: true, reviewedAt: true }
+    });
+    res.json({ data: school });
   } catch (error) { next(error); }
 });
 
