@@ -39,7 +39,7 @@ describe('MAX voice provider adapter', () => {
     expect(result.provider).toBe('elevenlabs');
     expect(result.model).toBe('eleven_multilingual_v2');
     expect(result.audio.toString()).toBe('eleven-audio');
-    expect(mocks.elevenLabs).toHaveBeenCalledWith('Hello MAX');
+    expect(mocks.elevenLabs).toHaveBeenCalledWith('Hello MAX', 'eleven-voice');
   });
 
   it('falls back to authenticated Kokoro when ElevenLabs fails', async () => {
