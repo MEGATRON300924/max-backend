@@ -976,6 +976,7 @@ model Classroom {
   academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
   studentProfiles StudentProfile[]
   classSubjects  ClassroomSubject[]
+  projects       SchoolProject[]
 
   @@unique([schoolId, academicYearId, name, section])
   @@index([schoolId, academicYearId])
