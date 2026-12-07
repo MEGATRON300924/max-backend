@@ -17,6 +17,7 @@ export async function resolveEcosystemUser(principal: AuthPrincipal) {
     },
     update: {
       email: principal.email,
+      username: principal.username,
       displayName: principal.name ?? principal.username,
       avatarUrl: principal.picture,
       timezone,
