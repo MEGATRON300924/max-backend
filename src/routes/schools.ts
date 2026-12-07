@@ -365,6 +365,19 @@ router.post('/:schoolId/classrooms', async (req: AuthenticatedRequest, res, next
   } catch (error) { next(error); }
 });
 
+router.get('/:schoolId/subjects', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER', 'STUDENT']);
+    const subjects = await prisma.subject.findMany({
+      where: { schoolId },
+      orderBy: [{ gradeLevel: 'asc' }, { name: 'asc' }],
+      include: { _count: { select: { classSubjects: true } } }
+    });
+    res.json({ data: subjects });
+  } catch (error) { next(error); }
+});
+
 router.post('/:schoolId/subjects', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
