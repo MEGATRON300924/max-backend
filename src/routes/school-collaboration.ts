@@ -66,14 +66,14 @@ async function getSettings(schoolId: string) {
   });
 }
 
-function classroomScopeAllows(scope: Scope, requesterClassroomId: string | null, targetClassroomId: string | null, selected: string[]) {
+export function classroomScopeAllows(scope: Scope, requesterClassroomId: string | null, targetClassroomId: string | null, selected: string[]) {
   if (scope === 'SCHOOL_WIDE') return true;
   if (!requesterClassroomId || !targetClassroomId) return false;
   if (scope === 'SAME_CLASS') return requesterClassroomId === targetClassroomId;
   return selected.includes(requesterClassroomId) && selected.includes(targetClassroomId);
 }
 
-function studentAudienceAllowed(
+export function studentAudienceAllowed(
   requester: StudentMembership,
   target: StudentMembership,
   scope: Scope,
@@ -208,6 +208,16 @@ router.get('/:schoolId/collaboration/permissions', async (req: AuthenticatedRequ
 });
 
 // Owners and administrators configure school-wide collaboration policy.
+router.get('/:schoolId/collaboration/settings', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    res.json({ data: await getSettings(schoolId) });
+  } catch (error) { next(error); }
+});
+
 router.put('/:schoolId/collaboration/settings', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
