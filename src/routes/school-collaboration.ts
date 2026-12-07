@@ -144,7 +144,9 @@ async function requireProjectMember(projectId: string, schoolId: string, members
     where: {
       id: projectId, schoolId, status: 'ACTIVE',
       members: { some: { membershipId, membership: { status: 'ACTIVE', role: 'STUDENT' } } },
-      school: { status: 'ACTIVE' }
+      school: { status: 'ACTIVE' },
+      participantA: { schoolId, status: 'ACTIVE', role: 'STUDENT' },
+      participantB: { schoolId, status: 'ACTIVE', role: 'STUDENT' }
     },
     include: {
       members: {
@@ -161,6 +163,15 @@ async function requireProjectMember(projectId: string, schoolId: string, members
     }
   });
   if (!project) throw new ApiError(404, 'SCHOOL_PROJECT_NOT_FOUND', 'This project is unavailable or you are no longer a participant');
+  const settings = await getSettings(schoolId);
+  const requester = project.members.find(member => member.membershipId === membershipId)?.membership as StudentMembership | undefined;
+  if (!requester) throw new ApiError(404, 'SCHOOL_PROJECT_NOT_FOUND', 'This project is unavailable or you are no longer a participant');
+  for (const member of project.members) {
+    if (member.membershipId === membershipId || member.membership.status !== 'ACTIVE') continue;
+    if (!studentAudienceAllowed(requester, member.membership as StudentMembership, settings.studentProjectScope, settings.studentCrossClassCollaboration, settings.studentCrossClassScope, settings.selectedClassroomIds)) {
+      throw new ApiError(403, 'SCHOOL_PROJECT_SCOPE_REVOKED', 'Current school collaboration settings no longer permit access to this project');
+    }
+  }
   return project;
 }
 
@@ -410,7 +421,7 @@ router.get('/:schoolId/collaboration/projects/:projectId', async (req: Authentic
     const project = await requireProjectMember(projectId, schoolId, student.id);
     const settings = await getSettings(schoolId);
     const activeMembers = project.members.filter(member => member.membership.status === 'ACTIVE');
-    if (activeMembers.some(member => !studentAudienceAllowed(student, member.membership as StudentMembership, settings.studentProjectScope, settings.studentCrossClassCollaboration, settings.studentCrossClassScope, settings.selectedClassroomIds))) {
+    if (activeMembers.some(member => member.membershipId !== student.id && !studentAudienceAllowed(student, member.membership as StudentMembership, settings.studentProjectScope, settings.studentCrossClassCollaboration, settings.studentCrossClassScope, settings.selectedClassroomIds))) {
       throw new ApiError(403, 'SCHOOL_PROJECT_SCOPE_REVOKED', 'Current school collaboration settings no longer permit access to this project');
     }
     res.json({ data: {
