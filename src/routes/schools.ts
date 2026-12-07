@@ -7,6 +7,7 @@ import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { requireSchoolMembership, type SchoolRole } from '../services/school-access.service.js';
+import { env } from '../config/env.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -28,6 +29,39 @@ export function hashSchoolInvitationToken(token: string) {
 function currentPrincipal(req: AuthenticatedRequest) {
   if (!req.auth?.subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
   return req.auth;
+}
+
+async function requireEducationOrganisation(businessId: string, req: AuthenticatedRequest) {
+  const authorization = req.get('authorization');
+  if (!authorization) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
+
+  let response: Response;
+  try {
+    response = await fetch(`${env.MAX_AUTH_API_URL}/businesses/${encodeURIComponent(businessId)}`, {
+      headers: { Accept: 'application/json', Authorization: authorization },
+      cache: 'no-store'
+    });
+  } catch {
+    throw new ApiError(503, 'ORGANISATION_LOOKUP_UNAVAILABLE', 'MAX Organisation services are temporarily unavailable. Please try again.');
+  }
+
+  const payload = await response.json().catch(() => ({})) as {
+    data?: { business?: Record<string, unknown> };
+    business?: Record<string, unknown>;
+    error?: { message?: string };
+    message?: string;
+  };
+  const business = payload.data?.business ?? payload.business;
+  if (!response.ok || !business) {
+    throw new ApiError(response.status === 401 ? 401 : 403, 'ORGANISATION_ACCESS_DENIED', 'This MAX Account does not have access to the selected organisation.');
+  }
+  if (business.role !== 'OWNER') {
+    throw new ApiError(403, 'ORGANISATION_OWNER_REQUIRED', 'Only the organisation owner can register a school workspace.');
+  }
+  if (String(business.businessType ?? '').trim().toUpperCase() !== 'EDUCATION') {
+    throw new ApiError(400, 'EDUCATION_ORGANISATION_REQUIRED', 'The selected MAX organisation must be registered as an Education organisation.');
+  }
+  return business;
 }
 
 function requireSchoolVerificationAdmin(req: AuthenticatedRequest) {
@@ -98,9 +132,11 @@ router.post('/', async (req: AuthenticatedRequest, res, next) => {
       website: z.string().trim().url().max(500).optional().or(z.literal('')),
       address: z.string().trim().min(5).max(300),
       institutionType: z.string().trim().min(2).max(80),
-      verificationDocumentUrl: z.string().trim().url().max(1000)
+      verificationDocumentUrl: z.string().trim().url().max(1000),
+      businessId: z.string().uuid()
     }).parse(req.body);
     const principal = currentPrincipal(req);
+    const organisation = await requireEducationOrganisation(input.businessId, req);
     await resolveEcosystemUser(principal);
     const school = await prisma.$transaction(async (tx) => {
       const created = await tx.school.create({
@@ -113,7 +149,16 @@ router.post('/', async (req: AuthenticatedRequest, res, next) => {
           applicationWebsite: input.website || null,
           applicationAddress: input.address,
           institutionType: input.institutionType,
-          verificationDocumentUrl: input.verificationDocumentUrl
+          verificationDocumentUrl: input.verificationDocumentUrl,
+          settings: {
+            organisation: {
+              provider: 'MAX_AUTH',
+              businessId: String(organisation.id),
+              businessReference: String(organisation.businessId ?? ''),
+              displayName: String(organisation.displayName ?? input.name),
+              businessType: 'EDUCATION'
+            }
+          }
         }
       });
       await tx.schoolMembership.create({
@@ -121,7 +166,7 @@ router.post('/', async (req: AuthenticatedRequest, res, next) => {
       });
       return created;
     });
-    res.status(201).json({ data: { id: school.id, name: school.name, slug: school.slug, status: school.status, role: 'OWNER' } });
+    res.status(201).json({ data: { id: school.id, name: school.name, slug: school.slug, status: school.status, role: 'OWNER', organisation: { id: String(organisation.id), displayName: String(organisation.displayName ?? input.name), role: 'OWNER', verificationStatus: String(organisation.verificationStatus ?? 'PENDING') } } });
   } catch (error) { next(error); }
 });
 
