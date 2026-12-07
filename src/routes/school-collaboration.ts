@@ -44,6 +44,7 @@ async function activeSchool(schoolId: string) {
 async function getStudentContext(schoolId: string, req: AuthenticatedRequest) {
   const auth = principal(req);
   const membership = await requireSchoolMembership(schoolId, auth.subject, ['STUDENT']);
+  await resolveEcosystemUser(auth);
   const [school, student] = await Promise.all([
     activeSchool(schoolId),
     prisma.schoolMembership.findFirst({
@@ -363,10 +364,10 @@ router.get('/:schoolId/collaboration/conversations/:conversationId/messages', as
     const messages = await prisma.schoolDirectMessage.findMany({
       where: { conversationId },
       include: { sender: { include: { user: { select: { username: true, displayName: true, avatarUrl: true } } } } },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: 200
     });
-    res.json({ data: messages.map(message => ({
+    res.json({ data: messages.reverse().map(message => ({
       id: message.id, content: message.content, createdAt: message.createdAt,
       sender: {
         membershipId: message.sender.id,
@@ -409,7 +410,14 @@ router.get('/:schoolId/collaboration/projects', async (req: AuthenticatedRequest
       orderBy: { updatedAt: 'desc' },
       take: 100
     });
-    res.json({ data: projects.map(({ _count, ...project }) => ({ ...project, memberCount: _count.members, messageCount: _count.messages })) });
+    const visible = [];
+    for (const project of projects) {
+      try {
+        await requireProjectMember(project.id, schoolId, student.id);
+        visible.push({ id: project.id, schoolId: project.schoolId, name: project.name, description: project.description, objectives: project.objectives, status: project.status, classroomId: project.classroomId, createdAt: project.createdAt, updatedAt: project.updatedAt, memberCount: project._count.members, messageCount: project._count.messages });
+      } catch { /* Current policy or membership revocation hides this project. */ }
+    }
+    res.json({ data: visible });
   } catch (error) { next(error); }
 });
 
@@ -493,15 +501,27 @@ router.get('/:schoolId/collaboration/project-invitations', async (req: Authentic
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
     const { student } = await getStudentContext(schoolId, req);
+    const settings = await getSettings(schoolId);
+    if (!settings.studentProjectInvitations) throw new ApiError(403, 'STUDENT_PROJECT_INVITATIONS_DISABLED', 'Student project invitations are disabled by this school');
     const invitations = await prisma.schoolProjectInvitation.findMany({
       where: { inviteeMembershipId: student.id, status: 'PENDING', expiresAt: { gt: new Date() }, project: { schoolId, status: 'ACTIVE' } },
-      include: { project: { select: { id: true, name: true, description: true, schoolId: true } }, invitedBy: { include: { user: { select: { username: true, displayName: true, avatarUrl: true } } } } },
+      include: {
+        project: { select: { id: true, name: true, description: true, schoolId: true, createdByMembershipId: true } },
+        invitedBy: { include: { user: { select: { username: true, displayName: true, avatarUrl: true } } } }
+      },
       orderBy: { createdAt: 'desc' }
     });
-    res.json({ data: invitations.map(item => ({
-      id: item.id, expiresAt: item.expiresAt, createdAt: item.createdAt, project: item.project,
-      invitedBy: { membershipId: item.invitedBy.id, username: item.invitedBy.user.username, displayName: item.invitedBy.user.displayName, profilePicture: item.invitedBy.user.avatarUrl }
-    })) });
+    const eligible = [];
+    for (const item of invitations) {
+      const creator = await getTargetStudent(schoolId, item.project.createdByMembershipId);
+      if (!creator || !studentAudienceAllowed(creator, student, settings.studentProjectScope, settings.studentCrossClassCollaboration, settings.studentCrossClassScope, settings.selectedClassroomIds)) continue;
+      const { createdByMembershipId, ...project } = item.project;
+      eligible.push({
+        id: item.id, expiresAt: item.expiresAt, createdAt: item.createdAt, project,
+        invitedBy: { membershipId: item.invitedBy.id, username: item.invitedBy.user.username, displayName: item.invitedBy.user.displayName, profilePicture: item.invitedBy.user.avatarUrl }
+      });
+    }
+    res.json({ data: eligible });
   } catch (error) { next(error); }
 });
 
@@ -590,10 +610,10 @@ router.get('/:schoolId/collaboration/projects/:projectId/messages', async (req: 
     const messages = await prisma.schoolProjectMessage.findMany({
       where: { projectId, sender: { status: 'ACTIVE', role: 'STUDENT' } },
       include: { sender: { include: { user: { select: { username: true, displayName: true, avatarUrl: true } } } } },
-      orderBy: { createdAt: 'asc' },
+      orderBy: { createdAt: 'desc' },
       take: 300
     });
-    res.json({ data: messages.map(message => ({
+    res.json({ data: messages.reverse().map(message => ({
       id: message.id, content: message.content, createdAt: message.createdAt,
       sender: { membershipId: message.sender.id, username: message.sender.user.username, displayName: message.sender.user.displayName, profilePicture: message.sender.user.avatarUrl }
     })) });
