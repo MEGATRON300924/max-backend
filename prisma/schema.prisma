@@ -897,7 +897,8 @@ model SchoolMembership {
 model SchoolInvitation {
   id              String                 @id @default(uuid()) @db.Uuid
   schoolId        String                 @map("school_id") @db.Uuid
-  email           String                 @db.VarChar(255)
+  email           String?                @db.VarChar(255)
+  username        String?                @db.VarChar(32)
   intendedRole    SchoolMemberRole       @map("intended_role")
   tokenHash       String                 @unique @map("token_hash") @db.VarChar(128)
   invitedBySubject String                @map("invited_by_subject")
@@ -909,6 +910,7 @@ model SchoolInvitation {
 
   @@index([schoolId, status, expiresAt])
   @@index([email, status])
+  @@index([username, status])
   @@map("school_invitations")
   @@schema("max_backend")
 }

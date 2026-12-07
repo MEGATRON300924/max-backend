@@ -41,8 +41,12 @@ export function validateEducationOrganisation(business: Record<string, unknown>)
   if (String(business.status ?? '').trim().toUpperCase() !== 'ACTIVE') {
     throw new ApiError(403, 'EDUCATION_ORGANISATION_INACTIVE', 'The selected Education organisation is not active.');
   }
-  if (String(business.verificationStatus ?? '').trim().toUpperCase() !== 'VERIFIED') {
-    throw new ApiError(403, 'EDUCATION_ORGANISATION_NOT_VERIFIED', 'The selected Education organisation must be verified by MAX before creating a school workspace.');
+  const verificationStatus = String(business.verificationStatus ?? '').trim().toUpperCase();
+  // A school application is itself part of MAX's verification process. Requiring
+  // the linked Education organisation to already be VERIFIED would prevent a
+  // new school from ever submitting its first application.
+  if (!['PENDING', 'VERIFIED'].includes(verificationStatus)) {
+    throw new ApiError(403, 'EDUCATION_ORGANISATION_NOT_VERIFIED', 'This Education organisation is not eligible to submit a school application.');
   }
   return business;
 }
@@ -251,7 +255,6 @@ router.post('/invitations/accept', async (req: AuthenticatedRequest, res, next) 
   try {
     const input = z.object({ token: z.string().min(32).max(256) }).parse(req.body);
     const principal = currentPrincipal(req);
-    if (!principal.email) throw new ApiError(403, 'INVITATION_EMAIL_REQUIRED', 'Your MAX account must have an email address to accept this invitation');
     const user = await resolveEcosystemUser(principal);
     const invitation = await prisma.schoolInvitation.findUnique({
       where: { tokenHash: hashSchoolInvitationToken(input.token) },
@@ -265,8 +268,12 @@ router.post('/invitations/accept', async (req: AuthenticatedRequest, res, next) 
       throw new ApiError(410, 'INVITATION_EXPIRED', 'This school invitation has expired');
     }
     if (invitation.school.status !== 'ACTIVE') throw new ApiError(410, 'SCHOOL_UNAVAILABLE', 'This school is not accepting invitations');
-    if (invitation.email.toLowerCase() !== principal.email.toLowerCase()) {
-      throw new ApiError(403, 'INVITATION_EMAIL_MISMATCH', 'Sign in with the MAX account whose email address received this invitation');
+    const emailMatches = Boolean(invitation.email && principal.email &&
+      invitation.email.toLowerCase() === principal.email.toLowerCase());
+    const usernameMatches = Boolean(invitation.username && principal.username &&
+      invitation.username.toLowerCase() === principal.username.toLowerCase());
+    if (!emailMatches && !usernameMatches) {
+      throw new ApiError(403, 'INVITATION_ACCOUNT_MISMATCH', 'Sign in with the MAX Account whose email address or username received this invitation');
     }
     const existing = await prisma.schoolMembership.findUnique({
       where: { schoolId_authSubject: { schoolId: invitation.schoolId, authSubject: principal.subject } }
@@ -336,24 +343,36 @@ router.get('/:schoolId', async (req: AuthenticatedRequest, res, next) => {
 router.post('/:schoolId/invitations', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
-    const input = z.object({ email: z.string().trim().email().max(255), role: inviteRoleSchema }).parse(req.body);
+    const input = z.object({
+      email: z.string().trim().email().max(255).optional(),
+      username: z.preprocess(
+        value => typeof value === 'string' ? value.trim().replace(/^@/, '') : value,
+        z.string().min(3).max(32).regex(/^[a-zA-Z0-9_.]+$/)
+      ).optional(),
+      role: inviteRoleSchema
+    }).refine(value => Boolean(value.email) !== Boolean(value.username), {
+      message: 'Provide exactly one recipient: email or MAX username'
+    }).parse(req.body);
     const { principal, membership } = await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER'], true);
     if (membership.role === 'TEACHER' && input.role !== 'STUDENT') {
       throw new ApiError(403, 'INVITATION_ROLE_NOT_ALLOWED', 'Teachers can invite students to their school');
     }
-    const email = input.email.toLowerCase();
+    const email = input.email?.toLowerCase();
+    const username = input.username?.replace(/^@/, '').toLowerCase();
+    const recipient = email ? { email } : { username };
     const token = randomBytes(32).toString('base64url');
     const invitation = await prisma.$transaction(async (tx) => {
       await tx.schoolInvitation.updateMany({
-        where: { schoolId, email, status: 'PENDING' },
+        where: { schoolId, ...recipient, status: 'PENDING' },
         data: { status: 'REVOKED' }
       });
       return tx.schoolInvitation.create({
         data: {
-          schoolId, email, intendedRole: input.role, tokenHash: hashSchoolInvitationToken(token),
+          schoolId, email: email ?? null, username: username ?? null,
+          intendedRole: input.role, tokenHash: hashSchoolInvitationToken(token),
           invitedBySubject: principal.subject, expiresAt: new Date(Date.now() + invitationExpiryMs)
         },
-        select: { id: true, email: true, intendedRole: true, status: true, expiresAt: true, createdAt: true }
+        select: { id: true, email: true, username: true, intendedRole: true, status: true, expiresAt: true, createdAt: true }
       });
     });
     // The raw token is returned once so the school can share it securely.

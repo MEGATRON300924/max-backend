@@ -41,8 +41,12 @@ describe('validateEducationOrganisation', () => {
     expect(validateEducationOrganisation(verifiedOwner)).toBe(verifiedOwner);
   });
 
-  it('rejects an organisation that has not completed MAX verification', () => {
-    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, verificationStatus: 'PENDING' }), 'EDUCATION_ORGANISATION_NOT_VERIFIED');
+  it('allows a pending Education organisation to submit its first school application', () => {
+    expect(validateEducationOrganisation({ ...verifiedOwner, verificationStatus: 'PENDING' })).toMatchObject({ verificationStatus: 'PENDING' });
+  });
+
+  it('rejects an organisation whose MAX verification was rejected', () => {
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, verificationStatus: 'REJECTED' }), 'EDUCATION_ORGANISATION_NOT_VERIFIED');
   });
 
   it('rejects inactive Education organisations', () => {
