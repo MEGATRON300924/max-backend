@@ -309,6 +309,18 @@ router.get('/:schoolId/members', async (req: AuthenticatedRequest, res, next) =>
   } catch (error) { next(error); }
 });
 
+router.get('/:schoolId/academic-years', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER', 'STUDENT']);
+    const years = await prisma.academicYear.findMany({
+      where: { schoolId },
+      orderBy: [{ startDate: 'desc' }, { createdAt: 'desc' }]
+    });
+    res.json({ data: years });
+  } catch (error) { next(error); }
+});
+
 router.post('/:schoolId/academic-years', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
