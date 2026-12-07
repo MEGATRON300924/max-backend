@@ -658,4 +658,120 @@ router.patch('/:schoolId/collaboration/projects/:projectId', async (req: Authent
   } catch (error) { next(error); }
 });
 
+// Administrator oversight exposes project metadata and participant identities only, never private conversations.
+router.get('/:schoolId/collaboration/admin/projects', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    const projects = await prisma.schoolProject.findMany({
+      where: { schoolId, status: { in: ['ACTIVE', 'COMPLETED'] } },
+      include: {
+        _count: { select: { members: true, messages: true } },
+        members: {
+          where: { membership: { schoolId, status: 'ACTIVE', role: 'STUDENT' } },
+          include: {
+            membership: {
+              include: {
+                student: true,
+                user: { select: { username: true, displayName: true, avatarUrl: true } }
+              }
+            }
+          },
+          orderBy: { joinedAt: 'asc' }
+        }
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100
+    });
+    res.json({ data: projects.map(project => ({
+      id: project.id, name: project.name, description: project.description, objectives: project.objectives,
+      status: project.status, classroomId: project.classroomId, createdAt: project.createdAt, updatedAt: project.updatedAt,
+      memberCount: project._count.members, messageCount: project._count.messages,
+      participants: project.members.map(member => projectMemberSummary({ membership: member.membership as StudentMembership, role: member.role }))
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.get('/:schoolId/collaboration/admin/audit', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    const events = await prisma.auditEvent.findMany({
+      where: { eventType: 'school.collaboration', resourceType: 'school', resourceId: schoolId },
+      include: { user: { select: { username: true, displayName: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 100
+    });
+    res.json({ data: events.map(event => ({
+      id: event.id, action: event.action, status: event.status, metadata: event.metadata,
+      createdAt: event.createdAt,
+      actor: event.user ? { username: event.user.username, displayName: event.user.displayName } : null
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.delete('/:schoolId/collaboration/admin/projects/:projectId/members/:membershipId', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const projectId = idSchema.parse(req.params.projectId);
+    const membershipId = idSchema.parse(req.params.membershipId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    const project = await prisma.schoolProject.findFirst({ where: { id: projectId, schoolId, status: { in: ['ACTIVE', 'COMPLETED'] } } });
+    if (!project) throw new ApiError(404, 'SCHOOL_PROJECT_NOT_FOUND', 'This project was not found in this school');
+    if (project.createdByMembershipId === membershipId) throw new ApiError(409, 'PROJECT_CREATOR_MUST_BE_ARCHIVED', 'Archive the project to revoke its creator and all participant access');
+    const removed = await prisma.schoolProjectMember.deleteMany({ where: { projectId, membershipId } });
+    if (!removed.count) throw new ApiError(404, 'PROJECT_MEMBER_NOT_FOUND', 'This project participant was not found');
+    await prisma.schoolProjectInvitation.updateMany({
+      where: { projectId, inviteeMembershipId: membershipId, status: 'PENDING' },
+      data: { status: 'REVOKED' }
+    });
+    const user = await resolveEcosystemUser(auth);
+    await recordAuditEvent({
+      userId: user.id,
+      correlationId: req.header('x-correlation-id') || undefined,
+      eventType: 'school.collaboration',
+      action: 'project.member_access_revoked',
+      resourceType: 'school_project',
+      resourceId: projectId,
+      status: 'success',
+      metadata: { schoolId, membershipId }
+    });
+    res.status(204).send();
+  } catch (error) { next(error); }
+});
+
+router.post('/:schoolId/collaboration/admin/projects/:projectId/archive', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const projectId = idSchema.parse(req.params.projectId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    const project = await prisma.schoolProject.findFirst({ where: { id: projectId, schoolId, status: { in: ['ACTIVE', 'COMPLETED'] } } });
+    if (!project) throw new ApiError(404, 'SCHOOL_PROJECT_NOT_FOUND', 'This project was not found in this school');
+    await prisma.$transaction([
+      prisma.schoolProject.update({ where: { id: projectId }, data: { status: 'ARCHIVED' } }),
+      prisma.schoolProjectInvitation.updateMany({ where: { projectId, status: 'PENDING' }, data: { status: 'REVOKED' } })
+    ]);
+    const user = await resolveEcosystemUser(auth);
+    await recordAuditEvent({
+      userId: user.id,
+      correlationId: req.header('x-correlation-id') || undefined,
+      eventType: 'school.collaboration',
+      action: 'project.archived_by_admin',
+      resourceType: 'school_project',
+      resourceId: projectId,
+      status: 'success',
+      metadata: { schoolId }
+    });
+    res.json({ data: { id: projectId, status: 'ARCHIVED' } });
+  } catch (error) { next(error); }
+});
+
 export const schoolCollaborationRouter = router;
