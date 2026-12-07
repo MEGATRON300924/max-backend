@@ -22,7 +22,7 @@ async function member(groupId:string,userId:string){
 }
 async function lookup(actor:string,name:string){
  if(!env.MAX_AUTH_SERVICE_TOKEN)throw new ApiError(503,'MAX_AUTH_SERVICE_UNAVAILABLE','MAX username lookup is not configured.');
- const path='/users/'+encodeURIComponent(actor)+'/lookup/username/'+encodeURIComponent(name);
+ const path='users/'+encodeURIComponent(actor)+'/lookup/username/'+encodeURIComponent(name);
  const response=await fetch(new URL(path,env.MAX_AUTH_INTERNAL_URL.replace(/\/$/,'')+'/'),{headers:{'X-MAX-Auth-Service-Token':env.MAX_AUTH_SERVICE_TOKEN,'X-MAX-User-Id':actor,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(5000)});
  const payload=await response.json().catch(()=>({})) as any;
  if(response.status===404)throw new ApiError(404,'MAX_ACCOUNT_NOT_FOUND','MAX account @'+name+' could not be found.');
