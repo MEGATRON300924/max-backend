@@ -345,7 +345,10 @@ router.post('/:schoolId/invitations', async (req: AuthenticatedRequest, res, nex
     const schoolId = idSchema.parse(req.params.schoolId);
     const input = z.object({
       email: z.string().trim().email().max(255).optional(),
-      username: z.string().trim().replace(/^@/, '').min(3).max(32).regex(/^[a-zA-Z0-9_.]+$/).optional(),
+      username: z.preprocess(
+        value => typeof value === 'string' ? value.trim().replace(/^@/, '') : value,
+        z.string().min(3).max(32).regex(/^[a-zA-Z0-9_.]+$/)
+      ).optional(),
       role: inviteRoleSchema
     }).refine(value => Boolean(value.email) !== Boolean(value.username), {
       message: 'Provide exactly one recipient: email or MAX username'
