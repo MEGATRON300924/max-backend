@@ -31,6 +31,9 @@ function currentPrincipal(req: AuthenticatedRequest) {
   return req.auth;
 }
 
+export function validateEducationOrganisation(business: Record<string, unknown>) {
+  return validateEducationOrganisation(business);
+
 async function requireEducationOrganisation(businessId: string, req: AuthenticatedRequest) {
   const authorization = req.get('authorization');
   if (!authorization) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
