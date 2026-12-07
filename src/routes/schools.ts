@@ -32,7 +32,20 @@ function currentPrincipal(req: AuthenticatedRequest) {
 }
 
 export function validateEducationOrganisation(business: Record<string, unknown>) {
-  return validateEducationOrganisation(business);
+  if (business.role !== 'OWNER') {
+    throw new ApiError(403, 'ORGANISATION_OWNER_REQUIRED', 'Only the organisation owner can register a school workspace.');
+  }
+  if (String(business.businessType ?? '').trim().toUpperCase() !== 'EDUCATION') {
+    throw new ApiError(400, 'EDUCATION_ORGANISATION_REQUIRED', 'The selected MAX organisation must be registered as an Education organisation.');
+  }
+  if (String(business.status ?? '').trim().toUpperCase() !== 'ACTIVE') {
+    throw new ApiError(403, 'EDUCATION_ORGANISATION_INACTIVE', 'The selected Education organisation is not active.');
+  }
+  if (String(business.verificationStatus ?? '').trim().toUpperCase() !== 'VERIFIED') {
+    throw new ApiError(403, 'EDUCATION_ORGANISATION_NOT_VERIFIED', 'The selected Education organisation must be verified by MAX before creating a school workspace.');
+  }
+  return business;
+}
 
 async function requireEducationOrganisation(businessId: string, req: AuthenticatedRequest) {
   const authorization = req.get('authorization');
@@ -58,19 +71,7 @@ async function requireEducationOrganisation(businessId: string, req: Authenticat
   if (!response.ok || !business) {
     throw new ApiError(response.status === 401 ? 401 : 403, 'ORGANISATION_ACCESS_DENIED', 'This MAX Account does not have access to the selected organisation.');
   }
-  if (business.role !== 'OWNER') {
-    throw new ApiError(403, 'ORGANISATION_OWNER_REQUIRED', 'Only the organisation owner can register a school workspace.');
-  }
-  if (String(business.businessType ?? '').trim().toUpperCase() !== 'EDUCATION') {
-    throw new ApiError(400, 'EDUCATION_ORGANISATION_REQUIRED', 'The selected MAX organisation must be registered as an Education organisation.');
-  }
-  if (String(business.status ?? '').toUpperCase() !== 'ACTIVE') {
-    throw new ApiError(403, 'EDUCATION_ORGANISATION_INACTIVE', 'The selected Education organisation is not active.');
-  }
-  if (String(business.verificationStatus ?? '').toUpperCase() !== 'VERIFIED') {
-    throw new ApiError(403, 'EDUCATION_ORGANISATION_NOT_VERIFIED', 'The selected Education organisation must be verified by MAX before creating a school workspace.');
-  }
-  return business;
+  return validateEducationOrganisation(business);
 }
 
 function requireSchoolVerificationAdmin(req: AuthenticatedRequest) {
