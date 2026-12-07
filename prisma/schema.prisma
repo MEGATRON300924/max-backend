@@ -47,6 +47,7 @@ model EcosystemUser {
   id               String          @id @default(uuid()) @db.Uuid
   authSubject      String          @unique @map("auth_subject")
   email            String?
+  username         String?
   displayName      String?         @map("display_name")
   avatarUrl        String?         @map("avatar_url")
   locale           String?
@@ -71,6 +72,7 @@ model EcosystemUser {
   schoolMemberships SchoolMembership[]
 
   @@index([email])
+  @@index([username])
   @@map("ecosystem_users")
   @@schema("max_backend")
 }
@@ -868,6 +870,9 @@ model School {
   academicYears  AcademicYear[]
   classrooms     Classroom[]
   subjects       Subject[]
+  collaborationSettings SchoolCollaborationSettings?
+  collaborativeProjects SchoolProject[]
+  directConversations SchoolDirectConversation[]
 
   @@index([status])
   @@map("schools")
@@ -886,6 +891,14 @@ model SchoolMembership {
   user        EcosystemUser      @relation(fields: [authSubject], references: [authSubject], onDelete: Cascade)
   student     StudentProfile?
   teacher     TeacherProfile?
+  projectsCreated SchoolProject[] @relation("SchoolProjectCreator")
+  projectMemberships SchoolProjectMember[]
+  projectInvitationsSent SchoolProjectInvitation[] @relation("ProjectInvitationSender")
+  projectInvitationsReceived SchoolProjectInvitation[] @relation("ProjectInvitationRecipient")
+  directConversationsA SchoolDirectConversation[] @relation("DirectConversationA")
+  directConversationsB SchoolDirectConversation[] @relation("DirectConversationB")
+  directMessages SchoolDirectMessage[]
+  projectMessages SchoolProjectMessage[]
 
   @@unique([schoolId, authSubject])
   @@index([authSubject, status])
@@ -964,6 +977,7 @@ model Classroom {
   academicYear   AcademicYear @relation(fields: [academicYearId], references: [id], onDelete: Cascade)
   studentProfiles StudentProfile[]
   classSubjects  ClassroomSubject[]
+  projects       SchoolProject[]
 
   @@unique([schoolId, academicYearId, name, section])
   @@index([schoolId, academicYearId])
@@ -1016,6 +1030,170 @@ model StudentProfile {
 
   @@index([classroomId])
   @@map("student_profiles")
+  @@schema("max_backend")
+}
+
+
+enum CollaborationScope {
+  SAME_CLASS
+  SELECTED_CLASSES
+  SCHOOL_WIDE
+  @@schema("max_backend")
+}
+
+enum SchoolProjectStatus {
+  ACTIVE
+  COMPLETED
+  ARCHIVED
+  @@schema("max_backend")
+}
+
+enum SchoolProjectMemberRole {
+  CREATOR
+  MEMBER
+  @@schema("max_backend")
+}
+
+enum SchoolProjectInvitationStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  REVOKED
+  EXPIRED
+  @@schema("max_backend")
+}
+
+enum SchoolDirectConversationStatus {
+  ACTIVE
+  ARCHIVED
+  @@schema("max_backend")
+}
+
+model SchoolCollaborationSettings {
+  id                              String             @id @default(uuid()) @db.Uuid
+  schoolId                        String             @unique @map("school_id") @db.Uuid
+  studentDirectMessaging          Boolean            @default(false) @map("student_direct_messaging")
+  studentDirectMessagingScope     CollaborationScope @default(SAME_CLASS) @map("student_direct_messaging_scope")
+  studentProjectCreation          Boolean            @default(false) @map("student_project_creation")
+  studentProjectInvitations       Boolean            @default(false) @map("student_project_invitations")
+  studentProjectScope             CollaborationScope @default(SAME_CLASS) @map("student_project_scope")
+  studentCrossClassCollaboration  Boolean            @default(false) @map("student_cross_class_collaboration")
+  studentCrossClassScope          CollaborationScope @default(SAME_CLASS) @map("student_cross_class_scope")
+  studentAcademicPeerSharing      Boolean            @default(false) @map("student_academic_peer_sharing")
+  studentAcademicPeerSharingScope CollaborationScope @default(SAME_CLASS) @map("student_academic_peer_sharing_scope")
+  selectedClassroomIds            String[]           @default([]) @map("selected_classroom_ids")
+  createdAt                       DateTime           @default(now()) @map("created_at")
+  updatedAt                       DateTime           @updatedAt @map("updated_at")
+  school                          School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@map("school_collaboration_settings")
+  @@schema("max_backend")
+}
+
+model SchoolProject {
+  id                  String              @id @default(uuid()) @db.Uuid
+  schoolId            String              @map("school_id") @db.Uuid
+  createdByMembershipId String            @map("created_by_membership_id") @db.Uuid
+  classroomId         String?              @map("classroom_id") @db.Uuid
+  name                String              @db.VarChar(120)
+  description         String?             @db.Text
+  objectives          String?             @db.Text
+  status              SchoolProjectStatus @default(ACTIVE)
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
+  school              School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  creator             SchoolMembership     @relation("SchoolProjectCreator", fields: [createdByMembershipId], references: [id], onDelete: Cascade)
+  classroom           Classroom?          @relation(fields: [classroomId], references: [id], onDelete: SetNull)
+  members             SchoolProjectMember[]
+  invitations         SchoolProjectInvitation[]
+  messages            SchoolProjectMessage[]
+
+  @@index([schoolId, status, updatedAt])
+  @@index([createdByMembershipId, status])
+  @@index([classroomId, status])
+  @@map("school_projects")
+  @@schema("max_backend")
+}
+
+model SchoolProjectMember {
+  id           String                  @id @default(uuid()) @db.Uuid
+  projectId    String                  @map("project_id") @db.Uuid
+  membershipId String                  @map("membership_id") @db.Uuid
+  role         SchoolProjectMemberRole @default(MEMBER)
+  joinedAt     DateTime                @default(now()) @map("joined_at")
+  project      SchoolProject           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  membership  SchoolMembership        @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, membershipId])
+  @@index([membershipId, joinedAt])
+  @@map("school_project_members")
+  @@schema("max_backend")
+}
+
+model SchoolProjectInvitation {
+  id                    String                         @id @default(uuid()) @db.Uuid
+  projectId             String                         @map("project_id") @db.Uuid
+  inviteeMembershipId   String                         @map("invitee_membership_id") @db.Uuid
+  invitedByMembershipId String                         @map("invited_by_membership_id") @db.Uuid
+  status                SchoolProjectInvitationStatus  @default(PENDING)
+  expiresAt             DateTime                       @map("expires_at")
+  acceptedAt            DateTime?                      @map("accepted_at")
+  createdAt             DateTime                       @default(now()) @map("created_at")
+  project               SchoolProject                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  invitee               SchoolMembership              @relation("ProjectInvitationRecipient", fields: [inviteeMembershipId], references: [id], onDelete: Cascade)
+  invitedBy             SchoolMembership              @relation("ProjectInvitationSender", fields: [invitedByMembershipId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, inviteeMembershipId])
+  @@index([inviteeMembershipId, status, expiresAt])
+  @@map("school_project_invitations")
+  @@schema("max_backend")
+}
+
+model SchoolProjectMessage {
+  id                 String           @id @default(uuid()) @db.Uuid
+  projectId          String           @map("project_id") @db.Uuid
+  senderMembershipId String           @map("sender_membership_id") @db.Uuid
+  content            String           @db.Text
+  createdAt          DateTime         @default(now()) @map("created_at")
+  project            SchoolProject    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  sender             SchoolMembership @relation(fields: [senderMembershipId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt])
+  @@map("school_project_messages")
+  @@schema("max_backend")
+}
+
+model SchoolDirectConversation {
+  id              String                         @id @default(uuid()) @db.Uuid
+  schoolId        String                         @map("school_id") @db.Uuid
+  participantAId  String                         @map("participant_a_id") @db.Uuid
+  participantBId  String                         @map("participant_b_id") @db.Uuid
+  status          SchoolDirectConversationStatus @default(ACTIVE)
+  createdAt       DateTime                       @default(now()) @map("created_at")
+  updatedAt       DateTime                       @updatedAt @map("updated_at")
+  school          School                         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  participantA    SchoolMembership              @relation("DirectConversationA", fields: [participantAId], references: [id], onDelete: Cascade)
+  participantB    SchoolMembership              @relation("DirectConversationB", fields: [participantBId], references: [id], onDelete: Cascade)
+  messages        SchoolDirectMessage[]
+
+  @@unique([schoolId, participantAId, participantBId])
+  @@index([participantAId, updatedAt])
+  @@index([participantBId, updatedAt])
+  @@map("school_direct_conversations")
+  @@schema("max_backend")
+}
+
+model SchoolDirectMessage {
+  id                 String                  @id @default(uuid()) @db.Uuid
+  conversationId     String                  @map("conversation_id") @db.Uuid
+  senderMembershipId String                  @map("sender_membership_id") @db.Uuid
+  content            String                  @db.Text
+  createdAt          DateTime                @default(now()) @map("created_at")
+  conversation       SchoolDirectConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender             SchoolMembership        @relation(fields: [senderMembershipId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@map("school_direct_messages")
   @@schema("max_backend")
 }
 
