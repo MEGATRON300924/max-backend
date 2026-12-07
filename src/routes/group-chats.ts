@@ -18,7 +18,7 @@ const me=(req:AuthenticatedRequest)=>resolveEcosystemUser(req.auth!);
 async function member(groupId:string,userId:string){
  const rows=await prisma.$queryRawUnsafe<Array<{role:string}>>('SELECT role FROM max_backend.group_chat_members WHERE group_chat_id=$1 AND user_id=$2 AND left_at IS NULL',groupId,userId);
  if(!rows.length)throw new ApiError(404,'GROUP_CHAT_NOT_FOUND','Group chat not found.');
- return rows[0];
+ return rows[0]!;
 }
 async function lookup(actor:string,name:string){
  if(!env.MAX_AUTH_SERVICE_TOKEN)throw new ApiError(503,'MAX_AUTH_SERVICE_UNAVAILABLE','MAX username lookup is not configured.');
@@ -55,7 +55,7 @@ router.post('/',async(req:AuthenticatedRequest,res,next)=>{try{
  const input=createInput.parse(req.body),self=await me(req),invitees=await resolveInvitees(req,input.usernames,self.id);
  const rows=await prisma.$transaction(async tx=>{
   const g=await tx.$queryRawUnsafe<Array<{id:string}>>('INSERT INTO max_backend.group_chats(title,created_by) VALUES($1,$2) RETURNING id',input.title,self.id);
-  const id=g[0].id;
+  const created=g[0]; if(!created)throw new ApiError(500,'GROUP_CREATE_FAILED','The group could not be created.'); const id=created.id;
   await tx.$executeRawUnsafe("INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1,$2,'OWNER')",id,self.id);
   for(const u of invitees)await tx.$executeRawUnsafe("INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1,$2,'MEMBER') ON CONFLICT(group_chat_id,user_id) DO NOTHING",id,u.id);
   return id;
@@ -98,7 +98,7 @@ router.delete('/:id/members/me',async(req:AuthenticatedRequest,res,next)=>{try{
  const self=await me(req),id=uuid.parse(req.params.id),role=await member(id,self.id);
  if(role.role==='OWNER'){
   const nextOwner=await prisma.$queryRawUnsafe<Array<{userId:string}>>('SELECT user_id AS "userId" FROM max_backend.group_chat_members WHERE group_chat_id=$1 AND user_id<>$2 AND left_at IS NULL ORDER BY joined_at LIMIT 1',id,self.id);
-  if(nextOwner.length)await prisma.$executeRawUnsafe("UPDATE max_backend.group_chat_members SET role='OWNER' WHERE group_chat_id=$1 AND user_id=$2",id,nextOwner[0].userId);
+  if(nextOwner.length)await prisma.$executeRawUnsafe("UPDATE max_backend.group_chat_members SET role='OWNER' WHERE group_chat_id=$1 AND user_id=$2",id,nextOwner[0]!.userId);
   else await prisma.$executeRawUnsafe('UPDATE max_backend.group_chats SET archived_at=now() WHERE id=$1',id);
  }
  await prisma.$executeRawUnsafe('UPDATE max_backend.group_chat_members SET left_at=now() WHERE group_chat_id=$1 AND user_id=$2 AND left_at IS NULL',id,self.id);
