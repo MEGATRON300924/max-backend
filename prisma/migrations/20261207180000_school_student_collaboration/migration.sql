@@ -1,7 +1,7 @@
 ALTER TABLE "max_backend"."ecosystem_users"
   ADD COLUMN "username" TEXT;
 
-CREATE UNIQUE INDEX "ecosystem_users_username_key"
+CREATE INDEX "ecosystem_users_username_idx"
   ON "max_backend"."ecosystem_users"("username");
 
 CREATE TYPE "max_backend"."CollaborationScope" AS ENUM ('SAME_CLASS', 'SELECTED_CLASSES', 'SCHOOL_WIDE');
