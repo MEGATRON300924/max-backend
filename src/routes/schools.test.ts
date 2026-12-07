@@ -20,6 +20,15 @@ describe('MAX school API helpers', () => {
 
 
 describe('validateEducationOrganisation', () => {
+  const expectErrorCode = (callback: () => unknown, code: string) => {
+    try {
+      callback();
+      throw new Error('Expected validation to fail');
+    } catch (error) {
+      expect(error).toMatchObject({ code });
+    }
+  };
+
   const verifiedOwner = {
     id: 'business-1',
     role: 'OWNER',
@@ -33,19 +42,15 @@ describe('validateEducationOrganisation', () => {
   });
 
   it('rejects an organisation that has not completed MAX verification', () => {
-    expect(() => validateEducationOrganisation({ ...verifiedOwner, verificationStatus: 'PENDING' }))
-      .toThrow(expect.objectContaining({ code: 'EDUCATION_ORGANISATION_NOT_VERIFIED' }));
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, verificationStatus: 'PENDING' }), 'EDUCATION_ORGANISATION_NOT_VERIFIED');
   });
 
   it('rejects inactive Education organisations', () => {
-    expect(() => validateEducationOrganisation({ ...verifiedOwner, status: 'SUSPENDED' }))
-      .toThrow(expect.objectContaining({ code: 'EDUCATION_ORGANISATION_INACTIVE' }));
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, status: 'SUSPENDED' }), 'EDUCATION_ORGANISATION_INACTIVE');
   });
 
   it('rejects non-Education organisations and non-owners', () => {
-    expect(() => validateEducationOrganisation({ ...verifiedOwner, businessType: 'RETAIL' }))
-      .toThrow(expect.objectContaining({ code: 'EDUCATION_ORGANISATION_REQUIRED' }));
-    expect(() => validateEducationOrganisation({ ...verifiedOwner, role: 'MEMBER' }))
-      .toThrow(expect.objectContaining({ code: 'ORGANISATION_OWNER_REQUIRED' }));
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, businessType: 'RETAIL' }), 'EDUCATION_ORGANISATION_REQUIRED');
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, role: 'MEMBER' }), 'ORGANISATION_OWNER_REQUIRED');
   });
 });
