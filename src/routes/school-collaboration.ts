@@ -121,8 +121,8 @@ async function requireDirectConversation(conversationId: string, schoolId: strin
       schoolId,
       status: 'ACTIVE',
       OR: [{ participantAId: membershipId }, { participantBId: membershipId }],
-      participantA: { status: 'ACTIVE', role: 'STUDENT' },
-      participantB: { status: 'ACTIVE', role: 'STUDENT' }
+      participantA: { schoolId, status: 'ACTIVE', role: 'STUDENT' },
+      participantB: { schoolId, status: 'ACTIVE', role: 'STUDENT' }
     },
     include: {
       participantA: { include: { student: true, user: { select: { username: true, displayName: true, avatarUrl: true } } } },
@@ -144,12 +144,11 @@ async function requireProjectMember(projectId: string, schoolId: string, members
     where: {
       id: projectId, schoolId, status: 'ACTIVE',
       members: { some: { membershipId, membership: { status: 'ACTIVE', role: 'STUDENT' } } },
-      school: { status: 'ACTIVE' },
-      participantA: { schoolId, status: 'ACTIVE', role: 'STUDENT' },
-      participantB: { schoolId, status: 'ACTIVE', role: 'STUDENT' }
+      school: { status: 'ACTIVE' }
     },
     include: {
       members: {
+        where: { membership: { schoolId } },
         include: {
           membership: {
             include: {
@@ -236,6 +235,9 @@ router.put('/:schoolId/collaboration/settings', async (req: AuthenticatedRequest
       studentAcademicPeerSharingScope: scopeSchema.optional(),
       selectedClassroomIds: z.array(idSchema).max(200).optional()
     }).strict().refine(value => Object.keys(value).length > 0, 'At least one setting is required').parse(req.body);
+    if (input.studentAcademicPeerSharing === true) {
+      throw new ApiError(409, 'ACADEMIC_PEER_SHARING_UNAVAILABLE', 'Peer grade sharing cannot be enabled until academic records and student/guardian consent controls are implemented.');
+    }
     if (input.selectedClassroomIds) {
       const count = await prisma.classroom.count({ where: { schoolId, id: { in: input.selectedClassroomIds } } });
       if (count !== input.selectedClassroomIds.length) throw new ApiError(400, 'COLLABORATION_CLASSROOM_INVALID', 'Every selected classroom must belong to this school');
