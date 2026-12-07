@@ -59,6 +59,19 @@ async function getStudentContext(schoolId: string, req: AuthenticatedRequest) {
   return { auth, school, membership, student: student as StudentMembership };
 }
 
+async function enforceCollaborationRateLimit(membershipId: string, action: string, maxRequests: number, windowMs: number) {
+  const now = Date.now();
+  const windowStart = new Date(Math.floor(now / windowMs) * windowMs);
+  const counter = await prisma.schoolCollaborationRateLimit.upsert({
+    where: { membershipId_action_windowStart: { membershipId, action, windowStart } },
+    create: { membershipId, action, windowStart, requestCount: 1 },
+    update: { requestCount: { increment: 1 } }
+  });
+  if (counter.requestCount > maxRequests) {
+    throw new ApiError(429, 'COLLABORATION_RATE_LIMITED', 'You are doing that too often. Please wait before trying again.');
+  }
+}
+
 async function getSettings(schoolId: string) {
   return prisma.schoolCollaborationSettings.upsert({
     where: { schoolId },
@@ -143,7 +156,7 @@ async function requireDirectConversation(conversationId: string, schoolId: strin
 async function requireProjectMember(projectId: string, schoolId: string, membershipId: string) {
   const project = await prisma.schoolProject.findFirst({
     where: {
-      id: projectId, schoolId, status: 'ACTIVE',
+      id: projectId, schoolId, status: { in: ['ACTIVE', 'COMPLETED'] },
       members: { some: { membershipId, membership: { status: 'ACTIVE', role: 'STUDENT' } } },
       school: { status: 'ACTIVE' }
     },
@@ -272,6 +285,7 @@ router.get('/:schoolId/collaboration/students', async (req: AuthenticatedRequest
     if (!settings.studentDirectMessaging && !settings.studentProjectInvitations) {
       throw new ApiError(403, 'STUDENT_DISCOVERY_DISABLED', 'Student discovery is disabled by this school');
     }
+    await enforceCollaborationRateLimit(student.id, 'student-discovery', 60, 60 * 1000);
     const candidates = await prisma.schoolMembership.findMany({
       where: { schoolId, role: 'STUDENT', status: 'ACTIVE', id: { not: student.id } },
       include: {
@@ -327,6 +341,7 @@ router.post('/:schoolId/collaboration/conversations', async (req: AuthenticatedR
     const { student } = await getStudentContext(schoolId, req);
     const settings = await getSettings(schoolId);
     if (!settings.studentDirectMessaging) throw new ApiError(403, 'STUDENT_MESSAGING_DISABLED', 'Student direct messaging is disabled by this school');
+    await enforceCollaborationRateLimit(student.id, 'direct-conversation-create', 10, 60 * 60 * 1000);
     const target = await getTargetStudent(schoolId, input.recipientMembershipId);
     if (!target || !studentAudienceAllowed(student, target, settings.studentDirectMessagingScope, settings.studentCrossClassCollaboration, settings.studentCrossClassScope, settings.selectedClassroomIds)) {
       throw new ApiError(403, 'STUDENT_RECIPIENT_NOT_ELIGIBLE', 'This student is not eligible for direct messaging under the school policy');
@@ -388,6 +403,7 @@ router.post('/:schoolId/collaboration/conversations/:conversationId/messages', a
     const { student } = await getStudentContext(schoolId, req);
     const settings = await getSettings(schoolId);
     await requireDirectConversation(conversationId, schoolId, student.id, settings);
+    await enforceCollaborationRateLimit(student.id, 'direct-message-send', 30, 60 * 1000);
     const message = await prisma.schoolDirectMessage.create({
       data: { conversationId, senderMembershipId: student.id, content: input.content },
       include: { sender: { include: { user: { select: { username: true, displayName: true, avatarUrl: true } } } } }
@@ -433,6 +449,7 @@ router.post('/:schoolId/collaboration/projects', async (req: AuthenticatedReques
     const { student } = await getStudentContext(schoolId, req);
     const settings = await getSettings(schoolId);
     if (!settings.studentProjectCreation) throw new ApiError(403, 'STUDENT_PROJECT_CREATION_DISABLED', 'Student project creation is disabled by this school');
+    await enforceCollaborationRateLimit(student.id, 'project-create', 5, 60 * 60 * 1000);
     if (!student.student?.classroomId) throw new ApiError(403, 'STUDENT_CLASSROOM_REQUIRED', 'You must be assigned to a classroom before creating a school project');
     const project = await prisma.schoolProject.create({
       data: {
@@ -474,7 +491,9 @@ router.post('/:schoolId/collaboration/projects/:projectId/invitations', async (r
     const { student } = await getStudentContext(schoolId, req);
     const settings = await getSettings(schoolId);
     if (!settings.studentProjectInvitations) throw new ApiError(403, 'STUDENT_PROJECT_INVITATIONS_DISABLED', 'Student project invitations are disabled by this school');
+    await enforceCollaborationRateLimit(student.id, 'project-invitation-create', 10, 60 * 60 * 1000);
     const project = await requireProjectMember(projectId, schoolId, student.id);
+    if (project.status !== 'ACTIVE') throw new ApiError(409, 'PROJECT_NOT_ACTIVE', 'Invitations are unavailable for a completed project');
     const invitee = await getTargetStudent(schoolId, input.inviteeMembershipId);
     if (!invitee || !studentAudienceAllowed(student, invitee, settings.studentProjectScope, settings.studentCrossClassCollaboration, settings.studentCrossClassScope, settings.selectedClassroomIds)) {
       throw new ApiError(403, 'PROJECT_INVITEE_NOT_ELIGIBLE', 'This student is not eligible for this project under the school policy');
@@ -627,7 +646,9 @@ router.post('/:schoolId/collaboration/projects/:projectId/messages', async (req:
     const projectId = idSchema.parse(req.params.projectId);
     const input = z.object({ content: messageSchema }).parse(req.body);
     const { student } = await getStudentContext(schoolId, req);
-    await requireProjectMember(projectId, schoolId, student.id);
+    const project = await requireProjectMember(projectId, schoolId, student.id);
+    if (project.status !== 'ACTIVE') throw new ApiError(409, 'PROJECT_NOT_ACTIVE', 'Messages cannot be added to a completed project');
+    await enforceCollaborationRateLimit(student.id, 'project-message-send', 30, 60 * 1000);
     const message = await prisma.schoolProjectMessage.create({
       data: { projectId, senderMembershipId: student.id, content: input.content },
       include: { sender: { include: { user: { select: { username: true, displayName: true, avatarUrl: true } } } } }
@@ -655,6 +676,122 @@ router.patch('/:schoolId/collaboration/projects/:projectId', async (req: Authent
     if (project.createdByMembershipId !== student.id) throw new ApiError(403, 'PROJECT_CREATOR_REQUIRED', 'Only the project creator can update project details');
     const updated = await prisma.schoolProject.update({ where: { id: projectId }, data: input });
     res.json({ data: updated });
+  } catch (error) { next(error); }
+});
+
+// Administrator oversight exposes project metadata and participant identities only, never private conversations.
+router.get('/:schoolId/collaboration/admin/projects', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    const projects = await prisma.schoolProject.findMany({
+      where: { schoolId, status: { in: ['ACTIVE', 'COMPLETED'] } },
+      include: {
+        _count: { select: { members: true, messages: true } },
+        members: {
+          where: { membership: { schoolId, status: 'ACTIVE', role: 'STUDENT' } },
+          include: {
+            membership: {
+              include: {
+                student: true,
+                user: { select: { username: true, displayName: true, avatarUrl: true } }
+              }
+            }
+          },
+          orderBy: { joinedAt: 'asc' }
+        }
+      },
+      orderBy: { updatedAt: 'desc' },
+      take: 100
+    });
+    res.json({ data: projects.map(project => ({
+      id: project.id, name: project.name, description: project.description, objectives: project.objectives,
+      status: project.status, classroomId: project.classroomId, createdAt: project.createdAt, updatedAt: project.updatedAt,
+      memberCount: project._count.members, messageCount: project._count.messages,
+      participants: project.members.map(member => projectMemberSummary({ membership: member.membership as StudentMembership, role: member.role }))
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.get('/:schoolId/collaboration/admin/audit', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    const events = await prisma.auditEvent.findMany({
+      where: { eventType: 'school.collaboration', resourceType: 'school', resourceId: schoolId },
+      include: { user: { select: { username: true, displayName: true } } },
+      orderBy: { createdAt: 'desc' },
+      take: 100
+    });
+    res.json({ data: events.map(event => ({
+      id: event.id, action: event.action, status: event.status, metadata: event.metadata,
+      createdAt: event.createdAt,
+      actor: event.user ? { username: event.user.username, displayName: event.user.displayName } : null
+    })) });
+  } catch (error) { next(error); }
+});
+
+router.delete('/:schoolId/collaboration/admin/projects/:projectId/members/:membershipId', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const projectId = idSchema.parse(req.params.projectId);
+    const membershipId = idSchema.parse(req.params.membershipId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    const project = await prisma.schoolProject.findFirst({ where: { id: projectId, schoolId, status: { in: ['ACTIVE', 'COMPLETED'] } } });
+    if (!project) throw new ApiError(404, 'SCHOOL_PROJECT_NOT_FOUND', 'This project was not found in this school');
+    if (project.createdByMembershipId === membershipId) throw new ApiError(409, 'PROJECT_CREATOR_MUST_BE_ARCHIVED', 'Archive the project to revoke its creator and all participant access');
+    const removed = await prisma.schoolProjectMember.deleteMany({ where: { projectId, membershipId } });
+    if (!removed.count) throw new ApiError(404, 'PROJECT_MEMBER_NOT_FOUND', 'This project participant was not found');
+    await prisma.schoolProjectInvitation.updateMany({
+      where: { projectId, inviteeMembershipId: membershipId, status: 'PENDING' },
+      data: { status: 'REVOKED' }
+    });
+    const user = await resolveEcosystemUser(auth);
+    await recordAuditEvent({
+      userId: user.id,
+      correlationId: req.header('x-correlation-id') || undefined,
+      eventType: 'school.collaboration',
+      action: 'project.member_access_revoked',
+      resourceType: 'school_project',
+      resourceId: projectId,
+      status: 'success',
+      metadata: { schoolId, membershipId }
+    });
+    res.status(204).send();
+  } catch (error) { next(error); }
+});
+
+router.post('/:schoolId/collaboration/admin/projects/:projectId/archive', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const projectId = idSchema.parse(req.params.projectId);
+    const auth = principal(req);
+    await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN']);
+    await activeSchool(schoolId);
+    const project = await prisma.schoolProject.findFirst({ where: { id: projectId, schoolId, status: { in: ['ACTIVE', 'COMPLETED'] } } });
+    if (!project) throw new ApiError(404, 'SCHOOL_PROJECT_NOT_FOUND', 'This project was not found in this school');
+    await prisma.$transaction([
+      prisma.schoolProject.update({ where: { id: projectId }, data: { status: 'ARCHIVED' } }),
+      prisma.schoolProjectInvitation.updateMany({ where: { projectId, status: 'PENDING' }, data: { status: 'REVOKED' } })
+    ]);
+    const user = await resolveEcosystemUser(auth);
+    await recordAuditEvent({
+      userId: user.id,
+      correlationId: req.header('x-correlation-id') || undefined,
+      eventType: 'school.collaboration',
+      action: 'project.archived_by_admin',
+      resourceType: 'school_project',
+      resourceId: projectId,
+      status: 'success',
+      metadata: { schoolId }
+    });
+    res.json({ data: { id: projectId, status: 'ARCHIVED' } });
   } catch (error) { next(error); }
 });
 
