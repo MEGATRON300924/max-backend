@@ -777,6 +777,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       { role: 'USER', content: input.content, metadata: messageMetadata }
     ]);
 
+    const schoolContext = await resolveSchoolChatContext(req);
+
     res.status(200);
     res.setHeader('content-type', 'text/event-stream');
     res.setHeader('cache-control', 'no-cache, no-transform');
@@ -785,7 +787,6 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     res.write('event: response_started\ndata: {}\n\n');
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
-    const schoolContext = await resolveSchoolChatContext(req);
     const generated = await orchestrateStream(
       user,
       conversation.id,
