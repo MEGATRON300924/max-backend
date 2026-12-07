@@ -93,10 +93,16 @@ router.get('/', async (req: AuthenticatedRequest, res, next) => {
       orderBy: { createdAt: 'asc' },
       select: {
         id: true, role: true, status: true, createdAt: true,
-        school: { select: { id: true, name: true, slug: true, status: true, deploymentMode: true } }
+        school: { select: { id: true, name: true, slug: true, status: true, deploymentMode: true, settings: true } }
       }
     });
-    res.json({ data: memberships });
+    res.json({ data: memberships.map((membership) => {
+      const { settings, ...school } = membership.school;
+      const organisation = settings && typeof settings === 'object' && !Array.isArray(settings)
+        ? (settings as Record<string, unknown>).organisation ?? null
+        : null;
+      return { ...membership, school: { ...school, organisation } };
+    }) });
   } catch (error) { next(error); }
 });
 
