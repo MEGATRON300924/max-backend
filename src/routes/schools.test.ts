@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { hashSchoolInvitationToken, schoolSlugBase } from './schools.js';
+import { hashSchoolInvitationToken, schoolSlugBase, validateEducationOrganisation } from './schools.js';
 
 describe('MAX school API helpers', () => {
   it('creates readable URL-safe school slug bases', () => {
@@ -15,5 +15,42 @@ describe('MAX school API helpers', () => {
     expect(digest).toBe(createHash('sha256').update(token).digest('hex'));
     expect(digest).not.toBe(token);
     expect(digest).toHaveLength(64);
+  });
+});
+
+
+describe('validateEducationOrganisation', () => {
+  const expectErrorCode = (callback: () => unknown, code: string) => {
+    try {
+      callback();
+      throw new Error('Expected validation to fail');
+    } catch (error) {
+      expect(error).toMatchObject({ code });
+    }
+  };
+
+  const verifiedOwner = {
+    id: 'business-1',
+    role: 'OWNER',
+    businessType: 'EDUCATION',
+    status: 'ACTIVE',
+    verificationStatus: 'VERIFIED'
+  };
+
+  it('accepts an active, verified Education organisation owned by the authenticated user', () => {
+    expect(validateEducationOrganisation(verifiedOwner)).toBe(verifiedOwner);
+  });
+
+  it('rejects an organisation that has not completed MAX verification', () => {
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, verificationStatus: 'PENDING' }), 'EDUCATION_ORGANISATION_NOT_VERIFIED');
+  });
+
+  it('rejects inactive Education organisations', () => {
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, status: 'SUSPENDED' }), 'EDUCATION_ORGANISATION_INACTIVE');
+  });
+
+  it('rejects non-Education organisations and non-owners', () => {
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, businessType: 'RETAIL' }), 'EDUCATION_ORGANISATION_REQUIRED');
+    expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, role: 'MEMBER' }), 'ORGANISATION_OWNER_REQUIRED');
   });
 });
