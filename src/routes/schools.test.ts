@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { hashSchoolInvitationToken, schoolSlugBase } from './schools.js';
+import { hashSchoolInvitationToken, schoolSlugBase, validateEducationOrganisation } from './schools.js';
 
 describe('MAX school API helpers', () => {
   it('creates readable URL-safe school slug bases', () => {
@@ -15,5 +15,37 @@ describe('MAX school API helpers', () => {
     expect(digest).toBe(createHash('sha256').update(token).digest('hex'));
     expect(digest).not.toBe(token);
     expect(digest).toHaveLength(64);
+  });
+});
+
+
+describe('validateEducationOrganisation', () => {
+  const verifiedOwner = {
+    id: 'business-1',
+    role: 'OWNER',
+    businessType: 'EDUCATION',
+    status: 'ACTIVE',
+    verificationStatus: 'VERIFIED'
+  };
+
+  it('accepts an active, verified Education organisation owned by the authenticated user', () => {
+    expect(validateEducationOrganisation(verifiedOwner)).toBe(verifiedOwner);
+  });
+
+  it('rejects an organisation that has not completed MAX verification', () => {
+    expect(() => validateEducationOrganisation({ ...verifiedOwner, verificationStatus: 'PENDING' }))
+      .toThrow(expect.objectContaining({ code: 'EDUCATION_ORGANISATION_NOT_VERIFIED' }));
+  });
+
+  it('rejects inactive Education organisations', () => {
+    expect(() => validateEducationOrganisation({ ...verifiedOwner, status: 'SUSPENDED' }))
+      .toThrow(expect.objectContaining({ code: 'EDUCATION_ORGANISATION_INACTIVE' }));
+  });
+
+  it('rejects non-Education organisations and non-owners', () => {
+    expect(() => validateEducationOrganisation({ ...verifiedOwner, businessType: 'RETAIL' }))
+      .toThrow(expect.objectContaining({ code: 'EDUCATION_ORGANISATION_REQUIRED' }));
+    expect(() => validateEducationOrganisation({ ...verifiedOwner, role: 'MEMBER' }))
+      .toThrow(expect.objectContaining({ code: 'ORGANISATION_OWNER_REQUIRED' }));
   });
 });
