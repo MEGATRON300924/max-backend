@@ -53,24 +53,22 @@ async function resolveSchoolChatContext(req: AuthenticatedRequest): Promise<stri
   // The header identifies the requested context only. Membership and role are
   // re-resolved from the database for this authenticated subject on every turn.
   const membership = await prisma.schoolMembership.findFirst({
-    where: {
-      schoolId: parsedSchoolId.data,
-      authSubject: subject,
-      status: 'ACTIVE',
-      school: { status: 'ACTIVE' }
-    },
-    select: {
-      role: true,
-      school: { select: { id: true, name: true, status: true } }
-    }
+    where: { schoolId: parsedSchoolId.data, authSubject: subject, status: 'ACTIVE' },
+    select: { role: true }
   });
-  if (!membership) throw new ApiError(403, 'SCHOOL_MEMBERSHIP_REQUIRED', 'Your active membership in this school could not be verified.');
+  const school = membership
+    ? await prisma.school.findFirst({
+        where: { id: parsedSchoolId.data, status: 'ACTIVE' },
+        select: { id: true, name: true }
+      })
+    : null;
+  if (!membership || !school) throw new ApiError(403, 'SCHOOL_MEMBERSHIP_REQUIRED', 'Your active membership in this school could not be verified.');
 
   const role = membership.role;
   const common = [
     '[VERIFIED ACTIVE SCHOOL CONTEXT]',
     'The authenticated MAX account has an active membership in the following school. This is contextual personalisation only, not a grant of permission to access school records or perform administrative actions.',
-    'School: ' + membership.school.name,
+    'School: ' + school.name,
     'Verified school role: ' + role,
     'Use this context only when relevant to the user request. The user remains an individual with a normal personal MAX account; answer unrelated personal, technical, entertainment and everyday questions normally.',
     'Do not assume access to student records, grades, parent contacts, private documents, classes or other school data. Use only authorised backend tools and records explicitly returned for this request.',
