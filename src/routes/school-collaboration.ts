@@ -329,6 +329,18 @@ router.post('/:schoolId/collaboration/conversations', async (req: AuthenticatedR
   } catch (error) { next(error); }
 });
 
+router.get('/:schoolId/collaboration/conversations/:conversationId', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const conversationId = idSchema.parse(req.params.conversationId);
+    const { student } = await getStudentContext(schoolId, req);
+    const settings = await getSettings(schoolId);
+    const conversation = await requireDirectConversation(conversationId, schoolId, student.id, settings);
+    const count = await prisma.schoolDirectMessage.count({ where: { conversationId } });
+    res.json({ data: { id: conversation.id, status: conversation.status, participants: conversation.participants, messageCount: count, createdAt: conversation.createdAt, updatedAt: conversation.updatedAt } });
+  } catch (error) { next(error); }
+});
+
 router.get('/:schoolId/collaboration/conversations/:conversationId/messages', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
@@ -521,6 +533,38 @@ router.delete('/:schoolId/collaboration/projects/:projectId/members/me', async (
     const project = await requireProjectMember(projectId, schoolId, student.id);
     if (project.createdByMembershipId === student.id) throw new ApiError(409, 'PROJECT_CREATOR_CANNOT_LEAVE', 'The project creator must archive the project or transfer ownership before leaving');
     await prisma.schoolProjectMember.deleteMany({ where: { projectId, membershipId: student.id, role: 'MEMBER' } });
+    res.status(204).send();
+  } catch (error) { next(error); }
+});
+
+router.delete('/:schoolId/collaboration/projects/:projectId/members/:membershipId', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const projectId = idSchema.parse(req.params.projectId);
+    const membershipId = idSchema.parse(req.params.membershipId);
+    const { student } = await getStudentContext(schoolId, req);
+    const project = await requireProjectMember(projectId, schoolId, student.id);
+    if (project.createdByMembershipId !== student.id) throw new ApiError(403, 'PROJECT_CREATOR_REQUIRED', 'Only the project creator can remove project participants');
+    if (membershipId === student.id) throw new ApiError(409, 'PROJECT_CREATOR_CANNOT_REMOVE_SELF', 'The project creator cannot remove their own membership');
+    const removed = await prisma.schoolProjectMember.deleteMany({ where: { projectId, membershipId, role: 'MEMBER' } });
+    if (!removed.count) throw new ApiError(404, 'PROJECT_MEMBER_NOT_FOUND', 'This project participant was not found');
+    res.status(204).send();
+  } catch (error) { next(error); }
+});
+
+router.delete('/:schoolId/collaboration/projects/:projectId/invitations/:invitationId', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const projectId = idSchema.parse(req.params.projectId);
+    const invitationId = idSchema.parse(req.params.invitationId);
+    const { student } = await getStudentContext(schoolId, req);
+    const project = await requireProjectMember(projectId, schoolId, student.id);
+    if (project.createdByMembershipId !== student.id) throw new ApiError(403, 'PROJECT_CREATOR_REQUIRED', 'Only the project creator can revoke project invitations');
+    const revoked = await prisma.schoolProjectInvitation.updateMany({
+      where: { id: invitationId, projectId, status: 'PENDING' },
+      data: { status: 'REVOKED' }
+    });
+    if (!revoked.count) throw new ApiError(404, 'PROJECT_INVITATION_NOT_FOUND', 'This pending project invitation was not found');
     res.status(204).send();
   } catch (error) { next(error); }
 });
