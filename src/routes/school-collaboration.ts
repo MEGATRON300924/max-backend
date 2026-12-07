@@ -331,7 +331,8 @@ router.post('/:schoolId/collaboration/conversations', async (req: AuthenticatedR
     if (!target || !studentAudienceAllowed(student, target, settings.studentDirectMessagingScope, settings.studentCrossClassCollaboration, settings.studentCrossClassScope, settings.selectedClassroomIds)) {
       throw new ApiError(403, 'STUDENT_RECIPIENT_NOT_ELIGIBLE', 'This student is not eligible for direct messaging under the school policy');
     }
-    const [participantAId, participantBId] = [student.id, target.id].sort();
+    const participantAId = student.id < target.id ? student.id : target.id;
+    const participantBId = student.id < target.id ? target.id : student.id;
     const conversation = await prisma.schoolDirectConversation.upsert({
       where: { schoolId_participantAId_participantBId: { schoolId, participantAId, participantBId } },
       create: { schoolId, participantAId, participantBId },
