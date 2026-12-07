@@ -42,6 +42,53 @@ async function getUser(req: AuthenticatedRequest) {
   return { ...user, deviceId, scopes, authAccessToken: authorization?.replace(/^Bearer\s+/i, '').trim() };
 }
 
+async function resolveSchoolChatContext(req: AuthenticatedRequest): Promise<string> {
+  const requestedSchoolId = req.header('x-max-school-id');
+  if (!requestedSchoolId) return '';
+  const parsedSchoolId = z.string().uuid().safeParse(requestedSchoolId);
+  if (!parsedSchoolId.success) throw new ApiError(400, 'INVALID_SCHOOL_CONTEXT', 'The selected school context is invalid.');
+  const subject = req.auth?.subject;
+  if (!subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required.');
+
+  // The header identifies the requested context only. Membership and role are
+  // re-resolved from the database for this authenticated subject on every turn.
+  const membership = await prisma.schoolMembership.findFirst({
+    where: { schoolId: parsedSchoolId.data, authSubject: subject, status: 'ACTIVE' },
+    select: { role: true }
+  });
+  const school = membership
+    ? await prisma.school.findFirst({
+        where: { id: parsedSchoolId.data, status: 'ACTIVE' },
+        select: { id: true, name: true }
+      })
+    : null;
+  if (!membership || !school) throw new ApiError(403, 'SCHOOL_MEMBERSHIP_REQUIRED', 'Your active membership in this school could not be verified.');
+
+  const role = membership.role;
+  const common = [
+    '[VERIFIED ACTIVE SCHOOL CONTEXT]',
+    'The authenticated MAX account has an active membership in the following school. This is contextual personalisation only, not a grant of permission to access school records or perform administrative actions.',
+    'School: ' + school.name,
+    'Verified school role: ' + role,
+    'Use this context only when relevant to the user request. The user remains an individual with a normal personal MAX account; answer unrelated personal, technical, entertainment and everyday questions normally.',
+    'Do not assume access to student records, grades, parent contacts, private documents, classes or other school data. Use only authorised backend tools and records explicitly returned for this request.',
+    'Never store student personal information or confidential school information in general personal memory.'
+  ];
+  if (role === 'TEACHER') common.push(
+    'When relevant, assist with lesson plans, lesson notes, schemes of work, assignments, homework, classroom assessments, quizzes, revision resources and classroom activities. Support teaching without turning unrelated conversations into school conversations.'
+  );
+  if (role === 'STUDENT') common.push(
+    'When relevant, help the student understand concepts, practise, revise and organise projects. Encourage learning and independent work rather than automatically completing every assignment.'
+  );
+  if (role === 'OWNER' || role === 'ADMIN') common.push(
+    'When relevant, help prepare school communications and announcements. You may draft content, but no school announcement publishing API is currently available in this chat flow: never claim to publish, send or notify anyone. Any future publication must require explicit confirmation and backend authorisation.'
+  );
+  if (role === 'STAFF' || role === 'PARENT') common.push(
+    'Adapt assistance to the verified school relationship only when relevant. Do not assume teacher, student or administrator privileges.'
+  );
+  return common.join('\\n');
+}
+
 async function getConversationForUser(id: string, userId: string) {
   const conversation = await prisma.conversation.findFirst({
     where: { id, userId },
@@ -650,7 +697,8 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
     ]);
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
-    const generated = await orchestrate(user, conversation.id, turns, input.content, clientPlatformMetadata(req, religionContext));
+    const schoolContext = await resolveSchoolChatContext(req);
+    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext].filter(Boolean).join('\\n\\n'));
     const assistantMessage = await prisma.message.create({
       data: {
         conversationId: conversation.id,
@@ -727,6 +775,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       { role: 'USER', content: input.content, metadata: messageMetadata }
     ]);
 
+    const schoolContext = await resolveSchoolChatContext(req);
+
     res.status(200);
     res.setHeader('content-type', 'text/event-stream');
     res.setHeader('cache-control', 'no-cache, no-transform');
@@ -746,7 +796,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       (activity) => {
         res.write(`event: activity\ndata: ${JSON.stringify(activity)}\n\n`);
       },
-      clientPlatformMetadata(req, religionContext)
+      [clientPlatformMetadata(req, religionContext), schoolContext].filter(Boolean).join('\\n\\n')
     );
 
     const assistantMessage = await prisma.message.create({
