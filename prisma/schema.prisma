@@ -864,6 +864,7 @@ model School {
   updatedAt      DateTime              @updatedAt @map("updated_at")
   memberships    SchoolMembership[]
   invitations    SchoolInvitation[]
+  joinLinks      SchoolJoinLink[]
   academicYears  AcademicYear[]
   classrooms     Classroom[]
   subjects       Subject[]
@@ -909,6 +910,24 @@ model SchoolInvitation {
   @@index([schoolId, status, expiresAt])
   @@index([email, status])
   @@map("school_invitations")
+  @@schema("max_backend")
+}
+
+
+model SchoolJoinLink {
+  id               String   @id @default(uuid()) @db.Uuid
+  schoolId         String   @map("school_id") @db.Uuid
+  tokenHash        String   @unique @map("token_hash") @db.VarChar(128)
+  createdBySubject String   @map("created_by_subject")
+  expiresAt        DateTime @map("expires_at")
+  maxUses          Int?     @map("max_uses")
+  useCount         Int      @default(0) @map("use_count")
+  revokedAt        DateTime? @map("revoked_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+  school           School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, expiresAt, revokedAt])
+  @@map("school_join_links")
   @@schema("max_backend")
 }
 

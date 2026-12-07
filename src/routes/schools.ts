@@ -74,11 +74,11 @@ function requireSchoolVerificationAdmin(req: AuthenticatedRequest) {
   if (!allowed) throw new ApiError(403, 'SCHOOL_VERIFICATION_ADMIN_REQUIRED', 'A MAX platform administrator is required to review school applications');
 }
 
-async function requireSchoolRole(schoolId: string, req: AuthenticatedRequest, roles: SchoolRole[]) {
+async function requireSchoolRole(schoolId: string, req: AuthenticatedRequest, roles: SchoolRole[], allowPending = false) {
   const principal = currentPrincipal(req);
   const membership = await requireSchoolMembership(schoolId, principal.subject, roles);
   const school = await prisma.school.findFirst({
-    where: { id: schoolId, status: 'ACTIVE' },
+    where: { id: schoolId, ...(allowPending ? { status: { in: ['ACTIVE', 'PENDING_REVIEW'] } } : { status: 'ACTIVE' }) },
     select: { id: true, name: true, slug: true, status: true, deploymentMode: true }
   });
   if (!school) throw new ApiError(404, 'SCHOOL_NOT_FOUND', 'This school is unavailable');
@@ -176,6 +176,67 @@ router.post('/', async (req: AuthenticatedRequest, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.post('/:schoolId/join-links', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const input = z.object({ maxUses: z.number().int().min(1).max(10000).default(500) }).parse(req.body ?? {});
+    const { principal, school } = await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN'], true);
+    const token = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
+    const joinLink = await prisma.schoolJoinLink.create({
+      data: {
+        schoolId, tokenHash: hashSchoolInvitationToken(token),
+        createdBySubject: principal.subject, expiresAt, maxUses: input.maxUses
+      },
+      select: { id: true, expiresAt: true, maxUses: true, useCount: true, createdAt: true }
+    });
+    res.status(201).json({ data: { ...joinLink, token, school: { id: school.id, name: school.name, slug: school.slug }, role: 'STUDENT' } });
+  } catch (error) { next(error); }
+});
+
+router.post('/join/:token', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = z.object({ token: z.string().min(32).max(256) }).parse({ token: req.params.token });
+    const principal = currentPrincipal(req);
+    if (!principal.email) throw new ApiError(403, 'ACCOUNT_EMAIL_REQUIRED', 'Add an email address to your MAX Account before joining a school');
+    const user = await resolveEcosystemUser(principal);
+    const link = await prisma.schoolJoinLink.findUnique({
+      where: { tokenHash: hashSchoolInvitationToken(input.token) },
+      include: { school: { select: { id: true, name: true, slug: true, status: true } } }
+    });
+    if (!link || link.revokedAt || link.expiresAt <= new Date()) {
+      throw new ApiError(404, 'SCHOOL_JOIN_LINK_INVALID', 'This school joining link is invalid, expired or revoked');
+    }
+    if (link.school.status !== 'ACTIVE') throw new ApiError(410, 'SCHOOL_NOT_APPROVED', 'This school is awaiting MAX verification and is not accepting students yet');
+    const existing = await prisma.schoolMembership.findUnique({
+      where: { schoolId_authSubject: { schoolId: link.schoolId, authSubject: principal.subject } }
+    });
+    if (existing?.status === 'ACTIVE') throw new ApiError(409, 'SCHOOL_MEMBERSHIP_EXISTS', 'Your MAX Account already belongs to this school');
+    const joined = await prisma.$transaction(async (tx) => {
+      const claimed = await tx.schoolJoinLink.updateMany({
+        where: {
+          id: link.id, revokedAt: null, expiresAt: { gt: new Date() },
+          OR: [{ maxUses: null }, { useCount: { lt: link.maxUses ?? 0 } }]
+        },
+        data: { useCount: { increment: 1 } }
+      });
+      if (claimed.count !== 1) throw new ApiError(410, 'SCHOOL_JOIN_LINK_LIMIT_REACHED', 'This school joining link has reached its usage limit or expired');
+      const membership = await tx.schoolMembership.upsert({
+        where: { schoolId_authSubject: { schoolId: link.schoolId, authSubject: principal.subject } },
+        create: { schoolId: link.schoolId, authSubject: principal.subject, role: 'STUDENT', status: 'ACTIVE' },
+        update: { role: 'STUDENT', status: 'ACTIVE' }
+      });
+      await tx.studentProfile.upsert({
+        where: { membershipId: membership.id },
+        create: { membershipId: membership.id },
+        update: {}
+      });
+      return membership;
+    });
+    res.status(200).json({ data: { school: link.school, membership: { id: joined.id, role: joined.role, status: joined.status }, accountId: user.id } });
+  } catch (error) { next(error); }
+});
+
 router.post('/invitations/accept', async (req: AuthenticatedRequest, res, next) => {
   try {
     const input = z.object({ token: z.string().min(32).max(256) }).parse(req.body);
@@ -266,7 +327,7 @@ router.post('/:schoolId/invitations', async (req: AuthenticatedRequest, res, nex
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
     const input = z.object({ email: z.string().trim().email().max(255), role: inviteRoleSchema }).parse(req.body);
-    const { principal, membership } = await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER']);
+    const { principal, membership } = await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER'], true);
     if (membership.role === 'TEACHER' && input.role !== 'STUDENT') {
       throw new ApiError(403, 'INVITATION_ROLE_NOT_ALLOWED', 'Teachers can invite students to their school');
     }
