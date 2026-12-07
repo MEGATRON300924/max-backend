@@ -899,6 +899,7 @@ model SchoolMembership {
   directConversationsB SchoolDirectConversation[] @relation("DirectConversationB")
   directMessages SchoolDirectMessage[]
   projectMessages SchoolProjectMessage[]
+  collaborationRateLimits SchoolCollaborationRateLimit[]
 
   @@unique([schoolId, authSubject])
   @@index([authSubject, status])
@@ -1146,6 +1147,21 @@ model SchoolProjectInvitation {
   @@unique([projectId, inviteeMembershipId])
   @@index([inviteeMembershipId, status, expiresAt])
   @@map("school_project_invitations")
+  @@schema("max_backend")
+}
+
+model SchoolCollaborationRateLimit {
+  id           String           @id @default(uuid()) @db.Uuid
+  membershipId String           @map("membership_id") @db.Uuid
+  action       String           @db.VarChar(48)
+  windowStart  DateTime         @map("window_start")
+  requestCount Int              @default(0) @map("request_count")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  membership   SchoolMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@unique([membershipId, action, windowStart])
+  @@index([windowStart])
+  @@map("school_collaboration_rate_limits")
   @@schema("max_backend")
 }
 
