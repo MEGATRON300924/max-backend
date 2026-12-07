@@ -47,7 +47,7 @@ model EcosystemUser {
   id               String          @id @default(uuid()) @db.Uuid
   authSubject      String          @unique @map("auth_subject")
   email            String?
-  username         String?         @unique
+  username         String?
   displayName      String?         @map("display_name")
   avatarUrl        String?         @map("avatar_url")
   locale           String?
@@ -72,6 +72,7 @@ model EcosystemUser {
   schoolMemberships SchoolMembership[]
 
   @@index([email])
+  @@index([username])
   @@map("ecosystem_users")
   @@schema("max_backend")
 }
