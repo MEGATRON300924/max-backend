@@ -143,7 +143,7 @@ async function requireDirectConversation(conversationId: string, schoolId: strin
 async function requireProjectMember(projectId: string, schoolId: string, membershipId: string) {
   const project = await prisma.schoolProject.findFirst({
     where: {
-      id: projectId, schoolId, status: 'ACTIVE',
+      id: projectId, schoolId, status: { in: ['ACTIVE', 'COMPLETED'] },
       members: { some: { membershipId, membership: { status: 'ACTIVE', role: 'STUDENT' } } },
       school: { status: 'ACTIVE' }
     },
@@ -475,6 +475,7 @@ router.post('/:schoolId/collaboration/projects/:projectId/invitations', async (r
     const settings = await getSettings(schoolId);
     if (!settings.studentProjectInvitations) throw new ApiError(403, 'STUDENT_PROJECT_INVITATIONS_DISABLED', 'Student project invitations are disabled by this school');
     const project = await requireProjectMember(projectId, schoolId, student.id);
+    if (project.status !== 'ACTIVE') throw new ApiError(409, 'PROJECT_NOT_ACTIVE', 'Invitations are unavailable for a completed project');
     const invitee = await getTargetStudent(schoolId, input.inviteeMembershipId);
     if (!invitee || !studentAudienceAllowed(student, invitee, settings.studentProjectScope, settings.studentCrossClassCollaboration, settings.studentCrossClassScope, settings.selectedClassroomIds)) {
       throw new ApiError(403, 'PROJECT_INVITEE_NOT_ELIGIBLE', 'This student is not eligible for this project under the school policy');
@@ -627,7 +628,8 @@ router.post('/:schoolId/collaboration/projects/:projectId/messages', async (req:
     const projectId = idSchema.parse(req.params.projectId);
     const input = z.object({ content: messageSchema }).parse(req.body);
     const { student } = await getStudentContext(schoolId, req);
-    await requireProjectMember(projectId, schoolId, student.id);
+    const project = await requireProjectMember(projectId, schoolId, student.id);
+    if (project.status !== 'ACTIVE') throw new ApiError(409, 'PROJECT_NOT_ACTIVE', 'Messages cannot be added to a completed project');
     const message = await prisma.schoolProjectMessage.create({
       data: { projectId, senderMembershipId: student.id, content: input.content },
       include: { sender: { include: { user: { select: { username: true, displayName: true, avatarUrl: true } } } } }
