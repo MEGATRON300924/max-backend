@@ -9,6 +9,7 @@ export async function resolveEcosystemUser(principal: AuthPrincipal) {
     create: {
       authSubject: principal.subject,
       email: principal.email,
+      username: principal.username,
       displayName: principal.name ?? principal.username,
       avatarUrl: principal.picture,
       timezone,
