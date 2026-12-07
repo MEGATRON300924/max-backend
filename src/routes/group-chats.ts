@@ -8,7 +8,7 @@ import { env } from '../config/env.js';
 import { ApiError } from '../middleware/errors.js';
 
 const router=Router(), uuid=z.string().uuid();
-const username=z.string().trim().transform(v=>v.replace(/^@/,'')).min(3).max(32).regex(/^[a-zA-Z0-9_.]+$/);
+const username=z.string().trim().min(3).max(32).regex(/^[a-zA-Z0-9_.]+$/).transform(v=>v.replace(/^@/,''));
 const createInput=z.object({title:z.string().trim().min(1).max(100),usernames:z.array(username).min(1).max(29)}).strict();
 const messageInput=z.object({content:z.string().trim().min(1).max(4000)}).strict();
 const membersInput=z.object({usernames:z.array(username).min(1).max(20)}).strict();
