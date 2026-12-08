@@ -52,8 +52,8 @@ guestChatRouter.post('/messages', async (req, res, next) => {
     }
     tokenHash = sha256(token);
     const input = messageSchema.parse(req.body);
-    const lastTurn = input.messages[input.messages.length - 1];
-    if (lastTurn.role !== 'user' || lastTurn.content.trim() !== input.latestContent) {
+    const lastTurn = input.messages.at(-1);
+    if (!lastTurn || lastTurn.role !== 'user' || lastTurn.content.trim() !== input.latestContent) {
       throw new ApiError(400, 'INVALID_GUEST_TURNS', 'The latest guest message must be the final user turn.');
     }
 
