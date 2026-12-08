@@ -598,7 +598,6 @@ export async function orchestrateDiscordGuest(
  * memories, account personalisation, connector tools, or persistent identity.
  */
 export async function orchestrateWebGuest(
-  user: UserContext,
   turns: ChatTurn[],
   latestContent: string
 ): Promise<OrchestrationResult> {
