@@ -72,9 +72,7 @@ guestChatRouter.post('/messages', async (req, res, next) => {
     reserved = true;
 
     const turns = input.messages.map(message => ({ role: message.role, content: message.content })) as ChatTurn[];
-    const generated = await orchestrateWebGuest({
-      id: crypto.randomUUID(), displayName: null, locale: null, timezone: null, tier: 'GUEST'
-    }, turns, input.latestContent);
+    const generated = await orchestrateWebGuest(turns, input.latestContent);
     const session = await prisma.guestChatSession.findUnique({ where: { tokenHash }, select: { messageCount: true } });
     res.json({ data: {
       message: { role: 'model', content: generated.text, provider: generated.provider, model: generated.model },
