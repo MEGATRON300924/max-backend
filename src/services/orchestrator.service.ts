@@ -610,7 +610,7 @@ export async function orchestrateWebGuest(
     'Explain that paid MAX plans may provide additional usage and capabilities, but do not invent prices, plan limits, or benefits. Suggest reviewing the current MAX plans page to compare the actual available options before purchasing.',
     'Do not pressure the visitor to register. If they are not interested, continue helping normally.',
     'Never imply that this guest conversation is saved to an account. The visitor can choose to create an account and transfer this conversation from the webchat.'
-  ].join('\\n');
+  ].join('\n');
   const generated = await generateGeminiResponseWithTools(turns, [], system);
   if (!generated.text) throw new Error('AI returned no response');
   return {
