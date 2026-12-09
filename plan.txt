@@ -1060,3 +1060,13 @@ FAMILY ROUTING TYPECHECK HOTFIX — 2026-11-26
 - The orchestrator receives a dedicated MAX Live Mode system context explaining that the transcript is direct speech addressed to MAX, and that responses should be concise and speakable.
 - The prompt explicitly prohibits MAX from claiming to visually see or biometrically identify the physical speaker.
 - This is interaction-mode awareness, not yet a real-time streaming voice session or speaker identity verification.
+
+
+## 2026-12-08 — MAX Chat guest-session foundation (in progress)
+- Added a dedicated guest-session data model storing only a SHA-256 token hash, a hashed client IP for session-creation throttling, message counter, timestamps, and a 24-hour expiry. Guest message text and conversation transcripts are not persisted by the guest API.
+- Added public guest session creation and message endpoints. Sessions use opaque 256-bit random tokens; message submissions are scoped to the token, validated for role/order/content, atomically counted, and capped at 60 user messages per session. Session creation is throttled to 8 per IP hash per hour; expired sessions are opportunistically purged.
+- Added a dedicated web-guest orchestration path that calls Gemini with no connector tools, no account memories, and no personalisation. It explains account benefits when asked without inventing plan pricing or entitlements.
+- Registered the guest router under /api/v1/guest. Existing authenticated conversation, voice, group chat, and MAX Auth routes are unchanged.
+- MAX Chat frontend integration is now implemented in MAX Chat PR #107: temporary browser transcript, message-15 prompt, guest API client, and retry-safe sign-in/sign-up transcript transfer. Browser QA remains pending.
+- Backend CI passed on commit `af4c8141933c87513b09157ce96f1b468715e835` (Prisma generation, TypeScript typecheck, Vitest, build, and voice-engine API tests). The Prisma migration still requires deployment. No merge or production deployment is claimed.
+- Subscription checkout and plan changes remain out of scope.

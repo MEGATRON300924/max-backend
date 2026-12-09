@@ -40,6 +40,7 @@ import { schoolsRouter } from './routes/schools.js';
 import { schoolCollaborationRouter } from './routes/school-collaboration.js';
 import { imagesRouter } from './routes/images.js';
 import { discordRouter } from './routes/discord.js';
+import { guestChatRouter } from './routes/guest-chat.js';
 import { sanitizeDiagnosticPath } from './middleware/diagnostics.js';
 import { diagnosticsTelemetryMiddleware } from './middleware/diagnostics-telemetry.js';
 
@@ -106,6 +107,7 @@ app.use('/health', healthRouter);
 app.use(`${env.API_PREFIX}/health`, healthRouter);
 app.use(`${env.API_PREFIX}/auth`, maxAuthProxyRouter);
 app.use(`${env.API_PREFIX}/discord`, discordRouter);
+app.use(`${env.API_PREFIX}/guest`, guestChatRouter);
 app.use(`${env.API_PREFIX}/profile`, profileRouter);
 app.use(`${env.API_PREFIX}/personalization`, personalizationRouter);
 app.use(`${env.API_PREFIX}/files`, filesRouter);
