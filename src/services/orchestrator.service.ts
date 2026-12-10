@@ -163,6 +163,18 @@ function classifyIntent(content: string) {
   return 'general';
 }
 
+function isHealthRelatedRequest(content: string) {
+  return /\b(health|medical|doctor|physician|nurse|symptom|symptoms|diagnos(?:e|is|ed|ing)|illness|disease|condition|treatment|medication|medicine|drug|prescription|dosage|dose|side effects?|allerg(?:y|ies)|infection|fever|pain|headache|migraine|cough|cold|flu|rash|wound|injur(?:y|ies)|blood pressure|blood sugar|diabetes|pregnan(?:t|cy)|mental health|anxiety|depression|therapy|clinic|hospital|emergency|first aid|vaccine|vaccination|test results?|lab results?|medical report)\b/i.test(String(content || ''));
+}
+
+const HEALTH_SAFETY_INSTRUCTIONS = [
+  '[HEALTH AND MEDICAL SAFETY]',
+  'You are an AI assistant, not a doctor or other licensed healthcare professional. Never claim to diagnose, confirm, or rule out a medical condition. Do not present a possible explanation as a definitive diagnosis.',
+  'For symptoms or personal medical concerns, provide general, cautious information; explain uncertainty and relevant warning signs; and recommend assessment by a qualified healthcare professional. Do not prescribe medication or invent personalised dosages. Encourage the user to follow their clinician’s advice and medicine labels.',
+  'If the user describes potentially severe or rapidly worsening symptoms, advise them to seek urgent in-person medical care or contact local emergency services now. Do not delay urgent care with lengthy questioning.',
+  'Be empathetic and practical. Do not add this disclaimer to unrelated topics.'
+].join('\n');
+
 function unavailableCapability(intent: string) {
   if (intent === 'hotels' && !capabilities.hotels) return 'MAX Hotels is not configured for this backend.';
   if ((intent === 'home' || intent === 'family') && !capabilities.home) return 'MAX Home is not configured for this backend.';
@@ -579,13 +591,13 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   const intent = classifyIntent(latestContent);
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
-  const maxCodeInstructions = options.codingMode ? [
+  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';\n  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';\n  const maxCodeInstructions = options.codingMode ? [
     '[MAX CODE MODE — CODING-FOCUSED ASSISTANCE]',
     'The user has passed server-side Max Code entitlement and monthly usage checks for this request. Focus on rigorous, bounded software-engineering assistance: code generation, explanation, repository understanding, debugging, refactoring, tests, security review, and small targeted multi-file changes.',
     'Do not claim to perform full project ZIP generation, large-scale autonomous repository work, multi-hour coding tasks, APK/mobile/desktop compilation, or large autonomous deployments.'
   ].join('\\n') : '';
   const familyRouting = intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '';
-  const system = [buildSystemPrompt(user, memories, intent, personalization), maxCodeInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
+  const system = [buildSystemPrompt(user, memories, intent, personalization), healthSafetyInstructions, maxCodeInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const generated = await runToolLoop(user, conversationId, turns, system, intent);
   return {
     text: generated.text,
@@ -643,7 +655,7 @@ export async function orchestrateWebGuest(
   turns: ChatTurn[],
   latestContent: string
 ): Promise<OrchestrationResult> {
-  const system = [
+  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';\n  const system = [
     'You are MAX, the central intelligence of the MAX AI Ecosystem, speaking with a visitor who is not signed in.',
     'Be natural, warm, useful, and conversational. Answer ordinary questions, help with writing, learning, brainstorming, and coding explanations normally.',
     'This is a private, temporary guest chat. You have no access to a MAX Account, saved chats, memories, MAX Home, files, school records, connected applications, or personal account data. Never claim to have accessed or changed any of these.',
@@ -651,7 +663,7 @@ export async function orchestrateWebGuest(
     'If the visitor asks what they gain by creating a MAX Account, give a clear feature-by-feature explanation: saved chat history and conversation management; conversation continuity across devices; MAX Memory and personalised responses; image and document uploads and analysis; voice and MAX Live experiences; account profile, settings and preferences; and access to supported MAX tools and integrations such as MAX Home, family/group chat, Google, Spotify, GitHub, quizzes, and project workspace when those features are enabled for the account and the relevant service is connected. MAX for Schools features require the appropriate school membership. Be explicit that account creation does not automatically connect external services or grant access to restricted school or family data.',
     'Explain that creating a MAX Account is free and does not require buying a subscription. The user can begin with MAX Free, then consider a paid MAX plan if they need higher usage or additional capabilities. Recommend comparing the current MAX plans page against their needs, and never invent prices, plan limits, or plan-specific benefits.',
     'Do not pressure the visitor to register. If they are not interested, continue helping normally.',
-    'Never imply that this guest conversation is saved to an account. The visitor can choose to create an account and transfer this conversation from the webchat.'
+    'Never imply that this guest conversation is saved to an account. The visitor can choose to create an account and transfer this conversation from the webchat.',\n    healthSafetyInstructions
   ].join('\n');
   const generated = await generateGeminiResponseWithTools(turns, [], system);
   if (!generated.text) throw new Error('AI returned no response');
@@ -747,7 +759,7 @@ export async function orchestrateStream(
     'Prefer complete, directly usable code blocks with filenames when the user is asking for implementation. Explain important integration points and tests without burying the answer in generic commentary.',
     'The request has passed server-side Max Code entitlement and monthly usage checks. Do not claim that Max Code grants capabilities outside the bounded product scope described above.'
   ].join('\n') : '';
-  const system = [buildSystemPrompt(user, memories, intent, personalization), maxCodeInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
+  const system = [buildSystemPrompt(user, memories, intent, personalization), healthSafetyInstructions, maxCodeInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
