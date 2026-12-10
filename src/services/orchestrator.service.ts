@@ -16,6 +16,8 @@ type UserContext = {
   scopes?: string[];
   tier?: string | null;
   isPlatformAdmin?: boolean;
+  isSimulator?: boolean;
+  simulation?: Record<string, unknown>;
 };
 
 type ActivityUpdate = {
@@ -452,6 +454,7 @@ async function processToolCalls(
         scopes: user.scopes,
         timezone: user.timezone,
         tier: user.tier,
+        simulation: user.isSimulator ? user.simulation : undefined,
         confirmed: false
       }, call.args);
       executed.push(tool.name);
