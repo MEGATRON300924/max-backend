@@ -7,7 +7,7 @@ import { listHomes, listHomeResource, listHomeDevices, executeHomeAction, listFa
 import type { GeminiFunctionDeclaration } from './ai.service.js';
 import { recordAuditEvent } from './audit.service.js';
 import { env } from '../config/env.js';
-import { maxAuthGoogleRequest } from './max-auth-google.service.js';
+import { maxAuthGoogleRequest, resolveMaxAuthGoogleUserId } from './max-auth-google.service.js';
 import { maxAuthSpotifyRequest, maxAuthSpotifySavedTracks, maxAuthSpotifyPlaylists } from './max-auth-spotify.service.js';
 import { searchWeb, openWeb } from './browser.service.js';
 import { cloudUsage, listCloudFiles, saveCloudFile, deleteCloudFile } from './cloud.service.js';
@@ -432,7 +432,7 @@ function resolveCalendarRange(range: z.infer<typeof calendarInput>['range'], tim
 }
 
 async function maxAuthCalendarRequest(path: string, context: ToolContext, init: RequestInit = {}) {
-  return maxAuthGoogleRequest(context.userId, '/calendar' + path, {
+  return maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/calendar' + path, {
     method: init.method,
     body: init.body ? JSON.parse(String(init.body)) : undefined,
     query: undefined
@@ -1133,89 +1133,89 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       result = { success: true, tool: name, ...(await storeService.product(data.slug)) };
     } else if (name === 'google.drive.list') {
       const data = validateToolInput(name, input) as z.infer<typeof googleDriveListInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/drive/files', { query: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/drive/files', { query: data })) as object };
     } else if (name === 'google.drive.get') {
       const data = validateToolInput(name, input) as z.infer<typeof googleIdInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/drive/files/' + encodeURIComponent(data.id))) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/drive/files/' + encodeURIComponent(data.id))) as object };
     } else if (name === 'google.drive.create') {
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/drive/files', { method: 'POST', body: input })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/drive/files', { method: 'POST', body: input })) as object };
     } else if (name === 'google.drive.update') {
       const data = input as { id: string; patch: unknown };
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/drive/files/' + encodeURIComponent(data.id), { method: 'PATCH', body: data.patch })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/drive/files/' + encodeURIComponent(data.id), { method: 'PATCH', body: data.patch })) as object };
     } else if (name === 'google.drive.delete') {
       const data = validateToolInput(name, input) as z.infer<typeof googleIdInput>;
-      result = { success: true, tool: name, result: await maxAuthGoogleRequest(context.userId, '/drive/files/' + encodeURIComponent(data.id), { method: 'DELETE' }) };
+      result = { success: true, tool: name, result: await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/drive/files/' + encodeURIComponent(data.id), { method: 'DELETE' }) };
     } else if (name === 'google.docs.create') {
       const data = validateToolInput(name, input) as z.infer<typeof googleDocCreateInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/docs', { method: 'POST', body: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/docs', { method: 'POST', body: data })) as object };
     } else if (name === 'google.docs.get') {
       const data = validateToolInput(name, input) as z.infer<typeof googleIdInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/docs/' + encodeURIComponent(data.id))) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/docs/' + encodeURIComponent(data.id))) as object };
     } else if (name === 'google.docs.update') {
       const data = input as { id: string; requests: unknown[] };
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/docs/' + encodeURIComponent(data.id) + '/batchUpdate', { method: 'POST', body: { requests: data.requests } })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/docs/' + encodeURIComponent(data.id) + '/batchUpdate', { method: 'POST', body: { requests: data.requests } })) as object };
     } else if (name === 'google.sheets.get') {
       const data = validateToolInput(name, input) as z.infer<typeof googleSheetInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/sheets/' + encodeURIComponent(data.spreadsheetId), { query: { range: data.range } })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/sheets/' + encodeURIComponent(data.spreadsheetId), { query: { range: data.range } })) as object };
     } else if (name === 'google.sheets.update') {
       const data = googleSheetWriteInput.parse(input) as z.infer<typeof googleSheetWriteInput>;
-      result = { success: true, tool: name, result: await maxAuthGoogleRequest(context.userId, '/sheets/' + encodeURIComponent(String(data.spreadsheetId)) + '/values', { method: 'PUT', body: data }) };
+      result = { success: true, tool: name, result: await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/sheets/' + encodeURIComponent(String(data.spreadsheetId)) + '/values', { method: 'PUT', body: data }) };
     } else if (name === 'google.slides.get') {
       const data = validateToolInput(name, input) as z.infer<typeof googleIdInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/slides/' + encodeURIComponent(data.id))) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/slides/' + encodeURIComponent(data.id))) as object };
     } else if (name === 'google.slides.update') {
       const data = input as { id: string; requests: unknown[] };
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/slides/' + encodeURIComponent(data.id) + '/batchUpdate', { method: 'POST', body: { requests: data.requests } })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/slides/' + encodeURIComponent(data.id) + '/batchUpdate', { method: 'POST', body: { requests: data.requests } })) as object };
     } else if (name === 'google.gmail.list') {
       const data = validateToolInput(name, input) as z.infer<typeof googleGmailListInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/gmail/messages', { query: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/messages', { query: data })) as object };
     } else if (name === 'google.gmail.get') {
       const data = validateToolInput(name, input) as z.infer<typeof googleIdInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/gmail/messages/' + encodeURIComponent(data.id))) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/messages/' + encodeURIComponent(data.id))) as object };
     } else if (name === 'google.gmail.send') {
       const data = validateToolInput(name, input) as z.infer<typeof googleGmailSendInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/gmail/messages/send', { method: 'POST', body: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/messages/send', { method: 'POST', body: data })) as object };
     } else if (name === 'google.gmail.modify') {
       const data = validateToolInput(name, input) as z.infer<typeof googleGmailModifyInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/gmail/messages/' + encodeURIComponent(data.messageId) + '/modify', { method: 'POST', body: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/messages/' + encodeURIComponent(data.messageId) + '/modify', { method: 'POST', body: data })) as object };
     } else if (name === 'google.tasks.lists') {
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/tasks/lists')) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/tasks/lists')) as object };
     } else if (name === 'google.tasks.list') {
       const data = validateToolInput(name, input) as z.infer<typeof googleTasksInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/tasks', { query: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/tasks', { query: data })) as object };
     } else if (name === 'google.tasks.create') {
       const data = input as Record<string, unknown>;
       const { taskListId, ...task } = data;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/tasks', { method: 'POST', query: { taskListId: String(taskListId ?? '@default') }, body: task })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/tasks', { method: 'POST', query: { taskListId: String(taskListId ?? '@default') }, body: task })) as object };
     } else if (name === 'google.tasks.update') {
       const data = input as { taskId: string; taskListId?: string; patch: unknown };
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/tasks/' + encodeURIComponent(data.taskId), { method: 'PATCH', query: { taskListId: data.taskListId ?? '@default' }, body: data.patch })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/tasks/' + encodeURIComponent(data.taskId), { method: 'PATCH', query: { taskListId: data.taskListId ?? '@default' }, body: data.patch })) as object };
     } else if (name === 'google.tasks.delete') {
       const data = input as { taskId: string; taskListId?: string };
-      result = { success: true, tool: name, result: await maxAuthGoogleRequest(context.userId, '/tasks/' + encodeURIComponent(data.taskId), { method: 'DELETE', query: { taskListId: data.taskListId ?? '@default' } }) };
+      result = { success: true, tool: name, result: await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/tasks/' + encodeURIComponent(data.taskId), { method: 'DELETE', query: { taskListId: data.taskListId ?? '@default' } }) };
     } else if (name === 'google.contacts.list') {
       const data = validateToolInput(name, input) as z.infer<typeof googleContactsInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/contacts', { query: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/contacts', { query: data })) as object };
     } else if (name === 'google.youtube.channels') {
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/youtube/channels')) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/youtube/channels')) as object };
     } else if (name === 'google.youtube.subscriptions') {
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/youtube/subscriptions', { query: input as Record<string, string> })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/youtube/subscriptions', { query: input as Record<string, string> })) as object };
     } else if (name === 'google.youtube.videos') {
       const data = validateToolInput(name, input) as z.infer<typeof googleYouTubeVideosInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/youtube/videos', { query: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/youtube/videos', { query: data })) as object };
     } else if (name === 'google.youtube.search') {
       const data = validateToolInput(name, input) as z.infer<typeof googleYouTubeSearchInput>;
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/youtube/search', { query: data })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/youtube/search', { query: data })) as object };
     } else if (name === 'youtube_music.search') {
       const data = validateToolInput(name, input) as z.infer<typeof youtubeMusicSearchInput>;
       // YouTube Music catalog lookup uses the authenticated Google YouTube API.
       // This returns candidate video metadata/URLs; playback must be handed to a client player.
-      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/youtube/search', { query: { q: data.q, type: 'video', maxResults: data.maxResults, pageToken: data.pageToken } })) as object };
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/youtube/search', { query: { q: data.q, type: 'video', maxResults: data.maxResults, pageToken: data.pageToken } })) as object };
     } else if (name === 'youtube_music.playlists') {
       const data = validateToolInput(name, input) as z.infer<typeof youtubeMusicPageInput>;
       // The current MAX Auth internal API does not expose the user's playlist collection.
       // Until that endpoint is implemented, return a truthful search-based fallback instead of pretending this lists personal playlists.
-      result = { success: true, tool: name, source: 'youtube_search', note: 'Personal YouTube Music playlists are not yet available through the connected-account API. Showing public playlist search results instead.', ...(await maxAuthGoogleRequest(context.userId, '/youtube/search', { query: { q: 'music playlists', type: 'playlist', maxResults: data.maxResults, pageToken: data.pageToken } })) as object };
+      result = { success: true, tool: name, source: 'youtube_search', note: 'Personal YouTube Music playlists are not yet available through the connected-account API. Showing public playlist search results instead.', ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/youtube/search', { query: { q: 'music playlists', type: 'playlist', maxResults: data.maxResults, pageToken: data.pageToken } })) as object };
     } else if (name === 'spotify.search') {
       const data = validateToolInput(name, input) as z.infer<typeof spotifySearchInput>;
       result = { success: true, tool: name, ...(await maxAuthSpotifyRequest(context.userId, '/search', { query: data })) as object };

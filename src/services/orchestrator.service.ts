@@ -387,6 +387,7 @@ async function processToolCalls(
         const calendarId = typeof validatedArgs.calendarId === 'string' ? validatedArgs.calendarId : undefined;
         const existing = await getGoogleCalendarEventForConfirmation({
           userId: user.id,
+          authSubject: user.authSubject,
           authAccessToken: user.authAccessToken,
           timezone: user.timezone
         }, eventId, calendarId);

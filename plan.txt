@@ -1098,3 +1098,11 @@ Validation / release:
 - No production configuration, user data, MAX Home roles or household link preferences have been changed.
 
 MAX Backend Google Workspace implementation update (2026-12-10): Existing assistant tools already provide Google Drive list/get/create/update/delete; Google Docs get/update; and Gmail list/read/send/label modification. This branch adds google.docs.create, requiring explicit user confirmation and routing through MAX Auth's trusted internal Google API. PR #105 is open; TypeScript checks, tests and production build passed, as did the MAX Voice Engine CI job. Deployment and live Google provider testing remain pending; Google Docs creation requires the user's Google authorization to include the documents scope.
+
+## Google connector identity routing fix — 2026-12-10
+- Confirmed identity model: `requireAuth` sets `req.auth.subject` to the MAX Auth user ID returned by token introspection. `resolveEcosystemUser` then maps that subject to a separate MAX Backend `ecosystemUser.id`.
+- Confirmed defect: Google Drive, Docs, Sheets, Slides, Gmail, Tasks, Contacts, YouTube and Calendar requests were using `context.userId` (the backend ecosystem user ID) in MAX Auth internal routes `/users/{userId}/google/...`. MAX Auth internal Google controllers use that route parameter to query the MAX Auth user's connected Google account. This can make an already-linked Google account appear unconnected.
+- Fix: all Google internal requests now resolve the route ID from `context.authSubject`; no fallback to the backend user ID is permitted. Missing/blank subject fails closed with `MAX_AUTH_SUBJECT_REQUIRED`.
+- Calendar event preflight now also receives the MAX Auth subject.
+- Added unit tests for correct subject selection and missing/blank subject rejection.
+- Branch: `fix/google-auth-subject-routing`. Pending CI and review; not deployed until merged and the MAX Backend service deploys.

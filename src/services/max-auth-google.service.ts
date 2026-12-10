@@ -1,6 +1,14 @@
 import { env } from '../config/env.js';
 import { ApiError } from '../middleware/errors.js';
 
+export function resolveMaxAuthGoogleUserId(context: { userId: string; authSubject?: string }): string {
+  const authUserId = context.authSubject?.trim();
+  if (!authUserId) {
+    throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'The authenticated MAX Auth account could not be resolved for Google access');
+  }
+  return authUserId;
+}
+
 type RequestOptions = {
   method?: string;
   query?: Record<string, string | number | undefined>;
