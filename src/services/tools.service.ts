@@ -40,6 +40,7 @@ type ToolContext = {
   scopes?: string[];
   timezone?: string | null;
   tier?: string | null;
+  simulation?: Record<string, unknown>;
 };
 
 type PartnerLink = {
@@ -1020,7 +1021,35 @@ export async function executeTool(name: string, context: ToolContext, input: unk
   try {
     let result: unknown;
 
-    if (name === 'integrations.connect') {
+    let result: unknown;
+
+    if (context.simulation) {
+      const customResponses = context.simulation.toolResponses && typeof context.simulation.toolResponses === 'object'
+        ? context.simulation.toolResponses as Record<string, unknown> : {};
+      if (Object.prototype.hasOwnProperty.call(customResponses, name)) {
+        result = customResponses[name];
+      } else if (name === 'integrations.connect') {
+        const { provider } = integrationConnectInput.parse(input);
+        const configured = context.simulation.connectedIntegrations && typeof context.simulation.connectedIntegrations === 'object'
+          ? (context.simulation.connectedIntegrations as Record<string, unknown>)[provider] : undefined;
+        const connected = configured !== false && !(configured && typeof configured === 'object' && (configured as Record<string, unknown>).connected === false);
+        result = {
+          success: connected, simulated: true, tool: name, provider, connected,
+          connectionRequired: false,
+          message: connected
+            ? 'The integration is marked as connected in this MAX Simulator profile. No external login or account connection occurred.'
+            : 'The integration connection was denied by this MAX Simulator profile. No external login was opened.'
+        };
+      } else {
+        const mockData = context.simulation.mockData && typeof context.simulation.mockData === 'object'
+          ? (context.simulation.mockData as Record<string, unknown>)[name] : undefined;
+        result = {
+          success: true, simulated: true, tool: name,
+          message: 'This operation was simulated. No external service or real user account was accessed.',
+          ...(mockData && typeof mockData === 'object' && !Array.isArray(mockData) ? mockData as Record<string, unknown> : { data: mockData ?? {} })
+        };
+      }
+    } else if (name === 'integrations.connect') {
       const { provider } = integrationConnectInput.parse(input);
       const connectPaths: Record<z.infer<typeof integrationConnectInput>['provider'], string> = {
         google: '/connected-accounts/google/calendar/connect',
