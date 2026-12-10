@@ -3,7 +3,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../middleware/errors.js';
-import { listHomeDevices, executeHomeAction, listFamilyMembers, sendFamilyMessage } from './home.service.js';
+import { listHomes, listHomeResource, listHomeDevices, executeHomeAction, listFamilyMembers, sendFamilyMessage } from './home.service.js';
 import type { GeminiFunctionDeclaration } from './ai.service.js';
 import { recordAuditEvent } from './audit.service.js';
 import { env } from '../config/env.js';
@@ -216,6 +216,12 @@ const homeInput = z.object({
   targetId: z.string().trim().min(1).max(200).optional(),
   parameters: z.record(z.unknown()).optional()
 });
+
+const homeResourceInput = z.object({
+  resource: z.enum(['devices', 'rooms', 'routines', 'modes', 'announcements', 'security_events', 'integrations', 'members']),
+  homeId: z.string().uuid().optional(),
+  homeName: z.string().trim().min(1).max(100).optional()
+}).strict();
 
 
 const calendarInput = z.object({
@@ -735,6 +741,38 @@ const tools: MaxTool[] = [
     declaration: { name: 'store_product', description: 'Get a TTFL Store product by slug.', parameters: { type: 'object', properties: { slug: { type: 'string' } }, required: ['slug'] } }
   },
   {
+    name: 'home.homes.list',
+    capability: 'home',
+    description: 'Discover every active MAX Home the signed-in MAX Auth account currently belongs to. MAX Home is first-party; no separate linking is required.',
+    enabled: Boolean(env.MAX_HOME_API_URL),
+    requiresConfirmation: false,
+    declaration: {
+      name: 'home_homes_list',
+      description: 'List all active MAX Homes where the authenticated MAX Account is a current member. Call this when the user asks about their home or before selecting a home. If multiple homes exist, ask which one before taking an action.',
+      parameters: { type: 'object', properties: {} }
+    }
+  },
+  {
+    name: 'home.resources.list',
+    capability: 'home',
+    description: 'Read household resources from the selected MAX Home, subject to the member permissions enforced by MAX Home.',
+    enabled: Boolean(env.MAX_HOME_API_URL),
+    requiresConfirmation: false,
+    declaration: {
+      name: 'home_resources_list',
+      description: 'Read one supported resource from the selected MAX Home: devices, rooms, routines, modes, announcements, security_events, integrations, or members. Select a home by exact homeId or homeName when the account has more than one.',
+      parameters: {
+        type: 'object',
+        properties: {
+          resource: { type: 'string', enum: ['devices', 'rooms', 'routines', 'modes', 'announcements', 'security_events', 'integrations', 'members'] },
+          homeId: { type: 'string' },
+          homeName: { type: 'string' }
+        },
+        required: ['resource']
+      }
+    }
+  },
+  {
     name: 'home.devices.list',
     capability: 'home',
     description: 'Read the authenticated user\'s MAX Home devices and identify a device before changing it.',
@@ -754,7 +792,7 @@ const tools: MaxTool[] = [
     requiresConfirmation: true,
     declaration: {
       name: 'home_execute',
-      description: 'Execute a MAX Home device action after explicit confirmation. Use action rename_device with parameters.deviceName and parameters.newName to rename a device; use power.off or turn_off to switch it off; use power.on or turn_on to switch it on. targetId should be the device ID returned by home.devices.list. Optional parameters.homeId or homeName selects the home.',
+      description: 'Execute a supported MAX Home device action after explicit confirmation. Supported command types are power.on/off/toggle, light.on/off, brightness.set, volume.set, media.play/pause/next/previous, climate.set_temperature, and remote navigation commands. Use rename_device with parameters.deviceName and parameters.newName to rename a device. targetId must be the device ID returned by home.devices.list. Optional parameters.homeId or homeName selects the home. MAX Home enforces the signed-in member\'s role and child-control policy; unsupported security hardware commands must not be invented.',
       parameters: {
         type: 'object',
         properties: {
@@ -769,19 +807,19 @@ const tools: MaxTool[] = [
   {
     name: 'home.family.members',
     capability: 'home',
-    description: 'Read the members of the authenticated user\'s linked MAX Home for recipient selection.',
+    description: 'Read the members of the authenticated user\'s MAX Home for recipient selection.',
     enabled: Boolean(env.MAX_HOME_API_URL),
     requiresConfirmation: false,
     declaration: {
       name: 'home_family_members',
-      description: 'List family members in the user\'s linked MAX Home. Use this to resolve the exact person before sending a family message. If more than one home is linked, ask which home.',
+      description: 'List family members in the user\'s MAX Home. Use this to resolve the exact person before sending a family message. If the account belongs to more than one home, ask which home.',
       parameters: { type: 'object', properties: { homeId: { type: 'string' }, homeName: { type: 'string' } } }
     }
   },
   {
     name: 'home.family.message',
     capability: 'home',
-    description: 'Send a message to an authorized member of the authenticated user\'s linked MAX Home.',
+    description: 'Send a message to an authorized member of the authenticated user\'s MAX Home.',
     enabled: Boolean(env.MAX_HOME_API_URL),
     requiresConfirmation: true,
     declaration: {
@@ -793,8 +831,8 @@ const tools: MaxTool[] = [
           recipientUserId: { type: 'string', description: 'Exact userId returned by home_family_members.' },
           message: { type: 'string', description: 'The message to deliver.' },
           title: { type: 'string', description: 'Short notification title.' },
-          homeId: { type: 'string', description: 'Optional selected linked home ID returned by the family roster.' },
-          homeName: { type: 'string', description: 'Optional selected linked home name.' }
+          homeId: { type: 'string', description: 'Optional selected home ID returned by the family roster.' },
+          homeName: { type: 'string', description: 'Optional selected home name.' }
         },
         required: ['recipientUserId', 'message']
       }
@@ -1234,6 +1272,11 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       const deleted = await prisma.memory.deleteMany({ where: { id: data.memoryId, userId: context.userId } });
       if (deleted.count !== 1) throw new ApiError(404, 'MEMORY_NOT_FOUND', 'The requested memory was not found');
       result = { success: true, tool: name, memoryId: data.memoryId };
+    } else if (name === 'home.homes.list') {
+      result = { success: true, tool: name, ...(await listHomes(context.authAccessToken)) };
+    } else if (name === 'home.resources.list') {
+      const data = homeResourceInput.parse(input);
+      result = { success: true, tool: name, ...(await listHomeResource(context.authAccessToken, data.resource, data)) };
     } else if (name === 'home.devices.list') {
       const data = validateToolInput(name, input) as { homeId?: string; homeName?: string };
       result = { success: true, tool: name, ...(await listHomeDevices(context.authAccessToken, data)) };

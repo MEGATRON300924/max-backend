@@ -1070,3 +1070,29 @@ FAMILY ROUTING TYPECHECK HOTFIX — 2026-11-26
 - MAX Chat frontend integration is now implemented in MAX Chat PR #107: temporary browser transcript, message-15 prompt, guest API client, and retry-safe sign-in/sign-up transcript transfer. Browser QA remains pending.
 - Backend CI passed on commit `af4c8141933c87513b09157ce96f1b468715e835` (Prisma generation, TypeScript typecheck, Vitest, build, and voice-engine API tests). The Prisma migration still requires deployment. No merge or production deployment is claimed.
 - Subscription checkout and plan changes remain out of scope.
+
+
+## MAX Home first-party assistant access (2026-12-10)
+
+Confirmed direction:
+- MAX Home is a first-party product in the MAX AI Ecosystem. A user must not be required to connect or link their own MAX Home through Connected Apps before MAX can discover it.
+- MAX Auth remains the canonical identity provider. MAX Home membership, household roles, child-control policy and per-resource permissions remain authoritative.
+- MAX discovers active homes from the authenticated user's membership list at GET /api/v1/homes. The MAX Backend must not use the optional /account-links preference as an access gate.
+- If the account belongs to multiple homes, MAX must ask the user to choose the intended home before acting.
+
+Implemented on feat/max-home-first-party-access:
+- Replaced MAX Backend's /account-links lookup with the authenticated MAX Home /homes membership endpoint.
+- Added assistant tool home_homes_list to discover all active homes available to the signed-in MAX Auth identity.
+- Added assistant tool home_resources_list for supported read-only household resources: devices, rooms, routines, modes, announcements, security events, integrations and members.
+- Expanded the existing confirmed home.execute tool to route every device command currently accepted by MAX Home: power, light, brightness, volume, media, climate and remote navigation, plus device renaming.
+- Device command requests continue through the authenticated user's MAX Auth access token. MAX Home validates current membership and applies server-side role and child-control policy before enqueueing.
+- The assistant must describe queued commands as queued until the device agent acknowledges execution.
+
+Not implemented / blocked by current MAX Home capability contract:
+- Lock/unlock, alarm arm/disarm and camera-feed access are not currently present in the MAX Home device-command allowlist or verified device-agent execution contract. User has authorised MAX to use these capabilities once implemented, but the assistant must not fabricate command types or claim they work. They require explicit MAX Home API contracts, capability-aware device support, server-side high-risk permission checks, step-up authentication/confirmation, audit records and device-agent acknowledgement.
+- Account-link preference APIs remain available for compatibility with older consumers, but they are not required for first-party MAX assistant access.
+
+Validation / release:
+- Branch created: feat/max-home-first-party-access.
+- CI, tests, pull request creation, production deployment and real-device verification are pending.
+- No production configuration, user data, MAX Home roles or household link preferences have been changed.
