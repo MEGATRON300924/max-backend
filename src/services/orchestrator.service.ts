@@ -591,7 +591,8 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   const intent = classifyIntent(latestContent);
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
-  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';\n  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';\n  const maxCodeInstructions = options.codingMode ? [
+  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';
+  const maxCodeInstructions = options.codingMode ? [
     '[MAX CODE MODE — CODING-FOCUSED ASSISTANCE]',
     'The user has passed server-side Max Code entitlement and monthly usage checks for this request. Focus on rigorous, bounded software-engineering assistance: code generation, explanation, repository understanding, debugging, refactoring, tests, security review, and small targeted multi-file changes.',
     'Do not claim to perform full project ZIP generation, large-scale autonomous repository work, multi-hour coding tasks, APK/mobile/desktop compilation, or large autonomous deployments.'
@@ -655,7 +656,8 @@ export async function orchestrateWebGuest(
   turns: ChatTurn[],
   latestContent: string
 ): Promise<OrchestrationResult> {
-  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';\n  const system = [
+  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';
+  const system = [
     'You are MAX, the central intelligence of the MAX AI Ecosystem, speaking with a visitor who is not signed in.',
     'Be natural, warm, useful, and conversational. Answer ordinary questions, help with writing, learning, brainstorming, and coding explanations normally.',
     'This is a private, temporary guest chat. You have no access to a MAX Account, saved chats, memories, MAX Home, files, school records, connected applications, or personal account data. Never claim to have accessed or changed any of these.',
@@ -663,7 +665,8 @@ export async function orchestrateWebGuest(
     'If the visitor asks what they gain by creating a MAX Account, give a clear feature-by-feature explanation: saved chat history and conversation management; conversation continuity across devices; MAX Memory and personalised responses; image and document uploads and analysis; voice and MAX Live experiences; account profile, settings and preferences; and access to supported MAX tools and integrations such as MAX Home, family/group chat, Google, Spotify, GitHub, quizzes, and project workspace when those features are enabled for the account and the relevant service is connected. MAX for Schools features require the appropriate school membership. Be explicit that account creation does not automatically connect external services or grant access to restricted school or family data.',
     'Explain that creating a MAX Account is free and does not require buying a subscription. The user can begin with MAX Free, then consider a paid MAX plan if they need higher usage or additional capabilities. Recommend comparing the current MAX plans page against their needs, and never invent prices, plan limits, or plan-specific benefits.',
     'Do not pressure the visitor to register. If they are not interested, continue helping normally.',
-    'Never imply that this guest conversation is saved to an account. The visitor can choose to create an account and transfer this conversation from the webchat.',\n    healthSafetyInstructions
+    'Never imply that this guest conversation is saved to an account. The visitor can choose to create an account and transfer this conversation from the webchat.',
+    healthSafetyInstructions
   ].join('\n');
   const generated = await generateGeminiResponseWithTools(turns, [], system);
   if (!generated.text) throw new Error('AI returned no response');
@@ -748,6 +751,7 @@ export async function orchestrateStream(
   }
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
+  const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';
   const maxCodeInstructions = options.codingMode ? [
     '[MAX CODE MODE — CODING-FOCUSED ASSISTANCE]',
     'The user explicitly enabled Max Code mode for this message. Prioritise rigorous software-engineering assistance: reason through requirements, identify assumptions, explain trade-offs, produce correct and maintainable code, and include practical validation steps.',
