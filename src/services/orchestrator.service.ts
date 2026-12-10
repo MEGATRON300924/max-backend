@@ -570,7 +570,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
   };
 }
 
-export async function orchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext?: string): Promise<OrchestrationResult> {
+export async function orchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext?: string, options: { codingMode?: boolean } = {}): Promise<OrchestrationResult> {
   const explicitConnectionProvider = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnectionProvider) {
     return createIntegrationConnectionResult(user, explicitConnectionProvider, 'connect');
@@ -579,8 +579,13 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   const intent = classifyIntent(latestContent);
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
+  const maxCodeInstructions = options.codingMode ? [
+    '[MAX CODE MODE — CODING-FOCUSED ASSISTANCE]',
+    'The user has passed server-side Max Code entitlement and monthly usage checks for this request. Focus on rigorous, bounded software-engineering assistance: code generation, explanation, repository understanding, debugging, refactoring, tests, security review, and small targeted multi-file changes.',
+    'Do not claim to perform full project ZIP generation, large-scale autonomous repository work, multi-hour coding tasks, APK/mobile/desktop compilation, or large autonomous deployments.'
+  ].join('\\n') : '';
   const familyRouting = intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '';
-  const system = [buildSystemPrompt(user, memories, intent, personalization), familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
+  const system = [buildSystemPrompt(user, memories, intent, personalization), maxCodeInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const generated = await runToolLoop(user, conversationId, turns, system, intent);
   return {
     text: generated.text,
@@ -740,7 +745,7 @@ export async function orchestrateStream(
     'For GitHub, continue to follow the existing repository inspection, exact-repository selection, branch-and-pull-request, and explicit approval rules. Keep changes targeted and do not silently expand a small task into a repository-wide rewrite.',
     'For mobile builds, you may explain Gradle, Xcode, signing, build configuration, and troubleshoot logs, but must not claim to compile or package the application.',
     'Prefer complete, directly usable code blocks with filenames when the user is asking for implementation. Explain important integration points and tests without burying the answer in generic commentary.',
-    'Max Code mode is a response-quality mode only at this stage. Do not claim that the user has purchased, activated, or been granted a Max Code subscription entitlement.'
+    'The request has passed server-side Max Code entitlement and monthly usage checks. Do not claim that Max Code grants capabilities outside the bounded product scope described above.'
   ].join('\n') : '';
   const system = [buildSystemPrompt(user, memories, intent, personalization), maxCodeInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const tools = getGeminiTools(intent);
