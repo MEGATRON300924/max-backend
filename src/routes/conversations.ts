@@ -39,7 +39,9 @@ async function getUser(req: AuthenticatedRequest) {
   const scopes = Array.isArray(req.auth?.claims.scopes)
     ? req.auth.claims.scopes.filter((scope): scope is string => typeof scope === 'string')
     : [];
-  return { ...user, deviceId, scopes, authAccessToken: authorization?.replace(/^Bearer\s+/i, '').trim() };
+  const adminUsernames = env.MAX_PLATFORM_ADMIN_USERNAMES.split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+  const isPlatformAdmin = Boolean(req.auth?.username && adminUsernames.includes(req.auth.username.trim().toLowerCase()));
+  return { ...user, deviceId, scopes, isPlatformAdmin, authAccessToken: authorization?.replace(/^Bearer\s+/i, '').trim() };
 }
 
 async function resolveSchoolChatContext(req: AuthenticatedRequest): Promise<string> {
