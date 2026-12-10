@@ -54,7 +54,7 @@ async function listAccessibleHomes(accessToken: string | undefined): Promise<Hom
 
 async function resolveHome(accessToken: string | undefined, options: { homeId?: string; homeName?: string } = {}) {
   const homes = await listAccessibleHomes(accessToken);
-  if (!homes.length) throw new ApiError(403, 'HOME_NOT_LINKED', 'No MAX Home is linked to MAX Chat yet. Open MAX Auth → Connected Apps → MAX Home and link the home you want MAX Chat to access.');
+  if (!homes.length) throw new ApiError(404, 'HOME_MEMBERSHIP_NOT_FOUND', 'No active MAX Home membership was found for this MAX Account. Join or create a MAX Home first.');
   if (options.homeId) {
     const match = homes.find((home) => home.id === options.homeId);
     if (!match) throw new ApiError(404, 'HOME_NOT_FOUND', 'That MAX Home was not found on your account.');
@@ -66,7 +66,7 @@ async function resolveHome(accessToken: string | undefined, options: { homeId?: 
     return match;
   }
   if (homes.length > 1) {
-    throw new ApiError(409, 'HOME_SELECTION_REQUIRED', 'More than one MAX Home is connected: ' + homes.map((home) => home.name).join(', ') + '. Ask which home the user means before acting.');
+    throw new ApiError(409, 'HOME_SELECTION_REQUIRED', 'This MAX Account belongs to more than one MAX Home: ' + homes.map((home) => home.name).join(', ') + '. Ask which home the user means before acting.');
   }
   return homes[0]!;
 }
