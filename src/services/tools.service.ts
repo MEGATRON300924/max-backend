@@ -792,7 +792,7 @@ const tools: MaxTool[] = [
     requiresConfirmation: true,
     declaration: {
       name: 'home_execute',
-      description: 'Execute a MAX Home device action after explicit confirmation. Use action rename_device with parameters.deviceName and parameters.newName to rename a device; use power.off or turn_off to switch it off; use power.on or turn_on to switch it on. targetId should be the device ID returned by home.devices.list. Optional parameters.homeId or homeName selects the home.',
+      description: 'Execute a supported MAX Home device action after explicit confirmation. Supported command types are power.on/off/toggle, light.on/off, brightness.set, volume.set, media.play/pause/next/previous, climate.set_temperature, and remote navigation commands. Use rename_device with parameters.deviceName and parameters.newName to rename a device. targetId must be the device ID returned by home.devices.list. Optional parameters.homeId or homeName selects the home. MAX Home enforces the signed-in member's role and child-control policy; unsupported security hardware commands must not be invented.',
       parameters: {
         type: 'object',
         properties: {
