@@ -1021,8 +1021,6 @@ export async function executeTool(name: string, context: ToolContext, input: unk
   try {
     let result: unknown;
 
-    let result: unknown;
-
     if (context.simulation) {
       const customResponses = context.simulation.toolResponses && typeof context.simulation.toolResponses === 'object'
         ? context.simulation.toolResponses as Record<string, unknown> : {};
