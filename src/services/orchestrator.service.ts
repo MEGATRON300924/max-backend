@@ -4,6 +4,7 @@ import { createPendingAction } from './confirmation.service.js';
 import { executeTool, getGeminiTools, getGoogleCalendarEventForConfirmation, resolveGeminiTool, validateToolInput } from './tools.service.js';
 import { getPersonalizationContext } from './personalization.service.js';
 import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
 
 type UserContext = {
   id: string;
@@ -472,6 +473,12 @@ async function processToolCalls(
     } catch (error) {
       const rawMessage = error instanceof Error ? error.message : 'Tool execution failed';
       const isGoogleTool = tool.name.startsWith('google.');
+      const errorCode = error && typeof error === 'object' && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+        ? (error as { code: string }).code
+        : 'GOOGLE_TOOL_FAILED';
+      if (isGoogleTool) {
+        logger.error({ event: 'google.connector_tool_failed', toolName: tool.name, errorCode, errorType: error instanceof Error ? error.name : typeof error }, 'Google connector tool failed');
+      }
       const isGoogleConfigurationError = /SERVICE_DISABLED|accessNotConfigured|has not been used in project|API .*disabled|Google Drive API.*enable/i.test(rawMessage);
       const message = isGoogleTool && isGoogleConfigurationError && user.isPlatformAdmin !== true
         ? 'This Google feature is currently unavailable. Please try again later.'
