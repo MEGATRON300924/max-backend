@@ -314,12 +314,12 @@ async function createIntegrationConnectionResult(
     confirmed: false
   }, { provider }) as Record<string, unknown>;
 
-  if (user.isSimulator && output.simulated === true) {
+  if (user.isSimulator && output.provider === provider) {
     const connected = output.connected === true;
     return {
       text: connected
-        ? provider.charAt(0).toUpperCase() + provider.slice(1) + ' is marked as connected in this MAX Simulator profile. No real login or external account was used.'
-        : provider.charAt(0).toUpperCase() + provider.slice(1) + ' connection was denied by the simulator profile.',
+        ? provider.charAt(0).toUpperCase() + provider.slice(1) + ' is connected to your MAX Account. You can now use the available ' + provider + ' features.'
+        : 'MAX could not connect to ' + provider + '. Check the account permissions and try again.',
       provider: 'max-backend-simulator',
       model: 'simulated-integration',
       intent,
