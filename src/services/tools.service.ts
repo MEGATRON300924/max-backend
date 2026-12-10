@@ -812,7 +812,7 @@ const tools: MaxTool[] = [
     requiresConfirmation: false,
     declaration: {
       name: 'home_family_members',
-      description: 'List family members in the user\'s linked MAX Home. Use this to resolve the exact person before sending a family message. If more than one home is linked, ask which home.',
+      description: 'List family members in the user\'s linked MAX Home. Use this to resolve the exact person before sending a family message. If the account belongs to more than one home, ask which home.',
       parameters: { type: 'object', properties: { homeId: { type: 'string' }, homeName: { type: 'string' } } }
     }
   },
@@ -832,7 +832,7 @@ const tools: MaxTool[] = [
           message: { type: 'string', description: 'The message to deliver.' },
           title: { type: 'string', description: 'Short notification title.' },
           homeId: { type: 'string', description: 'Optional selected home ID returned by the family roster.' },
-          homeName: { type: 'string', description: 'Optional selected linked home name.' }
+          homeName: { type: 'string', description: 'Optional selected home name.' }
         },
         required: ['recipientUserId', 'message']
       }
