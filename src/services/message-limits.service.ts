@@ -104,8 +104,9 @@ export async function createUserMessageWithinAllowance(params: {
   content: string;
   metadata?: Record<string, unknown>;
   selectIdOnly?: boolean;
+  simulatedLimit?: number;
 }) {
-  const limit = await getConversationMessageLimit(params.userId, params.accessToken);
+  const limit = await getConversationMessageLimit(params.userId, params.accessToken, params.simulatedLimit);
   return prisma.$transaction(async (tx) => {
     // Serialize message creation for this conversation so simultaneous requests
     // cannot both pass the final available message slot.
