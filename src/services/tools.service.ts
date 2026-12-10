@@ -296,6 +296,7 @@ const calendarUpdateInput = z.object({
 });
 
 const googleIdInput = z.object({ id: z.string().trim().min(1).max(500) });
+const googleDocCreateInput = z.object({ title: z.string().trim().min(1).max(200) });
 const googleDriveListInput = z.object({ q: z.string().max(2000).optional(), pageSize: z.number().int().min(1).max(100).optional(), pageToken: z.string().max(2000).optional(), orderBy: z.string().max(500).optional() });
 const googleGmailListInput = z.object({ q: z.string().max(2000).optional(), maxResults: z.number().int().min(1).max(100).optional(), pageToken: z.string().max(2000).optional() });
 const googleTasksInput = z.object({ taskListId: z.string().max(500).optional() });
@@ -498,6 +499,10 @@ const tools: MaxTool[] = [
   {
     name: 'google.drive.delete', capability: 'google.drive', description: 'Delete a Google Drive file.', enabled: true, requiresConfirmation: true,
     declaration: { name: 'google_drive_delete', description: 'Delete a Google Drive file after confirmation.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } }
+  },
+  {
+    name: 'google.docs.create', capability: 'google.docs', description: 'Create a Google Doc in the connected Google account.', enabled: true, requiresConfirmation: true,
+    declaration: { name: 'google_docs_create', description: 'Create a new Google Doc with the supplied title after user confirmation. Returns the new document ID and URL.', parameters: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'] } }
   },
   {
     name: 'google.docs.get', capability: 'google.docs', description: 'Read a Google Doc.', enabled: true, requiresConfirmation: false,
@@ -1140,6 +1145,9 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'google.drive.delete') {
       const data = validateToolInput(name, input) as z.infer<typeof googleIdInput>;
       result = { success: true, tool: name, result: await maxAuthGoogleRequest(context.userId, '/drive/files/' + encodeURIComponent(data.id), { method: 'DELETE' }) };
+    } else if (name === 'google.docs.create') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleDocCreateInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/docs', { method: 'POST', body: data })) as object };
     } else if (name === 'google.docs.get') {
       const data = validateToolInput(name, input) as z.infer<typeof googleIdInput>;
       result = { success: true, tool: name, ...(await maxAuthGoogleRequest(context.userId, '/docs/' + encodeURIComponent(data.id))) as object };

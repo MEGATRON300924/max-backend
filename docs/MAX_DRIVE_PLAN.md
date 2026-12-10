@@ -58,3 +58,16 @@ The selected-file tier must not be implemented by filtering broad-scope results 
 4. Test selected-file denial for unrelated files; read-only denial for writes; full-tier writes with confirmation.
 5. Test pagination, large files, Google Workspace export MIME types, expired tokens, revoked grants, cross-user file IDs and account switching.
 6. Keep the current Drive tools disabled or safely unavailable when the MAX Auth tier does not authorize the requested operation.
+
+## Runtime implementation update (2026-12-10)
+
+The Google Workspace integration is implemented across MAX Auth and MAX Backend for the currently exposed operations:
+
+- Drive: list/search, get metadata, create, update and delete files.
+- Docs: create, read and batch-update documents. Docs calls use the dedicated Google `documents` OAuth scope; Drive-wide discovery continues to use the full Drive scope.
+- Gmail: search/list messages, read message content, send mail and modify labels.
+- MAX Backend exposes these as user-bound Google tools and routes requests through MAX Auth. Writes and sending require explicit tool confirmation.
+
+The Docs create operation is exposed as `google.docs.create`. It creates a Google document by title and returns Google's document resource. The actual API calls still require the user to reconnect/reauthorize Google after the new Docs scope is added to the OAuth request.
+
+This update does not claim live provider verification. A successful build/test run and a real Google-account test are still required before calling the integration production-verified.
