@@ -747,6 +747,7 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
       userId: user.id,
       conversationId: conversation.id,
       accessToken: user.authAccessToken,
+      simulatedLimit: user.isSimulator ? (Number(user.simulation?.messagesPerConversation) || ({ FREE: 50, STUDENT: 100, PLUS: 150, PRO: 400, ULTRA: 1000, ONE: 1500 }[String(user.tier || 'FREE')] || 50)) : undefined,
       content: input.content,
       metadata: { clientPlatform: clientPlatformFromRequest(req) },
       selectIdOnly: true
@@ -826,6 +827,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       userId: user.id,
       conversationId: conversation.id,
       accessToken: user.authAccessToken,
+      simulatedLimit: user.isSimulator ? (Number(user.simulation?.messagesPerConversation) || ({ FREE: 50, STUDENT: 100, PLUS: 150, PRO: 400, ULTRA: 1000, ONE: 1500 }[String(user.tier || 'FREE')] || 50)) : undefined,
       content: input.content,
       metadata: messageMetadata,
       selectIdOnly: true
