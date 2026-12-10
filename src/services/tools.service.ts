@@ -1040,6 +1040,9 @@ export async function executeTool(name: string, context: ToolContext, input: unk
             ? 'The integration is marked as connected in this MAX Simulator profile. No external login or account connection occurred.'
             : 'The integration connection was denied by this MAX Simulator profile. No external login was opened.'
         };
+      } else if (name === 'home.devices.list') {
+        const devices = Array.isArray(context.simulation.devices) ? context.simulation.devices : [];
+        result = { success: true, simulated: true, tool: name, devices, message: 'These are synthetic MAX Home devices configured for this simulator profile.' };
       } else {
         const mockData = context.simulation.mockData && typeof context.simulation.mockData === 'object'
           ? (context.simulation.mockData as Record<string, unknown>)[name] : undefined;
