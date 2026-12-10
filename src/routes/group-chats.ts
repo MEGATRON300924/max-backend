@@ -138,6 +138,22 @@ router.post('/family/:homeId/messages',async(req:AuthenticatedRequest,res,next)=
  res.status(201).json({data:rows[0]});
 }catch(e){next(e);}});
 
+router.get('/users/search',async(req:AuthenticatedRequest,res,next)=>{try{
+ const self=await me(req),query=String(req.query.q||'').trim();
+ if(!/^[a-zA-Z0-9_.]{2,32}$/.test(query))throw new ApiError(400,'INVALID_USERNAME_QUERY','Enter at least two valid username characters.');
+ if(!env.MAX_AUTH_SERVICE_TOKEN)throw new ApiError(503,'MAX_AUTH_SERVICE_UNAVAILABLE','MAX username search is not configured.');
+ const path='users/'+encodeURIComponent(req.auth!.subject)+'/search/username?q='+encodeURIComponent(query);
+ const response=await fetch(new URL(path,env.MAX_AUTH_INTERNAL_URL.replace(/\\/$/,'')+'/'),{headers:{'X-MAX-Auth-Service-Token':env.MAX_AUTH_SERVICE_TOKEN,'X-MAX-User-Id':req.auth!.subject,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(5000)});
+ const payload=await response.json().catch(()=>({})) as any;
+ if(!response.ok)throw new ApiError(response.status===400?400:502,payload?.error?.code||'MAX_AUTH_SEARCH_FAILED',payload?.error?.message||'MAX username search is temporarily unavailable.');
+ const users=Array.isArray(payload?.data?.users)?payload.data.users:[];
+ const valid=users.filter((p:any)=>typeof p?.id==='string'&&uuid.safeParse(p.id).success&&typeof p?.username==='string');
+ const mapped=await Promise.all(valid.map(async(p:any)=>{
+  const user=await prisma.ecosystemUser.upsert({where:{authSubject:p.id},create:{authSubject:p.id,displayName:typeof p.displayName==='string'?p.displayName:p.username,avatarUrl:typeof p.avatarUrl==='string'?p.avatarUrl:null},update:{displayName:typeof p.displayName==='string'?p.displayName:p.username,avatarUrl:typeof p.avatarUrl==='string'?p.avatarUrl:null}});
+  return {id:user.id,username:p.username,displayName:user.displayName,avatarUrl:user.avatarUrl};
+ }));
+ res.setHeader('Cache-Control','no-store');res.json({data:{users:mapped.filter((u:any)=>u.id!==self.id)}});
+}catch(e){next(e);}});
 router.get('/users/lookup',async(req:AuthenticatedRequest,res,next)=>{try{
  const self=await me(req),name=username.parse(req.query.username),u=await lookup(req.auth!.subject,name);
  if(u.id===self.id)throw new ApiError(400,'CANNOT_INVITE_SELF','You cannot invite yourself to a group.');
