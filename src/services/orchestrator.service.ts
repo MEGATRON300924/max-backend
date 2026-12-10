@@ -452,7 +452,6 @@ async function processToolCalls(
         scopes: user.scopes,
         timezone: user.timezone,
         tier: user.tier,
-        isPlatformAdmin: user.isPlatformAdmin === true,
         confirmed: false
       }, call.args);
       executed.push(tool.name);
