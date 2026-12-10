@@ -800,7 +800,6 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     const conversation = await getConversationForUser(conversationId, user.id);
-    if (input.codingMode && !user.isSimulator) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
 
     const attachments = input.attachmentIds.length
       ? await prisma.conversationAttachment.findMany({
