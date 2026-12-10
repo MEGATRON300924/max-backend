@@ -1106,3 +1106,12 @@ MAX Backend Google Workspace implementation update (2026-12-10): Existing assist
 - Calendar event preflight now also receives the MAX Auth subject.
 - Added unit tests for correct subject selection and missing/blank subject rejection.
 - Branch: `fix/google-auth-subject-routing`. Pending CI and review; not deployed until merged and the MAX Backend service deploys.
+
+
+## Google API diagnostic visibility policy — 2026-12-10
+- Requirement: Google Cloud API enablement details, project identifiers, developer-console links and raw Google provider diagnostics must not be exposed to ordinary MAX users.
+- Added a server-side MAX_PLATFORM_ADMIN_USERNAMES allowlist (default: zionopaaje) and derive the admin flag only from the verified MAX Auth username returned by token introspection. User chat content and client-provided metadata cannot grant administrator diagnostics.
+- For allowlisted platform administrators, Google API configuration failures retain the provider's actionable error details so MAX can explain the issue and provide the official configuration URL.
+- For all other users, known Google API-not-enabled / service-disabled failures are reduced to: “This Google feature is currently unavailable. Please try again later.”
+- Added explicit orchestrator instructions prohibiting standard users from seeing Google Cloud project IDs, console URLs, API enablement instructions, raw provider errors or infrastructure configuration.
+- Branch: fix/google-api-error-visibility. CI, test review, PR merge and production deployment are pending. Confirm the production MAX Auth username is exactly zionopaaje; the allowlist can be overridden with MAX_PLATFORM_ADMIN_USERNAMES in Render.
