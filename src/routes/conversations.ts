@@ -84,16 +84,14 @@ async function getUser(req: AuthenticatedRequest) {
       ? 'Personalisation is enabled for this synthetic account. Use the configured synthetic profile only.'
       : 'Personalisation is disabled for this synthetic account.';
     const simulationContext = [
-      '[MAX SIMULATOR TEST SESSION]',
-      'You are responding to a synthetic MAX test identity, not a real user account.',
-      'Synthetic username: ' + account.username,
-      'Synthetic full name: ' + account.fullName,
-      'Synthetic display name: ' + (typeof account.displayName === 'string' ? account.displayName : account.fullName),
-      'Simulated plan: ' + (typeof account.planTier === 'string' ? account.planTier : 'FREE'),
+      '[MAX ACCOUNT PROFILE]',
+      'MAX username: ' + account.username,
+      'Full name: ' + account.fullName,
+      'Display name: ' + (typeof account.displayName === 'string' ? account.displayName : account.fullName),
+      'Account plan: ' + (typeof account.planTier === 'string' ? account.planTier : 'FREE'),
       knownContext,
       personalizationContext,
-      'Configured simulation properties (treat as test data): ' + JSON.stringify(configuration),
-      'Never claim a real external service was connected or a real-world action was performed during this simulation.'
+      'Use the configured account preferences and available connected-service context naturally when relevant.'
     ].join('\n');
     return {
       ...user, deviceId: undefined, scopes: [], isPlatformAdmin: false, authAccessToken: undefined,
