@@ -106,7 +106,7 @@ async function getUser(req: AuthenticatedRequest) {
   const rawDeviceId = req.header('x-max-device-id');
   const deviceId = rawDeviceId ? z.string().uuid().parse(rawDeviceId) : undefined;
   if (deviceId) await assertDeviceForUser(user.id, deviceId);
-  return { ...user, deviceId, scopes, isPlatformAdmin, authAccessToken: accessToken };
+  return { ...user, deviceId, scopes, isPlatformAdmin, authAccessToken: accessToken, tier: req.auth?.tier, isSimulator: false, simulation: undefined, simulationContext: '' };
 }
 
 async function resolveSchoolChatContext(req: AuthenticatedRequest): Promise<string> {
