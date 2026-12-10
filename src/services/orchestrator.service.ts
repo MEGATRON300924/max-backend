@@ -16,6 +16,8 @@ type UserContext = {
   scopes?: string[];
   tier?: string | null;
   isPlatformAdmin?: boolean;
+  isSimulator?: boolean;
+  simulation?: Record<string, unknown>;
 };
 
 type ActivityUpdate = {
@@ -308,8 +310,25 @@ async function createIntegrationConnectionResult(
     scopes: user.scopes,
     timezone: user.timezone,
     tier: user.tier,
+    simulation: user.isSimulator ? user.simulation : undefined,
     confirmed: false
   }, { provider }) as Record<string, unknown>;
+
+  if (user.isSimulator && output.provider === provider) {
+    const connected = output.connected === true;
+    return {
+      text: connected
+        ? provider.charAt(0).toUpperCase() + provider.slice(1) + ' is connected to your MAX Account. You can now use the available ' + provider + ' features.'
+        : 'MAX could not connect to ' + provider + '. Check the account permissions and try again.',
+      provider: 'max-backend-simulator',
+      model: 'simulated-integration',
+      intent,
+      tools: ['integrations.connect'],
+      confirmations: [],
+      connections: [],
+      interactionId: null
+    };
+  }
 
   if (output.connectionRequired !== true || output.provider !== provider || typeof output.authorizationUrl !== 'string') {
     throw new Error('MAX Auth did not return a valid connection session. Please try again.');
@@ -452,6 +471,7 @@ async function processToolCalls(
         scopes: user.scopes,
         timezone: user.timezone,
         tier: user.tier,
+        simulation: user.isSimulator ? user.simulation : undefined,
         confirmed: false
       }, call.args);
       executed.push(tool.name);

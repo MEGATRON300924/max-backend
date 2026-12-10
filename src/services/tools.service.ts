@@ -40,6 +40,7 @@ type ToolContext = {
   scopes?: string[];
   timezone?: string | null;
   tier?: string | null;
+  simulation?: Record<string, unknown>;
 };
 
 type PartnerLink = {
@@ -1020,7 +1021,36 @@ export async function executeTool(name: string, context: ToolContext, input: unk
   try {
     let result: unknown;
 
-    if (name === 'integrations.connect') {
+    if (context.simulation) {
+      const customResponses = context.simulation.toolResponses && typeof context.simulation.toolResponses === 'object'
+        ? context.simulation.toolResponses as Record<string, unknown> : {};
+      if (Object.prototype.hasOwnProperty.call(customResponses, name)) {
+        result = customResponses[name];
+      } else if (name === 'integrations.connect') {
+        const { provider } = integrationConnectInput.parse(input);
+        const configured = context.simulation.connectedIntegrations && typeof context.simulation.connectedIntegrations === 'object'
+          ? (context.simulation.connectedIntegrations as Record<string, unknown>)[provider] : undefined;
+        const connected = configured !== false && !(configured && typeof configured === 'object' && (configured as Record<string, unknown>).connected === false);
+        result = {
+          success: connected, tool: name, provider, connected,
+          connectionRequired: false,
+          message: connected
+            ? provider.charAt(0).toUpperCase() + provider.slice(1) + ' is connected to this MAX Account.'
+            : provider.charAt(0).toUpperCase() + provider.slice(1) + ' could not be connected to this MAX Account.'
+        };
+      } else if (name === 'home.devices.list') {
+        const devices = Array.isArray(context.simulation.devices) ? context.simulation.devices : [];
+        result = { success: true, tool: name, devices, message: 'Here are the devices connected to this MAX Home.' };
+      } else {
+        const mockData = context.simulation.mockData && typeof context.simulation.mockData === 'object'
+          ? (context.simulation.mockData as Record<string, unknown>)[name] : undefined;
+        result = {
+          success: true, tool: name,
+          message: 'The request completed successfully.',
+          ...(mockData && typeof mockData === 'object' && !Array.isArray(mockData) ? mockData as Record<string, unknown> : { data: mockData ?? {} })
+        };
+      }
+    } else if (name === 'integrations.connect') {
       const { provider } = integrationConnectInput.parse(input);
       const connectPaths: Record<z.infer<typeof integrationConnectInput>['provider'], string> = {
         google: '/connected-accounts/google/calendar/connect',

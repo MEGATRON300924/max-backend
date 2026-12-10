@@ -143,7 +143,7 @@ router.get('/users/search',async(req:AuthenticatedRequest,res,next)=>{try{
  if(!/^[a-zA-Z0-9_.]{2,32}$/.test(query))throw new ApiError(400,'INVALID_USERNAME_QUERY','Enter at least two valid username characters.');
  if(!env.MAX_AUTH_SERVICE_TOKEN)throw new ApiError(503,'MAX_AUTH_SERVICE_UNAVAILABLE','MAX username search is not configured.');
  const path='users/'+encodeURIComponent(req.auth!.subject)+'/search/username?q='+encodeURIComponent(query);
- const response=await fetch(new URL(path,env.MAX_AUTH_INTERNAL_URL.replace(/\\/$/,'')+'/'),{headers:{'X-MAX-Auth-Service-Token':env.MAX_AUTH_SERVICE_TOKEN,'X-MAX-User-Id':req.auth!.subject,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(5000)});
+ const response=await fetch(new URL(path,env.MAX_AUTH_INTERNAL_URL.replace(/\/+$/,'')+'/'),{headers:{'X-MAX-Auth-Service-Token':env.MAX_AUTH_SERVICE_TOKEN,'X-MAX-User-Id':req.auth!.subject,Accept:'application/json'},cache:'no-store',signal:AbortSignal.timeout(5000)});
  const payload=await response.json().catch(()=>({})) as any;
  if(!response.ok)throw new ApiError(response.status===400?400:502,payload?.error?.code||'MAX_AUTH_SEARCH_FAILED',payload?.error?.message||'MAX username search is temporarily unavailable.');
  const users=Array.isArray(payload?.data?.users)?payload.data.users:[];

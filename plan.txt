@@ -1118,3 +1118,14 @@ MAX Backend Google Workspace implementation update (2026-12-10): Existing assist
 
 
 MAX Backend Google Contacts expansion (2026-12-10): Added assistant tools for pagination, search, individual contact retrieval, create, update and delete. Mutating operations require explicit confirmation and route through the authenticated MAX Auth subject.
+
+
+## MAX Simulator chat context — 2026-12-10
+- Added authenticated simulator context resolution to conversation routes. The caller must still present a valid MAX Auth administrator access token; MAX Auth checks permission to read the selected synthetic profile on every request.
+- Synthetic identities are mapped to separate MAX Backend ecosystem-user subjects prefixed with `simulator:`; they do not resolve to the administrator's real conversation owner ID.
+- Simulator profiles supply synthetic username/name, plan tier and JSON context. Optional `knowsOwner` and `personalizationEnabled` flags are included in the system context.
+- Every registered MAX tool call in simulator mode returns a synthetic response or configured `toolResponses` / `mockData`; integrations.connect never opens OAuth and no external connector is contacted. Confirmation-required tools still retain the normal confirmation step before the mocked execution.
+- `home.devices.list` returns configured synthetic devices.
+- Simulator message limits use configured `messagesPerConversation` or the plan defaults. New simulator conversations expire after 24 hours and a background cleanup runs hourly; expired conversations are also cleaned when the profile is used.
+- MAX Chat must send `x-max-simulator-id` on standard and streaming chat requests. This implementation is limited to the authenticated conversation routes; other MAX Backend surfaces are not yet simulator-aware.
+- Status: branch `feat/max-simulator-chat-context`; Prisma migration, typecheck, tests, CI and end-to-end verification pending. Requires MAX Auth PR #92 to be merged/deployed.

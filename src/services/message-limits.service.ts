@@ -13,7 +13,8 @@ type EntitlementsResponse = {
 const planLimitCache = new Map<string, { expiresAt: number; limit: number }>();
 const PLAN_LIMIT_CACHE_TTL_MS = 30_000;
 
-export async function getConversationMessageLimit(userId: string, _accessToken?: string): Promise<number> {
+export async function getConversationMessageLimit(userId: string, _accessToken?: string, simulatedLimit?: number): Promise<number> {
+  if (typeof simulatedLimit === 'number' && Number.isSafeInteger(simulatedLimit) && simulatedLimit > 0) return Math.min(simulatedLimit, 10000);
   const cached = planLimitCache.get(userId);
   if (cached && cached.expiresAt > Date.now()) return cached.limit;
 
@@ -83,8 +84,9 @@ export async function assertConversationMessageAllowance(params: {
   userId: string;
   conversationId: string;
   accessToken?: string;
+  simulatedLimit?: number;
 }) {
-  const limit = await getConversationMessageLimit(params.userId, params.accessToken);
+  const limit = await getConversationMessageLimit(params.userId, params.accessToken, params.simulatedLimit);
   const used = await prisma.message.count({
     where: { conversationId: params.conversationId, role: 'USER' }
   });
@@ -102,8 +104,9 @@ export async function createUserMessageWithinAllowance(params: {
   content: string;
   metadata?: Record<string, unknown>;
   selectIdOnly?: boolean;
+  simulatedLimit?: number;
 }) {
-  const limit = await getConversationMessageLimit(params.userId, params.accessToken);
+  const limit = await getConversationMessageLimit(params.userId, params.accessToken, params.simulatedLimit);
   return prisma.$transaction(async (tx) => {
     // Serialize message creation for this conversation so simultaneous requests
     // cannot both pass the final available message slot.
