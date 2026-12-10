@@ -304,7 +304,11 @@ const youtubeMusicSearchInput = z.object({ q: z.string().trim().min(1).max(500),
 const youtubeMusicPageInput = z.object({ maxResults: z.number().int().min(1).max(50).optional(), pageToken: z.string().max(2000).optional() });
 const googleYouTubeVideosInput = z.object({ videoIds: z.string().trim().min(1).max(5000) });
 const googleYouTubeSearchInput = z.object({ q: z.string().trim().min(1).max(500), type: z.enum(['video','channel','playlist']).optional(), maxResults: z.number().int().min(1).max(50).optional(), pageToken: z.string().max(2000).optional() });
-const googleContactsInput = z.object({ pageSize: z.number().int().min(1).max(1000).optional() });
+const googleContactsInput = z.object({ pageSize: z.number().int().min(1).max(1000).optional(), pageToken: z.string().max(2000).optional() });
+const googleContactsSearchInput = z.object({ query: z.string().trim().min(1).max(200), pageSize: z.number().int().min(1).max(30).optional() });
+const googleContactResourceInput = z.object({ resourceName: z.string().trim().regex(/^people\/[A-Za-z0-9_-]+$/).max(500) });
+const googleContactCreateInput = z.object({ contact: z.record(z.unknown()) });
+const googleContactUpdateInput = z.object({ resourceName: z.string().trim().regex(/^people\/[A-Za-z0-9_-]+$/).max(500), contact: z.record(z.unknown()), updatePersonFields: z.string().trim().min(1).max(200) });
 const googleSheetInput = z.object({ spreadsheetId: z.string().trim().min(1).max(500), range: z.string().max(1000).optional() });
 const googleWriteInput = z.record(z.unknown());
 const googleGmailSendInput = z.object({ raw: z.string().min(1).max(1000000) });
@@ -566,8 +570,13 @@ const tools: MaxTool[] = [
   },
   {
     name: 'google.contacts.list', capability: 'google.contacts', description: 'Read Google Contacts.', enabled: true, requiresConfirmation: false,
-    declaration: { name: 'google_contacts_list', description: 'List the user Google Contacts.', parameters: { type: 'object', properties: { pageSize: { type: 'number' } } } }
+    declaration: { name: 'google_contacts_list', description: 'List the user Google Contacts. Use pageToken to continue through large contact lists.', parameters: { type: 'object', properties: { pageSize: { type: 'number' }, pageToken: { type: 'string' } } } }
   },
+  { name: 'google.contacts.search', capability: 'google.contacts', description: 'Search Google Contacts by name, email or phone.', enabled: true, requiresConfirmation: false, declaration: { name: 'google_contacts_search', description: 'Search Google Contacts by name, email address or phone number.', parameters: { type: 'object', properties: { query: { type: 'string' }, pageSize: { type: 'number' } }, required: ['query'] } } },
+  { name: 'google.contacts.get', capability: 'google.contacts', description: 'Read one Google Contact.', enabled: true, requiresConfirmation: false, declaration: { name: 'google_contacts_get', description: 'Retrieve a contact using its resourceName from list or search.', parameters: { type: 'object', properties: { resourceName: { type: 'string' } }, required: ['resourceName'] } } },
+  { name: 'google.contacts.create', capability: 'google.contacts', description: 'Create a Google Contact.', enabled: true, requiresConfirmation: true, declaration: { name: 'google_contacts_create', description: 'Create a Google Contact only after showing the proposed details and obtaining explicit confirmation.', parameters: { type: 'object', properties: { contact: { type: 'object' } }, required: ['contact'] } } },
+  { name: 'google.contacts.update', capability: 'google.contacts', description: 'Update a Google Contact.', enabled: true, requiresConfirmation: true, declaration: { name: 'google_contacts_update', description: 'Update a Google Contact only after showing the exact changes and obtaining explicit confirmation. Include the latest contact etag.', parameters: { type: 'object', properties: { resourceName: { type: 'string' }, contact: { type: 'object' }, updatePersonFields: { type: 'string' } }, required: ['resourceName','contact','updatePersonFields'] } } },
+  { name: 'google.contacts.delete', capability: 'google.contacts', description: 'Delete a Google Contact.', enabled: true, requiresConfirmation: true, declaration: { name: 'google_contacts_delete', description: 'Permanently delete a Google Contact only after identifying it and obtaining explicit confirmation.', parameters: { type: 'object', properties: { resourceName: { type: 'string' } }, required: ['resourceName'] } } },
   {
     name: 'google.youtube.channels', capability: 'google.youtube', description: 'Read the user YouTube channel.', enabled: true, requiresConfirmation: false,
     declaration: { name: 'google_youtube_channels', description: 'Get the authenticated user YouTube channel.', parameters: { type: 'object', properties: {} } }
@@ -955,6 +964,10 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'google.tasks.list') return googleTasksInput.parse(input);
   if (name === 'google.youtube.videos') return googleYouTubeVideosInput.parse(input);
   if (name === 'google.contacts.list') return googleContactsInput.parse(input);
+  if (name === 'google.contacts.search') return googleContactsSearchInput.parse(input);
+  if (name === 'google.contacts.get' || name === 'google.contacts.delete') return googleContactResourceInput.parse(input);
+  if (name === 'google.contacts.create') return googleContactCreateInput.parse(input);
+  if (name === 'google.contacts.update') return googleContactUpdateInput.parse(input);
   if (name === 'google.youtube.search') return googleYouTubeSearchInput.parse(input);
   if (name === 'youtube_music.search') return youtubeMusicSearchInput.parse(input);
   if (name === 'youtube_music.playlists') return youtubeMusicPageInput.parse(input);
@@ -1196,6 +1209,21 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'google.contacts.list') {
       const data = validateToolInput(name, input) as z.infer<typeof googleContactsInput>;
       result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/contacts', { query: data })) as object };
+    } else if (name === 'google.contacts.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleContactsSearchInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/contacts/search', { query: data })) as object };
+    } else if (name === 'google.contacts.get') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleContactResourceInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/contacts/contact', { query: data })) as object };
+    } else if (name === 'google.contacts.create') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleContactCreateInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/contacts', { method: 'POST', body: data.contact })) as object };
+    } else if (name === 'google.contacts.update') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleContactUpdateInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/contacts/contact', { method: 'PATCH', query: { resourceName: data.resourceName, updatePersonFields: data.updatePersonFields }, body: { contact: data.contact } })) as object };
+    } else if (name === 'google.contacts.delete') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleContactResourceInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/contacts/contact', { method: 'DELETE', query: data })) as object };
     } else if (name === 'google.youtube.channels') {
       result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/youtube/channels')) as object };
     } else if (name === 'google.youtube.subscriptions') {

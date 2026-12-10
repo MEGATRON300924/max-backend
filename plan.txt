@@ -1115,3 +1115,6 @@ MAX Backend Google Workspace implementation update (2026-12-10): Existing assist
 - For all other users, known Google API-not-enabled / service-disabled failures are reduced to: “This Google feature is currently unavailable. Please try again later.”
 - Added explicit orchestrator instructions prohibiting standard users from seeing Google Cloud project IDs, console URLs, API enablement instructions, raw provider errors or infrastructure configuration.
 - Branch: fix/google-api-error-visibility. CI, test review, PR merge and production deployment are pending. Confirm the production MAX Auth username is exactly zionopaaje; the allowlist can be overridden with MAX_PLATFORM_ADMIN_USERNAMES in Render.
+
+
+MAX Backend Google Contacts expansion (2026-12-10): Added assistant tools for pagination, search, individual contact retrieval, create, update and delete. Mutating operations require explicit confirmation and route through the authenticated MAX Auth subject.
