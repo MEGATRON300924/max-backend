@@ -9,7 +9,7 @@ export type MaxCodeUsageReservation = {
 
 /**
  * Reserve one Max Code request in MAX Auth before starting a coding response.
- * The stable key makes retries of this same backend operation idempotent.
+ * The idempotency key protects against duplicate reservation calls within the same request lifecycle.
  */
 export async function reserveMaxCodeUsage(authSubject?: string): Promise<MaxCodeUsageReservation> {
   if (!authSubject) {
