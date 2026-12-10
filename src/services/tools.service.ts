@@ -792,7 +792,7 @@ const tools: MaxTool[] = [
     requiresConfirmation: true,
     declaration: {
       name: 'home_execute',
-      description: 'Execute a supported MAX Home device action after explicit confirmation. Supported command types are power.on/off/toggle, light.on/off, brightness.set, volume.set, media.play/pause/next/previous, climate.set_temperature, and remote navigation commands. Use rename_device with parameters.deviceName and parameters.newName to rename a device. targetId must be the device ID returned by home.devices.list. Optional parameters.homeId or homeName selects the home. MAX Home enforces the signed-in member's role and child-control policy; unsupported security hardware commands must not be invented.',
+      description: 'Execute a supported MAX Home device action after explicit confirmation. Supported command types are power.on/off/toggle, light.on/off, brightness.set, volume.set, media.play/pause/next/previous, climate.set_temperature, and remote navigation commands. Use rename_device with parameters.deviceName and parameters.newName to rename a device. targetId must be the device ID returned by home.devices.list. Optional parameters.homeId or homeName selects the home. MAX Home enforces the signed-in member\'s role and child-control policy; unsupported security hardware commands must not be invented.',
       parameters: {
         type: 'object',
         properties: {
@@ -807,19 +807,19 @@ const tools: MaxTool[] = [
   {
     name: 'home.family.members',
     capability: 'home',
-    description: 'Read the members of the authenticated user\'s linked MAX Home for recipient selection.',
+    description: 'Read the members of the authenticated user\'s MAX Home for recipient selection.',
     enabled: Boolean(env.MAX_HOME_API_URL),
     requiresConfirmation: false,
     declaration: {
       name: 'home_family_members',
-      description: 'List family members in the user\'s linked MAX Home. Use this to resolve the exact person before sending a family message. If the account belongs to more than one home, ask which home.',
+      description: 'List family members in the user\'s MAX Home. Use this to resolve the exact person before sending a family message. If the account belongs to more than one home, ask which home.',
       parameters: { type: 'object', properties: { homeId: { type: 'string' }, homeName: { type: 'string' } } }
     }
   },
   {
     name: 'home.family.message',
     capability: 'home',
-    description: 'Send a message to an authorized member of the authenticated user\'s linked MAX Home.',
+    description: 'Send a message to an authorized member of the authenticated user\'s MAX Home.',
     enabled: Boolean(env.MAX_HOME_API_URL),
     requiresConfirmation: true,
     declaration: {
