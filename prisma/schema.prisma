@@ -84,6 +84,7 @@ model Conversation {
   status      ConversationStatus @default(ACTIVE)
   createdAt   DateTime            @default(now()) @map("created_at")
   updatedAt   DateTime            @updatedAt @map("updated_at")
+  expiresAt   DateTime?           @map("expires_at")
   user        EcosystemUser       @relation(fields: [userId], references: [id], onDelete: Cascade)
   messages    Message[]
   attachments  ConversationAttachment[]
@@ -93,6 +94,7 @@ model Conversation {
 
   @@index([userId, updatedAt])
   @@index([userId, status, updatedAt])
+  @@index([expiresAt])
   @@map("conversations")
   @@schema("max_backend")
 }
