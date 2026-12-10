@@ -31,17 +31,82 @@ export const conversationsRouter = Router();
 conversationsRouter.use(requireAuth);
 
 async function getUser(req: AuthenticatedRequest) {
-  const user = await resolveEcosystemUser(req.auth!);
   const authorization = req.header('authorization');
-  const rawDeviceId = req.header('x-max-device-id');
-  const deviceId = rawDeviceId ? z.string().uuid().parse(rawDeviceId) : undefined;
-  if (deviceId) await assertDeviceForUser(user.id, deviceId);
+  const accessToken = authorization?.replace(/^Bearer\s+/i, '').trim();
+  const simulatorId = req.header('x-max-simulator-id');
   const scopes = Array.isArray(req.auth?.claims.scopes)
     ? req.auth.claims.scopes.filter((scope): scope is string => typeof scope === 'string')
     : [];
   const adminUsernames = env.MAX_PLATFORM_ADMIN_USERNAMES.split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
   const isPlatformAdmin = Boolean(req.auth?.username && adminUsernames.includes(req.auth.username.trim().toLowerCase()));
-  return { ...user, deviceId, scopes, isPlatformAdmin, authAccessToken: authorization?.replace(/^Bearer\s+/i, '').trim() };
+
+  if (simulatorId) {
+    const parsedId = z.string().uuid().safeParse(simulatorId);
+    if (!parsedId.success || !accessToken) throw new ApiError(400, 'INVALID_SIMULATOR_CONTEXT', 'The selected simulator profile is invalid.');
+    let response: globalThis.Response;
+    try {
+      response = await fetch(env.MAX_AUTH_API_URL.replace(/\/+$/, '') + '/admin/simulator/accounts/' + encodeURIComponent(parsedId.data), {
+        headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(8000)
+      });
+    } catch {
+      throw new ApiError(503, 'SIMULATOR_AUTH_UNAVAILABLE', 'MAX Auth could not verify the simulator profile.');
+    }
+    if (!response.ok) throw new ApiError(response.status === 404 ? 404 : 403, 'SIMULATOR_ACCESS_DENIED', 'You do not have permission to use this simulator profile.');
+    const payload = await response.json() as { data?: { account?: Record<string, unknown> } };
+    const account = payload.data?.account;
+    if (!account || typeof account.id !== 'string' || typeof account.username !== 'string' || typeof account.fullName !== 'string') {
+      throw new ApiError(502, 'SIMULATOR_PROFILE_INVALID', 'MAX Auth returned an invalid simulator profile.');
+    }
+    if (account.expiresAt && new Date(String(account.expiresAt)) <= new Date()) {
+      throw new ApiError(410, 'SIMULATOR_PROFILE_EXPIRED', 'This simulator profile has expired.');
+    }
+    const configuration = account.configuration && typeof account.configuration === 'object' && !Array.isArray(account.configuration)
+      ? account.configuration as Record<string, unknown> : {};
+    const simulatedPrincipal = {
+      ...req.auth!,
+      subject: 'simulator:' + account.id,
+      email: undefined,
+      username: account.username,
+      name: typeof account.displayName === 'string' && account.displayName ? account.displayName : account.fullName,
+      picture: undefined,
+      tier: typeof account.planTier === 'string' ? account.planTier : 'FREE',
+      claims: {}
+    };
+    const user = await resolveEcosystemUser(simulatedPrincipal);
+    await prisma.conversation.deleteMany({ where: { userId: user.id, expiresAt: { lte: new Date() } } });
+    if (req.header('x-max-device-id')) throw new ApiError(400, 'SIMULATOR_DEVICE_CONTEXT_UNSUPPORTED', 'Use simulated devices configured on the simulator profile.');
+    const knownContext = configuration.knowsOwner === true
+      ? 'The simulator is configured to know the ecosystem owner. Use only the synthetic owner context supplied in this profile.'
+      : 'Do not assume the simulator knows the ecosystem owner.';
+    const personalizationContext = configuration.personalizationEnabled === true
+      ? 'Personalisation is enabled for this synthetic account. Use the configured synthetic profile only.'
+      : 'Personalisation is disabled for this synthetic account.';
+    const simulationContext = [
+      '[MAX SIMULATOR TEST SESSION]',
+      'You are responding to a synthetic MAX test identity, not a real user account.',
+      'Synthetic username: ' + account.username,
+      'Synthetic full name: ' + account.fullName,
+      'Synthetic display name: ' + (typeof account.displayName === 'string' ? account.displayName : account.fullName),
+      'Simulated plan: ' + (typeof account.planTier === 'string' ? account.planTier : 'FREE'),
+      knownContext,
+      personalizationContext,
+      'Configured simulation properties (treat as test data): ' + JSON.stringify(configuration),
+      'Never claim a real external service was connected or a real-world action was performed during this simulation.'
+    ].join('\n');
+    return {
+      ...user, deviceId: undefined, scopes: [], isPlatformAdmin: false, authAccessToken: undefined,
+      tier: typeof account.planTier === 'string' ? account.planTier : 'FREE',
+      isSimulator: true, simulatorId: account.id, simulation: configuration, simulationContext
+    };
+  }
+
+  const user = await resolveEcosystemUser(req.auth!);
+  const rawDeviceId = req.header('x-max-device-id');
+  const deviceId = rawDeviceId ? z.string().uuid().parse(rawDeviceId) : undefined;
+  if (deviceId) await assertDeviceForUser(user.id, deviceId);
+  return { ...user, deviceId, scopes, isPlatformAdmin, authAccessToken: accessToken };
 }
 
 async function resolveSchoolChatContext(req: AuthenticatedRequest): Promise<string> {
@@ -325,7 +390,7 @@ conversationsRouter.post('/', async (req: AuthenticatedRequest, res, next) => {
   try {
     const input = createConversationSchema.parse(req.body);
     const user = await getUser(req);
-    const conversation = await prisma.conversation.create({ data: { userId: user.id, title: input.title } });
+    const conversation = await prisma.conversation.create({ data: { userId: user.id, title: input.title, ...(user.isSimulator ? { expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000) } : {}) } });
     res.status(201).json({ data: conversation });
   } catch (error) {
     next(error);
@@ -700,7 +765,7 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
     const schoolContext = await resolveSchoolChatContext(req);
-    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext].filter(Boolean).join('\\n\\n'));
+    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, user.simulationContext || ''].filter(Boolean).join('\\n\\n'));
     const assistantMessage = await prisma.message.create({
       data: {
         conversationId: conversation.id,
