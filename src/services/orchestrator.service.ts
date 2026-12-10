@@ -741,7 +741,7 @@ export async function orchestrateStream(
     'For mobile builds, you may explain Gradle, Xcode, signing, build configuration, and troubleshoot logs, but must not claim to compile or package the application.',
     'Prefer complete, directly usable code blocks with filenames when the user is asking for implementation. Explain important integration points and tests without burying the answer in generic commentary.',
     'Max Code mode is a response-quality mode only at this stage. Do not claim that the user has purchased, activated, or been granted a Max Code subscription entitlement.'
-  ].join('\\n') : '';
+  ].join('\n') : '';
   const system = [buildSystemPrompt(user, memories, intent, personalization), maxCodeInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
