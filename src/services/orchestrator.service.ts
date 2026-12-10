@@ -164,7 +164,7 @@ function classifyIntent(content: string) {
 }
 
 function isHealthRelatedRequest(content: string) {
-  return /\b(health|medical|doctor|physician|nurse|symptom|symptoms|diagnos(?:e|is|ed|ing)|illness|disease|condition|treatment|medication|medicine|drug|prescription|dosage|dose|side effects?|allerg(?:y|ies)|infection|fever|pain|headache|migraine|cough|cold|flu|rash|wound|injur(?:y|ies)|blood pressure|blood sugar|diabetes|pregnan(?:t|cy)|mental health|anxiety|depression|therapy|clinic|hospital|emergency|first aid|vaccine|vaccination|test results?|lab results?|medical report)\b/i.test(String(content || ''));
+  return /\b(health|medical|doctor|physician|nurse|symptom|symptoms|diagnos(?:e|is|ed|ing)|illness|disease|condition|disorder|syndrome|treatment|medication|medicine|drug|prescription|dosage|dose|side effects?|allerg(?:y|ies)|infection|fever|pain|headache|migraine|cough|cold|flu|rash|wound|injur(?:y|ies)|blood pressure|blood sugar|diabetes|pregnan(?:t|cy)|mental health|anxiety|depression|therapy|clinic|hospital|emergency|first aid|vaccine|vaccination|test results?|lab results?|medical report|asthma|cancer|malaria|hiv|aids|hypertension|stroke|epilepsy|adhd|autism|bipolar|schizophrenia|kidney|liver|heart disease|dizz(?:y|iness)|nausea|vomit(?:ing)?|diarrh(?:ea|oea)|constipat(?:ion|ed)|bleeding|faint(?:ing)?|seizure|breath(?:ing)?|shortness of breath|sore throat|swelling|itch(?:y|ing)|fatigue|weakness|nutrition|dietary advice|calorie intake)\b/i.test(String(content || ''));
 }
 
 const HEALTH_SAFETY_INSTRUCTIONS = [
