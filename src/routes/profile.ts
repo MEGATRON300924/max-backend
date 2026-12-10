@@ -14,11 +14,13 @@ profileRouter.get('/', requireAuth, async (req: AuthenticatedRequest, res, next)
       user?: { country?: string | null; pricingCountry?: string | null; regionalPricingEligibleAt?: string | null; countryChangeAllowedAt?: string | null };
     }>(user.authSubject);
     const authUser = authProfile.user ?? authProfile.profile ?? {};
+    const eligibilityDate = authUser.regionalPricingEligibleAt ? new Date(authUser.regionalPricingEligibleAt) : null;
+    const isNewRegionEligible = !eligibilityDate || Date.now() >= eligibilityDate.getTime();
     res.json({
       data: {
         id: user.id,
         country: authUser.country ?? null,
-        pricingCountry: authUser.pricingCountry ?? authUser.country ?? null,
+        pricingCountry: isNewRegionEligible ? (authUser.country ?? null) : (authUser.pricingCountry ?? authUser.country ?? null),
         regionalPricingEligibleAt: authUser.regionalPricingEligibleAt ?? null,
         countryChangeAllowedAt: authUser.countryChangeAllowedAt ?? null,
         authSubject: user.authSubject,
