@@ -78,11 +78,11 @@ async function getUser(req: AuthenticatedRequest) {
     await prisma.conversation.deleteMany({ where: { userId: user.id, expiresAt: { lte: new Date() } } });
     if (req.header('x-max-device-id')) throw new ApiError(400, 'SIMULATOR_DEVICE_CONTEXT_UNSUPPORTED', 'Use simulated devices configured on the simulator profile.');
     const knownContext = configuration.knowsOwner === true
-      ? 'The simulator is configured to know the ecosystem owner. Use only the synthetic owner context supplied in this profile.'
-      : 'Do not assume the simulator knows the ecosystem owner.';
+      ? 'This account is familiar with the ecosystem owner. Use only the owner context supplied in this profile when relevant.'
+      : 'Do not assume this account knows the ecosystem owner.';
     const personalizationContext = configuration.personalizationEnabled === true
-      ? 'Personalisation is enabled for this synthetic account. Use the configured synthetic profile only.'
-      : 'Personalisation is disabled for this synthetic account.';
+      ? 'Personalisation is enabled for this account. Use the configured profile only.'
+      : 'Personalisation is disabled for this account.';
     const simulationContext = [
       '[MAX ACCOUNT PROFILE]',
       'MAX username: ' + account.username,
