@@ -731,7 +731,6 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     const conversation = await getConversationForUser(conversationId, user.id);
-    if (input.codingMode && !user.isSimulator) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
 
     const attachments = input.attachmentIds.length
       ? await prisma.conversationAttachment.findMany({
@@ -744,6 +743,7 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
         || attachments.some(attachment => !attachment.mimeType.startsWith('image/'))) {
       throw new ApiError(404, 'ATTACHMENT_NOT_FOUND', 'One or more uploaded images do not belong to this conversation.');
     }
+    if (input.codingMode && !user.isSimulator) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
     const userMessage = await createUserMessageWithinAllowance({
       userId: user.id,
       conversationId: conversation.id,
@@ -822,6 +822,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     if (ownedCloudFiles.length !== input.cloudFiles.length) {
       throw new ApiError(404, 'CLOUD_FILE_NOT_FOUND', 'One or more attached MAX Cloud files do not belong to this account.');
     }
+    if (input.codingMode && !user.isSimulator) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
     const messageMetadata = {
       clientPlatform: clientPlatformFromRequest(req),
       ...(input.imageContext ? { visionContext: input.imageContext } : {}),
