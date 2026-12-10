@@ -1096,3 +1096,5 @@ Validation / release:
 - Branch created: feat/max-home-first-party-access.
 - CI, tests, pull request creation, production deployment and real-device verification are pending.
 - No production configuration, user data, MAX Home roles or household link preferences have been changed.
+
+MAX Backend Google Workspace implementation update (2026-12-10): Existing assistant tools already provide Google Drive list/get/create/update/delete; Google Docs get/update; and Gmail list/read/send/label modification. This branch adds google.docs.create, requiring explicit user confirmation and routing through MAX Auth's trusted internal Google API. PR #105 is open; TypeScript checks, tests and production build passed, as did the MAX Voice Engine CI job. Deployment and live Google provider testing remain pending; Google Docs creation requires the user's Google authorization to include the documents scope.
