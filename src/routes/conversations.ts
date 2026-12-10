@@ -13,6 +13,7 @@ import { assertDeviceForUser, createEvent } from '../services/event.service.js';
 import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
 import { createUserMessageWithinAllowance } from '../services/message-limits.service.js';
+import { reserveMaxCodeUsage, releaseMaxCodeUsage, type MaxCodeUsageReservation } from '../services/max-code-usage.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
 const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100) });
@@ -724,11 +725,13 @@ conversationsRouter.post('/:id/messages/record', async (req: AuthenticatedReques
 });
 
 conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res, next) => {
+  let maxCodeReservation: MaxCodeUsageReservation | null = null;
   try {
     const input = messageSchema.parse(req.body);
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     const conversation = await getConversationForUser(conversationId, user.id);
+    if (input.codingMode && !user.isSimulator) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
 
     const attachments = input.attachmentIds.length
       ? await prisma.conversationAttachment.findMany({
@@ -764,7 +767,7 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
     const schoolContext = await resolveSchoolChatContext(req);
-    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, user.simulationContext || ''].filter(Boolean).join('\\n\\n'));
+    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, user.simulationContext || ''].filter(Boolean).join('\\n\\n'), { codingMode: input.codingMode });
     const assistantMessage = await prisma.message.create({
       data: {
         conversationId: conversation.id,
@@ -782,18 +785,22 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
       }
     });
 
+    maxCodeReservation = null;
     res.status(201).json({ data: assistantMessage, confirmations: generated.confirmations, connections: generated.connections });
   } catch (error) {
+    if (maxCodeReservation) await releaseMaxCodeUsage(maxCodeReservation);
     next(error);
   }
 });
 
 conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedRequest, res, next) => {
+  let maxCodeReservation: MaxCodeUsageReservation | null = null;
   try {
     const input = messageSchema.parse(req.body);
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     const conversation = await getConversationForUser(conversationId, user.id);
+    if (input.codingMode && !user.isSimulator) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
 
     const attachments = input.attachmentIds.length
       ? await prisma.conversationAttachment.findMany({
@@ -884,6 +891,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       }
     });
 
+    maxCodeReservation = null;
     if (user.deviceId) {
       try {
         await createEvent({
@@ -910,6 +918,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     res.write(`event: response_completed\ndata: ${JSON.stringify({ messageId: assistantMessage.id, intent: generated.intent, tools: generated.tools, confirmations: jsonMetadata(generated.confirmations), connections: jsonMetadata(generated.connections), interactionId: generated.interactionId })}\n\n`);
     res.end();
   } catch (error) {
+    if (maxCodeReservation) await releaseMaxCodeUsage(maxCodeReservation);
     if (res.headersSent) {
       const code = error instanceof ApiError ? error.code : 'AI_STREAM_ERROR';
       const message = error instanceof Error ? error.message : 'The AI response failed';
