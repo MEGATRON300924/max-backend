@@ -310,8 +310,25 @@ async function createIntegrationConnectionResult(
     scopes: user.scopes,
     timezone: user.timezone,
     tier: user.tier,
+    simulation: user.isSimulator ? user.simulation : undefined,
     confirmed: false
   }, { provider }) as Record<string, unknown>;
+
+  if (user.isSimulator && output.simulated === true) {
+    const connected = output.connected === true;
+    return {
+      text: connected
+        ? provider.charAt(0).toUpperCase() + provider.slice(1) + ' is marked as connected in this MAX Simulator profile. No real login or external account was used.'
+        : provider.charAt(0).toUpperCase() + provider.slice(1) + ' connection was denied by the simulator profile.',
+      provider: 'max-backend-simulator',
+      model: 'simulated-integration',
+      intent,
+      tools: ['integrations.connect'],
+      confirmations: [],
+      connections: [],
+      interactionId: null
+    };
+  }
 
   if (output.connectionRequired !== true || output.provider !== provider || typeof output.authorizationUrl !== 'string') {
     throw new Error('MAX Auth did not return a valid connection session. Please try again.');
