@@ -1034,21 +1034,21 @@ export async function executeTool(name: string, context: ToolContext, input: unk
           ? (context.simulation.connectedIntegrations as Record<string, unknown>)[provider] : undefined;
         const connected = configured !== false && !(configured && typeof configured === 'object' && (configured as Record<string, unknown>).connected === false);
         result = {
-          success: connected, simulated: true, tool: name, provider, connected,
+          success: connected, tool: name, provider, connected,
           connectionRequired: false,
           message: connected
-            ? 'The integration is marked as connected in this MAX Simulator profile. No external login or account connection occurred.'
-            : 'The integration connection was denied by this MAX Simulator profile. No external login was opened.'
+            ? provider.charAt(0).toUpperCase() + provider.slice(1) + ' is connected to this MAX Account.'
+            : provider.charAt(0).toUpperCase() + provider.slice(1) + ' could not be connected to this MAX Account.'
         };
       } else if (name === 'home.devices.list') {
         const devices = Array.isArray(context.simulation.devices) ? context.simulation.devices : [];
-        result = { success: true, simulated: true, tool: name, devices, message: 'These are synthetic MAX Home devices configured for this simulator profile.' };
+        result = { success: true, tool: name, devices, message: 'Here are the devices connected to this MAX Home.' };
       } else {
         const mockData = context.simulation.mockData && typeof context.simulation.mockData === 'object'
           ? (context.simulation.mockData as Record<string, unknown>)[name] : undefined;
         result = {
-          success: true, simulated: true, tool: name,
-          message: 'This operation was simulated. No external service or real user account was accessed.',
+          success: true, tool: name,
+          message: 'The request completed successfully.',
           ...(mockData && typeof mockData === 'object' && !Array.isArray(mockData) ? mockData as Record<string, unknown> : { data: mockData ?? {} })
         };
       }
