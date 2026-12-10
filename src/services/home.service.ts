@@ -131,10 +131,6 @@ export async function executeHomeAction(
   const rename = /rename|set_device_name|change_device_name/.test(action);
   const powerOff = /power_off|turn_off|switch_off|device_off/.test(action);
   const powerOn = /power_on|turn_on|switch_on|device_on/.test(action);
-  if (!rename && !powerOff && !powerOn) {
-    throw new ApiError(400, 'HOME_ACTION_UNSUPPORTED', 'That MAX Home action is not supported yet.');
-  }
-
   const payload = await requestHome<any>({
     accessToken,
     path: '/homes/' + encodeURIComponent(home.id) + '/devices'
