@@ -151,6 +151,7 @@ router.post('/:schoolId/assignments/:assignmentId/submit', async (req: Authentic
     const submission = await prisma.schoolSubmission.findUnique({ where: { assignmentId_studentMembershipId: { assignmentId, studentMembershipId: membership.id } } });
     if (!submission || !['DRAFT', 'RETURNED'].includes(submission.status)) throw new ApiError(409, 'SUBMISSION_NOT_READY', 'Save a draft or wait for the teacher to return your previous submission');
     const saved = await prisma.schoolSubmission.update({ where: { id: submission.id }, data: { status: 'SUBMITTED', submittedAt: new Date(), score: null, feedback: null, gradedAt: null, gradedByMembershipId: null } });
+    await audit(req, 'submission.submitted', assignmentId, schoolId, { submissionId: saved.id });
     res.json({ data: saved });
   } catch (error) { next(error); }
 });
