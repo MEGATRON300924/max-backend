@@ -284,7 +284,10 @@ router.patch('/:schoolId/quiz-attempts/:attemptId/answers/:questionId/review', a
     const input = z.object({ awardedScore: z.number().finite().min(0).max(999999), feedback: z.string().trim().max(2000).optional() }).strict().parse(req.body);
     const answer = await prisma.schoolQuizAnswer.findFirst({
       where: { attemptId, questionId, attempt: { version: { quiz: { schoolId } } } },
-      include: { question: { select: { type: true, points: true } }, attempt: { include: { version: { include: { quiz: { select: { id: true, classroomId: true, subjectId: true } } } } } }
+      include: {
+        question: { select: { type: true, points: true } },
+        attempt: { include: { version: { include: { quiz: { select: { id: true, classroomId: true, subjectId: true } } } } } }
+      }
     });
     if (!answer) throw new ApiError(404, 'QUIZ_ANSWER_NOT_FOUND', 'This answer is unavailable');
     if (answer.question.type !== 'SHORT_ANSWER') throw new ApiError(400, 'OBJECTIVE_REVIEW_NOT_ALLOWED', 'Multiple-choice answers are graded automatically');
