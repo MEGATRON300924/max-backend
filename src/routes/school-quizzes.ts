@@ -17,6 +17,8 @@ const optionsSchema = z.array(z.object({ id: z.string().trim().min(1).max(100), 
 export function gradeMultipleChoice(response: string | null | undefined, correctOptionId: string | null, points: number): number {
   return response !== null && response !== undefined && response === correctOptionId ? points : 0;
 }
+const cents = (value: number) => Math.round(value * 100);
+const scoreFromCents = (value: number) => (value / 100).toFixed(2);
 
 function principal(req: AuthenticatedRequest) {
   if (!req.auth?.subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
@@ -216,17 +218,17 @@ router.post('/:schoolId/quiz-attempts/:attemptId/submit', async (req: Authentica
     });
     if (!attempt) throw new ApiError(404, 'QUIZ_ATTEMPT_NOT_FOUND', 'This attempt is unavailable');
     if (attempt.status !== 'IN_PROGRESS') throw new ApiError(409, 'QUIZ_ATTEMPT_LOCKED', 'This attempt has already been submitted');
-    let objectiveScore = 0, hasSubjective = false;
+    let objectiveScoreCents = 0, hasSubjective = false;
     const submittedAt = new Date();
     const saved = await prisma.$transaction(async tx => {
       for (const q of attempt.version.questions) {
         const existing = q.answers[0];
         if (q.type === 'MULTIPLE_CHOICE') {
           const score = gradeMultipleChoice(existing?.response, q.correctOptionId, Number(q.points));
-          objectiveScore += score;
+          objectiveScoreCents += cents(score);
           await tx.schoolQuizAnswer.upsert({
             where: { attemptId_questionId: { attemptId, questionId: q.id } },
-            create: { attemptId, questionId: q.id, response: existing?.response ?? null, awardedScore: String(score) },
+            create: { attemptId, questionId: q.id, response: existing?.response ?? null, awardedScore: scoreFromCents(cents(score)) },
             update: { awardedScore: String(score) }
           });
         } else {
@@ -235,10 +237,10 @@ router.post('/:schoolId/quiz-attempts/:attemptId/submit', async (req: Authentica
         }
       }
       const status = hasSubjective ? 'SUBMITTED' : 'GRADED';
-      return tx.schoolQuizAttempt.update({ where: { id: attemptId }, data: { status, submittedAt, score: String(objectiveScore), gradedAt: hasSubjective ? null : submittedAt } });
+      return tx.schoolQuizAttempt.update({ where: { id: attemptId }, data: { status, submittedAt, score: scoreFromCents(objectiveScoreCents), gradedAt: hasSubjective ? null : submittedAt } });
     });
     const status = hasSubjective ? 'SUBMITTED' : 'GRADED';
-    await audit(req, 'quiz.attempt.submitted', attempt.version.quizId, schoolId, { attemptId, status, objectiveScore });
+    await audit(req, 'quiz.attempt.submitted', attempt.version.quizId, schoolId, { attemptId, status, objectiveScore: scoreFromCents(objectiveScoreCents) });
     res.json({ data: saved });
   } catch (error) { next(error); }
 });
@@ -294,8 +296,8 @@ router.patch('/:schoolId/quiz-attempts/:attemptId/answers/:questionId/review', a
       const answers = await tx.schoolQuizAnswer.findMany({ where: { attemptId }, select: { questionId: true, awardedScore: true } });
       const questions = await tx.schoolQuizQuestion.findMany({ where: { versionId: answer.attempt.versionId }, select: { id: true, type: true } });
       const allReviewed = questions.filter(q => q.type === 'SHORT_ANSWER').every(q => answers.some(a => a.questionId === q.id && a.awardedScore !== null));
-      const total = answers.reduce((sum, a) => sum + Number(a.awardedScore ?? 0), 0);
-      const attemptUpdate = await tx.schoolQuizAttempt.update({ where: { id: attemptId }, data: { score: String(total), ...(allReviewed ? { status: 'GRADED', gradedAt: new Date() } : {}) } });
+      const total = answers.reduce((sum, a) => sum + cents(Number(a.awardedScore ?? 0)), 0);
+      const attemptUpdate = await tx.schoolQuizAttempt.update({ where: { id: attemptId }, data: { score: scoreFromCents(total), ...(allReviewed ? { status: 'GRADED', gradedAt: new Date() } : {}) } });
       return { answer: updated, attempt: attemptUpdate };
     });
     await audit(req, 'quiz.answer.reviewed', answer.attempt.version.quiz.id, schoolId, { attemptId, questionId, awardedScore: input.awardedScore });
