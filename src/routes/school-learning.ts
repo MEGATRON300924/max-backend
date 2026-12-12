@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/errors.js';
@@ -11,6 +12,14 @@ import { recordAuditEvent } from '../services/audit.service.js';
 const router = Router();
 router.use(requireAuth);
 const id = z.string().uuid();
+
+export function schoolLessonVisibilityFilter(role: string, membershipId: string, classroomId?: string): Prisma.SchoolLessonWhereInput {
+  return {
+    ...(classroomId ? { classroomId } : {}),
+    ...(role === 'STUDENT' ? { status: 'PUBLISHED' } : {}),
+    ...(role === 'TEACHER' ? { classroom: { teachingAssignments: { some: { teacherMembershipId: membershipId } } } } : {})
+  };
+}
 const principal = (req: AuthenticatedRequest) => {
   if (!req.auth?.subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
   return req.auth;
@@ -80,7 +89,7 @@ router.get('/:schoolId/lessons', async (req: AuthenticatedRequest, res, next) =>
     const classroomId = membership.role === 'STUDENT' ? await classroomForStudent(schoolId, membership.id) : (req.query.classroomId ? id.parse(req.query.classroomId) : undefined);
     if (classroomId && !await prisma.classroom.findFirst({ where: { id: classroomId, schoolId }, select: { id: true } })) throw new ApiError(404, 'CLASSROOM_NOT_FOUND', 'This classroom is unavailable');
     const lessons = await prisma.schoolLesson.findMany({
-      where: { schoolId, ...(classroomId ? { classroomId } : {}), ...(membership.role === 'STUDENT' ? { status: 'PUBLISHED' } : {}), ...(membership.role === 'TEACHER' ? { classroom: { teachingAssignments: { some: { schoolId, teacherMembershipId: membership.id } } } } : {}) },
+      where: { schoolId, ...schoolLessonVisibilityFilter(membership.role, membership.id, classroomId) },
       orderBy: { updatedAt: 'desc' }, take: 100,
       include: { materials: true, subject: { select: { id: true, name: true } }, classroom: { select: { id: true, name: true } } }
     });
