@@ -80,7 +80,7 @@ router.get('/:schoolId/lessons', async (req: AuthenticatedRequest, res, next) =>
     const classroomId = membership.role === 'STUDENT' ? await classroomForStudent(schoolId, membership.id) : (req.query.classroomId ? id.parse(req.query.classroomId) : undefined);
     if (classroomId && !await prisma.classroom.findFirst({ where: { id: classroomId, schoolId }, select: { id: true } })) throw new ApiError(404, 'CLASSROOM_NOT_FOUND', 'This classroom is unavailable');
     const lessons = await prisma.schoolLesson.findMany({
-      where: { schoolId, ...(classroomId ? { classroomId } : {}), ...(membership.role === 'STUDENT' ? { status: 'PUBLISHED' } : {}) },
+      where: { schoolId, ...(classroomId ? { classroomId } : {}), ...(membership.role === 'STUDENT' ? { status: 'PUBLISHED' } : {}), ...(membership.role === 'TEACHER' ? { classroom: { teachingAssignments: { some: { schoolId, teacherMembershipId: membership.id } } } } : {}) },
       orderBy: { updatedAt: 'desc' }, take: 100,
       include: { materials: true, subject: { select: { id: true, name: true } }, classroom: { select: { id: true, name: true } } }
     });
