@@ -120,7 +120,11 @@ router.put('/:schoolId/announcements/:announcementId', async (req: Authenticated
     const announcement = await prisma.schoolAnnouncement.findFirst({ where: { id: announcementId, schoolId }, select: { id: true, status: true, authorMembershipId: true, classroomId: true } });
     if (!announcement) throw new ApiError(404, 'ANNOUNCEMENT_NOT_FOUND', 'This announcement is unavailable');
     if (announcement.status !== 'DRAFT') throw new ApiError(409, 'ANNOUNCEMENT_NOT_DRAFT', 'Only draft announcements can be edited');
-    if (membership.role === 'TEACHER' && (announcement.authorMembershipId !== membership.id || !announcement.classroomId)) throw new ApiError(403, 'ANNOUNCEMENT_AUTHOR_REQUIRED', 'Only the author can edit this classroom announcement');
+    if (membership.role === 'TEACHER') {
+      if (announcement.authorMembershipId !== membership.id || !announcement.classroomId) throw new ApiError(403, 'ANNOUNCEMENT_AUTHOR_REQUIRED', 'Only the author can edit this classroom announcement');
+      const assigned = await prisma.schoolTeachingAssignment.findFirst({ where: { schoolId, classroomId: announcement.classroomId, teacherMembershipId: membership.id }, select: { id: true } });
+      if (!assigned) throw new ApiError(403, 'TEACHING_ASSIGNMENT_REQUIRED', 'You are no longer assigned to this classroom');
+    }
     const updated = await prisma.schoolAnnouncement.update({ where: { id: announcementId }, data: input });
     res.json({ data: updated });
   } catch (error) { next(error); }
@@ -182,7 +186,11 @@ router.post('/:schoolId/announcements/:announcementId/archive', async (req: Auth
     const announcement = await prisma.schoolAnnouncement.findFirst({ where: { id: announcementId, schoolId }, select: { id: true, status: true, authorMembershipId: true, classroomId: true } });
     if (!announcement) throw new ApiError(404, 'ANNOUNCEMENT_NOT_FOUND', 'This announcement is unavailable');
     if (announcement.status !== 'PUBLISHED') throw new ApiError(409, 'ANNOUNCEMENT_NOT_PUBLISHED', 'Only published announcements can be archived');
-    if (membership.role === 'TEACHER' && (announcement.authorMembershipId !== membership.id || !announcement.classroomId)) throw new ApiError(403, 'ANNOUNCEMENT_AUTHOR_REQUIRED', 'Only the author can archive this classroom announcement');
+    if (membership.role === 'TEACHER') {
+      if (announcement.authorMembershipId !== membership.id || !announcement.classroomId) throw new ApiError(403, 'ANNOUNCEMENT_AUTHOR_REQUIRED', 'Only the author can archive this classroom announcement');
+      const assigned = await prisma.schoolTeachingAssignment.findFirst({ where: { schoolId, classroomId: announcement.classroomId, teacherMembershipId: membership.id }, select: { id: true } });
+      if (!assigned) throw new ApiError(403, 'TEACHING_ASSIGNMENT_REQUIRED', 'You are no longer assigned to this classroom');
+    }
     const archived = await prisma.schoolAnnouncement.update({ where: { id: announcementId }, data: { status: 'ARCHIVED', archivedAt: new Date() } });
     await audit(req, 'announcement.archived', announcementId, schoolId);
     res.json({ data: archived });
