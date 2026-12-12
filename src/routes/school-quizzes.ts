@@ -229,7 +229,7 @@ router.post('/:schoolId/quiz-attempts/:attemptId/submit', async (req: Authentica
           await tx.schoolQuizAnswer.upsert({
             where: { attemptId_questionId: { attemptId, questionId: q.id } },
             create: { attemptId, questionId: q.id, response: existing?.response ?? null, awardedScore: scoreFromCents(cents(score)) },
-            update: { awardedScore: String(score) }
+            update: { awardedScore: scoreFromCents(cents(score)) }
           });
         } else {
           hasSubjective = true;
