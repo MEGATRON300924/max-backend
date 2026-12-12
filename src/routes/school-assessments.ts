@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/errors.js';
@@ -11,6 +12,15 @@ import { recordAuditEvent } from '../services/audit.service.js';
 const router = Router();
 router.use(requireAuth);
 const uuid = z.string().uuid();
+
+type TeachingScope = { classroomId: string; subjectId: string };
+export function schoolAssignmentVisibilityFilter(role: string, classroomId?: string, teachingScopes: TeachingScope[] = []): Prisma.SchoolAssignmentWhereInput {
+  return {
+    ...(classroomId ? { classroomId } : {}),
+    ...(role === 'STUDENT' ? { status: 'PUBLISHED' } : {}),
+    ...(role === 'TEACHER' ? { OR: teachingScopes.map(scope => ({ classroomId: scope.classroomId, subjectId: scope.subjectId })) } : {})
+  };
+}
 const principal = (req: AuthenticatedRequest) => {
   if (!req.auth?.subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
   return req.auth;
@@ -76,12 +86,14 @@ router.get('/:schoolId/assignments', async (req: AuthenticatedRequest, res, next
     await ensureActiveSchool(schoolId);
     const classroomId = membership.role === 'STUDENT' ? await studentClassroom(schoolId, membership.id) : (req.query.classroomId ? uuid.parse(req.query.classroomId) : undefined);
     if (classroomId && !await prisma.classroom.findFirst({ where: { id: classroomId, schoolId }, select: { id: true } })) throw new ApiError(404, 'CLASSROOM_NOT_FOUND', 'This classroom is unavailable');
+    const teachingScopes = membership.role === 'TEACHER'
+      ? await prisma.schoolTeachingAssignment.findMany({
+          where: { schoolId, teacherMembershipId: membership.id, ...(classroomId ? { classroomId } : {}) },
+          select: { classroomId: true, subjectId: true }
+        })
+      : [];
     const assignments = await prisma.schoolAssignment.findMany({
-      where: {
-        schoolId, ...(classroomId ? { classroomId } : {}),
-        ...(membership.role === 'STUDENT' ? { status: 'PUBLISHED' } : {}),
-        ...(membership.role === 'TEACHER' ? { classroom: { teachingAssignments: { some: { schoolId, teacherMembershipId: membership.id } } } } : {})
-      },
+      where: { schoolId, ...schoolAssignmentVisibilityFilter(membership.role, classroomId, teachingScopes) },
       orderBy: [{ dueAt: 'asc' }, { createdAt: 'desc' }], take: 100,
       include: { subject: { select: { id: true, name: true } }, classroom: { select: { id: true, name: true } } }
     });
