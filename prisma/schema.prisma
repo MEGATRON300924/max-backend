@@ -906,6 +906,7 @@ model SchoolMembership {
   projectMessages SchoolProjectMessage[]
   teachingAssignments SchoolTeachingAssignment[]
   authoredLessons SchoolLesson[]
+  authoredMaterials SchoolLearningMaterial[]
   collaborationRateLimits SchoolCollaborationRateLimit[]
 
   @@unique([schoolId, authSubject])
