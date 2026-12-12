@@ -49,3 +49,19 @@ All endpoints below are mounted under `/api/v1/schools` and require an active sc
 - `POST /:schoolId/lessons/:lessonId/materials` — add TEXT or HTTPS LINK material to a draft lesson. Material changes are blocked after publication.
 
 File uploads are intentionally not enabled in this slice: school materials must not accept arbitrary URLs, personal MAX Cloud file IDs, or unverified storage objects. A later slice will integrate an explicit school-owned MAX Cloud object workflow.
+
+
+## Assignments, submissions and marking
+
+All endpoints require an active membership and are mounted under `/api/v1/schools`.
+
+- `POST /:schoolId/assignments` — OWNER/ADMIN/TEACHER create a draft assignment. Body: `{ "classroomId": "...", "subjectId": "...", "title": "...", "instructions": "...", "dueAt": "2026-12-20T12:00:00.000Z", "maxScore": 100 }`. Teachers must have an explicit teaching assignment for the exact classroom + subject.
+- `GET /:schoolId/assignments?classroomId=...` — staff list assignments within their access; STUDENT sees only PUBLISHED assignments for their enrolled classroom; TEACHER sees only assigned classroom/subject pairs.
+- `POST /:schoolId/assignments/:assignmentId/publish` — authoring teacher or OWNER/ADMIN publishes a draft.
+- `PUT /:schoolId/assignments/:assignmentId/submission` — STUDENT saves or revises their own draft/returned response. Body: `{ "answerText": "..." }`.
+- `POST /:schoolId/assignments/:assignmentId/submit` — STUDENT submits their saved response. A submitted response is locked until the teacher returns it.
+- `GET /:schoolId/my-submissions` — STUDENT reads only their own submissions and feedback.
+- `GET /:schoolId/assignments/:assignmentId/submissions` — OWNER/ADMIN or the teacher assigned to that exact classroom + subject can inspect submissions.
+- `PATCH /:schoolId/submissions/:submissionId/grade` — OWNER/ADMIN or assigned teacher marks or returns submitted work. Body: `{ "score": 85, "feedback": "Good work", "returnToStudent": false }`. A score cannot exceed the assignment maximum. Set `returnToStudent: true` to request revisions without assigning a grade.
+
+One submission record is maintained per student per assignment. Submission timestamps are retained for deadline review; this slice accepts late submissions and does not silently reject work after the due date. Attachments and MAX Cloud upload integration are deferred until school-owned file authorization is available.
