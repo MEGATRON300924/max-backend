@@ -146,6 +146,8 @@ router.post('/:schoolId/announcements/:announcementId/publish', async (req: Auth
       const assigned = await prisma.schoolTeachingAssignment.findFirst({ where: { schoolId, classroomId: announcement.classroomId, teacherMembershipId: membership.id }, select: { id: true } });
       if (!assigned) throw new ApiError(403, 'TEACHING_ASSIGNMENT_REQUIRED', 'You are no longer assigned to this classroom');
     }
+    const targetClassroomId = announcement.classroomId;
+    if (announcement.audience === 'CLASSROOM' && !targetClassroomId) throw new ApiError(500, 'ANNOUNCEMENT_SCOPE_INVALID', 'Classroom announcement is missing its classroom scope');
     const recipients = announcement.audience === 'SCHOOL'
       ? await prisma.schoolMembership.findMany({ where: { schoolId, status: 'ACTIVE', role: { in: ['OWNER', 'ADMIN', 'TEACHER', 'STUDENT', 'STAFF'] } }, select: { id: true } })
       : await prisma.schoolMembership.findMany({
@@ -153,8 +155,8 @@ router.post('/:schoolId/announcements/:announcementId/publish', async (req: Auth
             schoolId, status: 'ACTIVE',
             OR: [
               { role: { in: ['OWNER', 'ADMIN'] } },
-              { role: 'STUDENT', student: { classroomId: announcement.classroomId } },
-              { role: 'TEACHER', teachingAssignments: { some: { schoolId, classroomId: announcement.classroomId } } }
+              { role: 'STUDENT', student: { classroomId: targetClassroomId! } },
+              { role: 'TEACHER', teachingAssignments: { some: { schoolId, classroomId: targetClassroomId! } } }
             ]
           },
           select: { id: true }
