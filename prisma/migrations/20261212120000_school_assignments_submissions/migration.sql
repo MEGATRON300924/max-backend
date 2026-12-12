@@ -47,3 +47,4 @@ CREATE INDEX "school_submissions_student_status_updated_idx" ON "max_backend"."s
 CREATE INDEX "school_submissions_assignment_status_submitted_idx" ON "max_backend"."school_submissions"("assignment_id","status","submitted_at");
 ALTER TABLE "max_backend"."school_submissions" ADD CONSTRAINT "school_submissions_assignment_fkey" FOREIGN KEY ("assignment_id") REFERENCES "max_backend"."school_assignments"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "max_backend"."school_submissions" ADD CONSTRAINT "school_submissions_student_fkey" FOREIGN KEY ("student_membership_id") REFERENCES "max_backend"."school_memberships"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "max_backend"."school_submissions" ADD CONSTRAINT "school_submissions_graded_by_fkey" FOREIGN KEY ("graded_by_membership_id") REFERENCES "max_backend"."school_memberships"("id") ON DELETE SET NULL ON UPDATE CASCADE;
