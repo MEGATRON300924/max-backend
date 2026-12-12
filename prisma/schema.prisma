@@ -879,6 +879,8 @@ model School {
   lessons SchoolLesson[]
   learningMaterials SchoolLearningMaterial[]
   assignments SchoolAssignment[]
+  announcements SchoolAnnouncement[]
+  notifications SchoolNotification[]
 
   @@index([status])
   @@map("schools")
@@ -912,6 +914,8 @@ model SchoolMembership {
   studentSubmissions SchoolSubmission[] @relation("SchoolSubmissionStudent")
   gradedSubmissions SchoolSubmission[] @relation("SchoolSubmissionGrader")
   collaborationRateLimits SchoolCollaborationRateLimit[]
+  authoredAnnouncements SchoolAnnouncement[]
+  schoolNotifications SchoolNotification[]
 
   @@unique([schoolId, authSubject])
   @@index([authSubject, status])
@@ -995,6 +999,7 @@ model Classroom {
   lessons SchoolLesson[]
   learningMaterials SchoolLearningMaterial[]
   assignments SchoolAssignment[]
+  announcements SchoolAnnouncement[]
 
   @@unique([schoolId, academicYearId, name, section])
   @@index([schoolId, academicYearId])
@@ -1257,6 +1262,73 @@ model GuestChatSession {
   @@index([ipHash, createdAt])
   @@index([expiresAt])
   @@map("guest_chat_sessions")
+  @@schema("max_backend")
+}
+
+
+
+enum SchoolAnnouncementStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  @@schema("max_backend")
+}
+
+enum SchoolAnnouncementAudience {
+  SCHOOL
+  CLASSROOM
+  @@schema("max_backend")
+}
+
+enum SchoolNotificationType {
+  ANNOUNCEMENT
+  ASSIGNMENT
+  SUBMISSION_FEEDBACK
+  @@schema("max_backend")
+}
+
+model SchoolAnnouncement {
+  id                 String                       @id @default(uuid()) @db.Uuid
+  schoolId           String                       @map("school_id") @db.Uuid
+  authorMembershipId String                       @map("author_membership_id") @db.Uuid
+  classroomId        String?                      @map("classroom_id") @db.Uuid
+  title              String                       @db.VarChar(200)
+  content            String                       @db.Text
+  audience           SchoolAnnouncementAudience
+  status             SchoolAnnouncementStatus     @default(DRAFT)
+  publishedAt        DateTime?                    @map("published_at")
+  archivedAt         DateTime?                    @map("archived_at")
+  createdAt          DateTime                     @default(now()) @map("created_at")
+  updatedAt          DateTime                     @updatedAt @map("updated_at")
+  school             School                       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom          Classroom?                   @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  author             SchoolMembership              @relation(fields: [authorMembershipId], references: [id], onDelete: Restrict)
+  notifications      SchoolNotification[]
+
+  @@index([schoolId, status, publishedAt])
+  @@index([classroomId, status, publishedAt])
+  @@map("school_announcements")
+  @@schema("max_backend")
+}
+
+model SchoolNotification {
+  id             String                   @id @default(uuid()) @db.Uuid
+  schoolId       String                   @map("school_id") @db.Uuid
+  membershipId   String                   @map("membership_id") @db.Uuid
+  announcementId String?                  @map("announcement_id") @db.Uuid
+  type           SchoolNotificationType
+  title          String                   @db.VarChar(200)
+  body           String                   @db.VarChar(500)
+  readAt         DateTime?                @map("read_at")
+  createdAt      DateTime                 @default(now()) @map("created_at")
+  school         School                   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  membership     SchoolMembership         @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  announcement   SchoolAnnouncement?      @relation(fields: [announcementId], references: [id], onDelete: Cascade)
+
+  @@unique([announcementId, membershipId])
+  @@index([schoolId, membershipId, createdAt])
+  @@index([membershipId, readAt, createdAt])
+  @@map("school_notifications")
   @@schema("max_backend")
 }
 

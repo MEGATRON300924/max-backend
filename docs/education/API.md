@@ -65,3 +65,18 @@ All endpoints require an active membership and are mounted under `/api/v1/school
 - `PATCH /:schoolId/submissions/:submissionId/grade` — OWNER/ADMIN or assigned teacher marks or returns submitted work. Body: `{ "score": 85, "feedback": "Good work", "returnToStudent": false }`. A score cannot exceed the assignment maximum. Set `returnToStudent: true` to request revisions without assigning a grade.
 
 One submission record is maintained per student per assignment. Submission timestamps are retained for deadline review; this slice accepts late submissions and does not silently reject work after the due date. Attachments and MAX Cloud upload integration are deferred until school-owned file authorization is available.
+
+
+## Class announcements and school notifications
+
+All routes are mounted under `/api/v1/schools` and require a valid MAX Auth bearer token plus an active membership in the school.
+
+- `POST /:schoolId/announcements` — OWNER/ADMIN create school-wide or classroom announcement drafts; TEACHER can create drafts only for a classroom to which they have an explicit teaching assignment. Body: `{ "title": "Exam timetable", "content": "The timetable is available...", "audience": "CLASSROOM", "classroomId": "uuid" }`. Use `audience: "SCHOOL"` and omit classroomId for a school-wide announcement.
+- `GET /:schoolId/announcements` — list published announcements visible to the caller. STUDENT sees school-wide announcements and announcements for their enrolled classroom only. TEACHER sees school-wide announcements and those for classrooms where they have an explicit teaching assignment. OWNER/ADMIN/STAFF can view all published announcements in their school.
+- `PUT /:schoolId/announcements/:announcementId` — author can edit a draft; OWNER/ADMIN can edit any draft. Published and archived announcements are immutable.
+- `POST /:schoolId/announcements/:announcementId/publish` — authoring TEACHER or OWNER/ADMIN publishes a draft. A notification is created for each eligible active school member in the same transaction. Classroom notifications target enrolled students, assigned teachers, and school OWNER/ADMIN memberships. School-wide notifications target active OWNER/ADMIN/TEACHER/STUDENT/STAFF memberships; PARENT is excluded until guardian-to-student linking is implemented.
+- `POST /:schoolId/announcements/:announcementId/archive` — authoring TEACHER or OWNER/ADMIN archives a published announcement.
+- `GET /:schoolId/notifications` — return only the authenticated membership's notifications, newest first; supports `?unreadOnly=true`.
+- `PATCH /:schoolId/notifications/:notificationId/read` — mark only the caller's notification as read.
+
+Announcement creation is rate-limited per membership. Notification records are school-scoped and cannot be read or marked read by another member. Publishing and archiving are audited. This first notification slice creates in-app notifications for announcements; email, push delivery, assignment reminders and submission-feedback notifications are not yet implemented.
