@@ -875,6 +875,9 @@ model School {
   collaborationSettings SchoolCollaborationSettings?
   collaborativeProjects SchoolProject[]
   directConversations SchoolDirectConversation[]
+  teachingAssignments SchoolTeachingAssignment[]
+  lessons SchoolLesson[]
+  learningMaterials SchoolLearningMaterial[]
 
   @@index([status])
   @@map("schools")
@@ -901,6 +904,9 @@ model SchoolMembership {
   directConversationsB SchoolDirectConversation[] @relation("DirectConversationB")
   directMessages SchoolDirectMessage[]
   projectMessages SchoolProjectMessage[]
+  teachingAssignments SchoolTeachingAssignment[]
+  authoredLessons SchoolLesson[]
+  authoredMaterials SchoolLearningMaterial[]
   collaborationRateLimits SchoolCollaborationRateLimit[]
 
   @@unique([schoolId, authSubject])
@@ -981,6 +987,9 @@ model Classroom {
   studentProfiles StudentProfile[]
   classSubjects  ClassroomSubject[]
   projects       SchoolProject[]
+  teachingAssignments SchoolTeachingAssignment[]
+  lessons SchoolLesson[]
+  learningMaterials SchoolLearningMaterial[]
 
   @@unique([schoolId, academicYearId, name, section])
   @@index([schoolId, academicYearId])
@@ -998,6 +1007,8 @@ model Subject {
   updatedAt  DateTime @updatedAt @map("updated_at")
   school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   classSubjects ClassroomSubject[]
+  teachingAssignments SchoolTeachingAssignment[]
+  lessons SchoolLesson[]
 
   @@unique([schoolId, code])
   @@index([schoolId, name])
@@ -1240,5 +1251,87 @@ model GuestChatSession {
   @@index([ipHash, createdAt])
   @@index([expiresAt])
   @@map("guest_chat_sessions")
+  @@schema("max_backend")
+}
+
+
+enum SchoolLessonStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  @@schema("max_backend")
+}
+
+enum SchoolMaterialType {
+  TEXT
+  LINK
+  @@schema("max_backend")
+}
+
+model SchoolTeachingAssignment {
+  id                  String           @id @default(uuid()) @db.Uuid
+  schoolId            String           @map("school_id") @db.Uuid
+  classroomId         String           @map("classroom_id") @db.Uuid
+  subjectId           String           @map("subject_id") @db.Uuid
+  teacherMembershipId String           @map("teacher_membership_id") @db.Uuid
+  createdAt           DateTime         @default(now()) @map("created_at")
+  school              School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom           Classroom        @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  subject             Subject           @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacher             SchoolMembership @relation(fields: [teacherMembershipId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, classroomId, subjectId, teacherMembershipId])
+  @@index([teacherMembershipId, classroomId])
+  @@index([schoolId, classroomId])
+  @@map("school_teaching_assignments")
+  @@schema("max_backend")
+}
+
+model SchoolLesson {
+  id                  String           @id @default(uuid()) @db.Uuid
+  schoolId            String           @map("school_id") @db.Uuid
+  classroomId         String           @map("classroom_id") @db.Uuid
+  subjectId           String           @map("subject_id") @db.Uuid
+  authorMembershipId  String           @map("author_membership_id") @db.Uuid
+  title               String           @db.VarChar(200)
+  summary             String?          @db.VarChar(1000)
+  content             String           @db.Text
+  status              SchoolLessonStatus @default(DRAFT)
+  version             Int              @default(1)
+  publishedAt         DateTime?        @map("published_at")
+  archivedAt          DateTime?        @map("archived_at")
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+  school              School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom           Classroom        @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  subject             Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  author              SchoolMembership @relation(fields: [authorMembershipId], references: [id], onDelete: Restrict)
+  materials           SchoolLearningMaterial[]
+
+  @@index([schoolId, classroomId, status, publishedAt])
+  @@index([authorMembershipId, updatedAt])
+  @@map("school_lessons")
+  @@schema("max_backend")
+}
+
+model SchoolLearningMaterial {
+  id                  String           @id @default(uuid()) @db.Uuid
+  schoolId            String           @map("school_id") @db.Uuid
+  classroomId         String           @map("classroom_id") @db.Uuid
+  lessonId            String?          @map("lesson_id") @db.Uuid
+  authorMembershipId  String           @map("author_membership_id") @db.Uuid
+  type                SchoolMaterialType
+  title               String           @db.VarChar(200)
+  textContent         String?          @map("text_content") @db.Text
+  externalUrl         String?          @map("external_url") @db.VarChar(2000)
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+  school              School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom           Classroom        @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  lesson              SchoolLesson?    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  author              SchoolMembership @relation(fields: [authorMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, classroomId, lessonId])
+  @@map("school_learning_materials")
   @@schema("max_backend")
 }

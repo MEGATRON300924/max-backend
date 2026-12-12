@@ -36,3 +36,16 @@ The API currently returns a shareable token; delivery through MAX notifications/
 - Invitation tokens are single-use, expire, and are stored as hashes.
 - Parent classroom access is intentionally not exposed until explicit parent-to-student linking and permissions are implemented.
 - This API does not yet include assignment publishing, document extraction, grading, student group projects, or teacher dashboards. Those are subsequent implementation slices.
+
+
+## Teaching, lessons and learning materials
+
+All endpoints below are mounted under `/api/v1/schools` and require an active school membership.
+
+- `POST /:schoolId/teaching-assignments` — OWNER/ADMIN assign an active TEACHER membership to a classroom + subject pair. Body: `{ "classroomId": "...", "subjectId": "...", "teacherMembershipId": "..." }`. All three records are verified against the same school.
+- `POST /:schoolId/lessons` — OWNER/ADMIN/TEACHER create a draft lesson. Teachers must have an explicit teaching assignment for that classroom and subject. Body: `{ "classroomId": "...", "subjectId": "...", "title": "...", "summary": "...", "content": "..." }`.
+- `GET /:schoolId/lessons?classroomId=...` — school staff can list lessons; STUDENT membership is restricted to its enrolled classroom and PUBLISHED lessons only.
+- `POST /:schoolId/lessons/:lessonId/publish` — authoring teacher or OWNER/ADMIN publishes a draft. Publishing is audited. Published lessons are immutable in this initial slice.
+- `POST /:schoolId/lessons/:lessonId/materials` — add TEXT or HTTPS LINK material to a draft lesson. Material changes are blocked after publication.
+
+File uploads are intentionally not enabled in this slice: school materials must not accept arbitrary URLs, personal MAX Cloud file IDs, or unverified storage objects. A later slice will integrate an explicit school-owned MAX Cloud object workflow.
