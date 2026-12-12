@@ -14,6 +14,10 @@ router.use(requireAuth);
 const uuid = z.string().uuid();
 const optionsSchema = z.array(z.object({ id: z.string().trim().min(1).max(100), text: z.string().trim().min(1).max(1000) }).strict()).min(2).max(10);
 
+export function gradeMultipleChoice(response: string | null | undefined, correctOptionId: string | null, points: number): number {
+  return response !== null && response !== undefined && response === correctOptionId ? points : 0;
+}
+
 function principal(req: AuthenticatedRequest) {
   if (!req.auth?.subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
   return req.auth;
@@ -73,7 +77,7 @@ router.get('/:schoolId/quizzes', async (req: AuthenticatedRequest, res, next) =>
         versions: { where: membership.role === 'STUDENT' ? { status: 'PUBLISHED', isCurrent: true } : undefined,
           orderBy: { versionNumber: 'desc' }, take: 1,
           select: { id: true, versionNumber: true, status: true, isCurrent: true, instructions: true, timeLimitSeconds: true, publishedAt: true,
-            questions: { orderBy: { position: 'asc' }, select: { id: true, position: true, type: true, prompt: true, options: true, points: true } } } } }
+            questions: { orderBy: { position: 'asc' }, select: { id: true, position: true, type: true, prompt: true, options: true, points: true, correctOptionId: membership.role === 'STUDENT' ? false : true, expectedAnswer: membership.role === 'STUDENT' ? false : true } } } } }
     });
     res.json({ data: quizzes });
   } catch (error) { next(error); }
@@ -185,9 +189,10 @@ router.put('/:schoolId/quiz-attempts/:attemptId/answers/:questionId', async (req
     const schoolId = uuid.parse(req.params.schoolId), attemptId = uuid.parse(req.params.attemptId), questionId = uuid.parse(req.params.questionId);
     const membership = await requireSchoolMembership(schoolId, principal(req).subject, ['STUDENT']);
     await activeSchool(schoolId);
-    const attempt = await prisma.schoolQuizAttempt.findFirst({ where: { id: attemptId, studentMembershipId: membership.id, version: { quiz: { schoolId } } }, select: { id: true, status: true, versionId: true } });
+    const attempt = await prisma.schoolQuizAttempt.findFirst({ where: { id: attemptId, studentMembershipId: membership.id, version: { quiz: { schoolId } } }, select: { id: true, status: true, versionId: true, startedAt: true, version: { select: { timeLimitSeconds: true } } } });
     if (!attempt) throw new ApiError(404, 'QUIZ_ATTEMPT_NOT_FOUND', 'This attempt is unavailable');
     if (attempt.status !== 'IN_PROGRESS') throw new ApiError(409, 'QUIZ_ATTEMPT_LOCKED', 'Submitted quiz attempts cannot be changed');
+    if (attempt.version.timeLimitSeconds && Date.now() > attempt.startedAt.getTime() + attempt.version.timeLimitSeconds * 1000) throw new ApiError(409, 'QUIZ_TIME_EXPIRED', 'The quiz time limit has expired; submit your attempt to finalize it');
     const question = await prisma.schoolQuizQuestion.findFirst({ where: { id: questionId, versionId: attempt.versionId }, select: { id: true } });
     if (!question) throw new ApiError(404, 'QUIZ_QUESTION_NOT_FOUND', 'This question is unavailable');
     const input = z.object({ response: z.string().trim().max(5000) }).strict().parse(req.body);
@@ -217,7 +222,7 @@ router.post('/:schoolId/quiz-attempts/:attemptId/submit', async (req: Authentica
       for (const q of attempt.version.questions) {
         const existing = q.answers[0];
         if (q.type === 'MULTIPLE_CHOICE') {
-          const score = existing?.response === q.correctOptionId ? Number(q.points) : 0;
+          const score = gradeMultipleChoice(existing?.response, q.correctOptionId, Number(q.points));
           objectiveScore += score;
           await tx.schoolQuizAnswer.upsert({
             where: { attemptId_questionId: { attemptId, questionId: q.id } },
