@@ -878,6 +878,7 @@ model School {
   teachingAssignments SchoolTeachingAssignment[]
   lessons SchoolLesson[]
   learningMaterials SchoolLearningMaterial[]
+  assignments SchoolAssignment[]
 
   @@index([status])
   @@map("schools")
@@ -907,6 +908,8 @@ model SchoolMembership {
   teachingAssignments SchoolTeachingAssignment[]
   authoredLessons SchoolLesson[]
   authoredMaterials SchoolLearningMaterial[]
+  createdAssignments SchoolAssignment[] @relation("SchoolAssignmentAuthor")
+  studentSubmissions SchoolSubmission[] @relation("SchoolSubmissionStudent")
   collaborationRateLimits SchoolCollaborationRateLimit[]
 
   @@unique([schoolId, authSubject])
@@ -990,6 +993,7 @@ model Classroom {
   teachingAssignments SchoolTeachingAssignment[]
   lessons SchoolLesson[]
   learningMaterials SchoolLearningMaterial[]
+  assignments SchoolAssignment[]
 
   @@unique([schoolId, academicYearId, name, section])
   @@index([schoolId, academicYearId])
@@ -1009,6 +1013,7 @@ model Subject {
   classSubjects ClassroomSubject[]
   teachingAssignments SchoolTeachingAssignment[]
   lessons SchoolLesson[]
+  assignments SchoolAssignment[]
 
   @@unique([schoolId, code])
   @@index([schoolId, name])
@@ -1333,5 +1338,71 @@ model SchoolLearningMaterial {
 
   @@index([schoolId, classroomId, lessonId])
   @@map("school_learning_materials")
+  @@schema("max_backend")
+}
+
+
+enum SchoolAssignmentStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  @@schema("max_backend")
+}
+
+enum SchoolSubmissionStatus {
+  DRAFT
+  SUBMITTED
+  RETURNED
+  GRADED
+  @@schema("max_backend")
+}
+
+model SchoolAssignment {
+  id                 String                @id @default(uuid()) @db.Uuid
+  schoolId           String                @map("school_id") @db.Uuid
+  classroomId        String                @map("classroom_id") @db.Uuid
+  subjectId          String                @map("subject_id") @db.Uuid
+  authorMembershipId String                @map("author_membership_id") @db.Uuid
+  title              String                @db.VarChar(200)
+  instructions       String                @db.Text
+  dueAt              DateTime?             @map("due_at")
+  maxScore           Decimal?              @map("max_score") @db.Decimal(8,2)
+  status             SchoolAssignmentStatus @default(DRAFT)
+  publishedAt        DateTime?             @map("published_at")
+  archivedAt         DateTime?             @map("archived_at")
+  createdAt          DateTime              @default(now()) @map("created_at")
+  updatedAt          DateTime              @updatedAt @map("updated_at")
+  school             School                @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom          Classroom             @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  subject            Subject               @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  author             SchoolMembership      @relation("SchoolAssignmentAuthor", fields: [authorMembershipId], references: [id], onDelete: Restrict)
+  submissions        SchoolSubmission[]
+
+  @@index([schoolId, classroomId, status, dueAt])
+  @@index([authorMembershipId, updatedAt])
+  @@map("school_assignments")
+  @@schema("max_backend")
+}
+
+model SchoolSubmission {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  assignmentId       String                 @map("assignment_id") @db.Uuid
+  studentMembershipId String                @map("student_membership_id") @db.Uuid
+  answerText         String                 @map("answer_text") @db.Text
+  status             SchoolSubmissionStatus @default(DRAFT)
+  submittedAt        DateTime?              @map("submitted_at")
+  score              Decimal?               @db.Decimal(8,2)
+  feedback           String?                @db.VarChar(5000)
+  gradedAt           DateTime?              @map("graded_at")
+  gradedByMembershipId String?              @map("graded_by_membership_id") @db.Uuid
+  createdAt          DateTime               @default(now()) @map("created_at")
+  updatedAt          DateTime               @updatedAt @map("updated_at")
+  assignment         SchoolAssignment       @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  student            SchoolMembership       @relation("SchoolSubmissionStudent", fields: [studentMembershipId], references: [id], onDelete: Cascade)
+
+  @@unique([assignmentId, studentMembershipId])
+  @@index([studentMembershipId, status, updatedAt])
+  @@index([assignmentId, status, submittedAt])
+  @@map("school_submissions")
   @@schema("max_backend")
 }
