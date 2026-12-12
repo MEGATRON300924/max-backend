@@ -910,6 +910,7 @@ model SchoolMembership {
   authoredMaterials SchoolLearningMaterial[]
   createdAssignments SchoolAssignment[] @relation("SchoolAssignmentAuthor")
   studentSubmissions SchoolSubmission[] @relation("SchoolSubmissionStudent")
+  gradedSubmissions SchoolSubmission[] @relation("SchoolSubmissionGrader")
   collaborationRateLimits SchoolCollaborationRateLimit[]
 
   @@unique([schoolId, authSubject])
@@ -1399,6 +1400,7 @@ model SchoolSubmission {
   updatedAt          DateTime               @updatedAt @map("updated_at")
   assignment         SchoolAssignment       @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
   student            SchoolMembership       @relation("SchoolSubmissionStudent", fields: [studentMembershipId], references: [id], onDelete: Cascade)
+  gradedBy           SchoolMembership?      @relation("SchoolSubmissionGrader", fields: [gradedByMembershipId], references: [id], onDelete: SetNull)
 
   @@unique([assignmentId, studentMembershipId])
   @@index([studentMembershipId, status, updatedAt])
