@@ -35,10 +35,6 @@ async function audit(req: AuthenticatedRequest, action: string, resourceId: stri
   const user = await resolveEcosystemUser(principal(req));
   await recordAuditEvent({ userId: user.id, correlationId: req.header('x-correlation-id') || undefined, eventType: 'school.quiz', action, resourceType: 'school_quiz', resourceId, status: 'success', metadata: { schoolId, ...metadata } });
 }
-function safeQuestion(question: { id: string; position: number; type: string; prompt: string; options: Prisma.JsonValue | null; points: Prisma.Decimal }) {
-  return { id: question.id, position: question.position, type: question.type, prompt: question.prompt, options: question.options, points: question.points };
-}
-
 router.post('/:schoolId/quizzes', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = uuid.parse(req.params.schoolId);
@@ -216,25 +212,29 @@ router.post('/:schoolId/quiz-attempts/:attemptId/submit', async (req: Authentica
     if (!attempt) throw new ApiError(404, 'QUIZ_ATTEMPT_NOT_FOUND', 'This attempt is unavailable');
     if (attempt.status !== 'IN_PROGRESS') throw new ApiError(409, 'QUIZ_ATTEMPT_LOCKED', 'This attempt has already been submitted');
     let objectiveScore = 0, hasSubjective = false;
-    const answerWrites = [];
-    for (const q of attempt.version.questions) {
-      const answer = q.answers[0];
-      if (q.type === 'MULTIPLE_CHOICE') {
-        const correct = !!answer && answer.response === q.correctOptionId;
-        const score = correct ? Number(q.points) : 0;
-        objectiveScore += score;
-        if (answer) answerWrites.push(prisma.schoolQuizAnswer.update({ where: { id: answer.id }, data: { awardedScore: String(score) } }));
-      } else {
-        hasSubjective = true;
+    const submittedAt = new Date();
+    const saved = await prisma.$transaction(async tx => {
+      for (const q of attempt.version.questions) {
+        const existing = q.answers[0];
+        if (q.type === 'MULTIPLE_CHOICE') {
+          const score = existing?.response === q.correctOptionId ? Number(q.points) : 0;
+          objectiveScore += score;
+          await tx.schoolQuizAnswer.upsert({
+            where: { attemptId_questionId: { attemptId, questionId: q.id } },
+            create: { attemptId, questionId: q.id, response: existing?.response ?? null, awardedScore: String(score) },
+            update: { awardedScore: String(score) }
+          });
+        } else {
+          hasSubjective = true;
+          if (!existing) await tx.schoolQuizAnswer.create({ data: { attemptId, questionId: q.id } });
+        }
       }
-    }
+      const status = hasSubjective ? 'SUBMITTED' : 'GRADED';
+      return tx.schoolQuizAttempt.update({ where: { id: attemptId }, data: { status, submittedAt, score: String(objectiveScore), gradedAt: hasSubjective ? null : submittedAt } });
+    });
     const status = hasSubjective ? 'SUBMITTED' : 'GRADED';
-    const saved = await prisma.$transaction([
-      ...answerWrites,
-      prisma.schoolQuizAttempt.update({ where: { id: attemptId }, data: { status, submittedAt: new Date(), score: String(objectiveScore), gradedAt: hasSubjective ? null : new Date() } })
-    ]);
     await audit(req, 'quiz.attempt.submitted', attempt.version.quizId, schoolId, { attemptId, status, objectiveScore });
-    res.json({ data: saved[saved.length - 1] });
+    res.json({ data: saved });
   } catch (error) { next(error); }
 });
 
@@ -286,9 +286,9 @@ router.patch('/:schoolId/quiz-attempts/:attemptId/answers/:questionId/review', a
     if (membership.role === 'TEACHER') await teachingScope(schoolId, answer.attempt.version.quiz.classroomId, answer.attempt.version.quiz.subjectId, membership.id);
     const saved = await prisma.$transaction(async tx => {
       const updated = await tx.schoolQuizAnswer.update({ where: { id: answer.id }, data: { awardedScore: String(input.awardedScore), feedback: input.feedback, reviewedByMembershipId: membership.id, reviewedAt: new Date() } });
-      const answers = await tx.schoolQuizAnswer.findMany({ where: { attemptId }, select: { awardedScore: true, question: { select: { type: true } } } });
+      const answers = await tx.schoolQuizAnswer.findMany({ where: { attemptId }, select: { questionId: true, awardedScore: true } });
       const questions = await tx.schoolQuizQuestion.findMany({ where: { versionId: answer.attempt.versionId }, select: { id: true, type: true } });
-      const allReviewed = questions.every(q => q.type === 'MULTIPLE_CHOICE' || answers.some(a => a.question.type === 'SHORT_ANSWER' && a.awardedScore !== null));
+      const allReviewed = questions.filter(q => q.type === 'SHORT_ANSWER').every(q => answers.some(a => a.questionId === q.id && a.awardedScore !== null));
       const total = answers.reduce((sum, a) => sum + Number(a.awardedScore ?? 0), 0);
       const attemptUpdate = await tx.schoolQuizAttempt.update({ where: { id: attemptId }, data: { score: String(total), ...(allReviewed ? { status: 'GRADED', gradedAt: new Date() } : {}) } });
       return { answer: updated, attempt: attemptUpdate };
