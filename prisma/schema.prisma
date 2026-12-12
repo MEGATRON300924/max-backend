@@ -1009,7 +1009,6 @@ model Subject {
   classSubjects ClassroomSubject[]
   teachingAssignments SchoolTeachingAssignment[]
   lessons SchoolLesson[]
-  learningMaterials SchoolLearningMaterial[]
 
   @@unique([schoolId, code])
   @@index([schoolId, name])
