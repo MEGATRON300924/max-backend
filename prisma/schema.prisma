@@ -881,6 +881,7 @@ model School {
   assignments SchoolAssignment[]
   announcements SchoolAnnouncement[]
   notifications SchoolNotification[]
+  quizzes SchoolQuiz[]
 
   @@index([status])
   @@map("schools")
@@ -916,6 +917,9 @@ model SchoolMembership {
   collaborationRateLimits SchoolCollaborationRateLimit[]
   authoredAnnouncements SchoolAnnouncement[]
   schoolNotifications SchoolNotification[]
+  authoredQuizzes SchoolQuiz[] @relation("SchoolQuizAuthor")
+  schoolQuizAttempts SchoolQuizAttempt[] @relation("SchoolQuizAttemptStudent")
+  reviewedQuizAnswers SchoolQuizAnswer[] @relation("SchoolQuizAnswerReviewer")
 
   @@unique([schoolId, authSubject])
   @@index([authSubject, status])
@@ -1000,6 +1004,7 @@ model Classroom {
   learningMaterials SchoolLearningMaterial[]
   assignments SchoolAssignment[]
   announcements SchoolAnnouncement[]
+  quizzes SchoolQuiz[]
 
   @@unique([schoolId, academicYearId, name, section])
   @@index([schoolId, academicYearId])
@@ -1020,6 +1025,7 @@ model Subject {
   teachingAssignments SchoolTeachingAssignment[]
   lessons SchoolLesson[]
   assignments SchoolAssignment[]
+  quizzes SchoolQuiz[]
 
   @@unique([schoolId, code])
   @@index([schoolId, name])
@@ -1329,6 +1335,136 @@ model SchoolNotification {
   @@index([schoolId, membershipId, createdAt])
   @@index([membershipId, readAt, createdAt])
   @@map("school_notifications")
+  @@schema("max_backend")
+}
+
+
+
+enum SchoolQuizStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+  @@schema("max_backend")
+}
+
+enum SchoolQuizVersionStatus {
+  DRAFT
+  PUBLISHED
+  SUPERSEDED
+  @@schema("max_backend")
+}
+
+enum SchoolQuizQuestionType {
+  MULTIPLE_CHOICE
+  SHORT_ANSWER
+  @@schema("max_backend")
+}
+
+enum SchoolQuizAttemptStatus {
+  IN_PROGRESS
+  SUBMITTED
+  GRADED
+  @@schema("max_backend")
+}
+
+model SchoolQuiz {
+  id                 String           @id @default(uuid()) @db.Uuid
+  schoolId           String           @map("school_id") @db.Uuid
+  classroomId        String           @map("classroom_id") @db.Uuid
+  subjectId          String           @map("subject_id") @db.Uuid
+  authorMembershipId String           @map("author_membership_id") @db.Uuid
+  title              String           @db.VarChar(200)
+  status             SchoolQuizStatus @default(DRAFT)
+  createdAt          DateTime         @default(now()) @map("created_at")
+  updatedAt          DateTime         @updatedAt @map("updated_at")
+  school             School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom          Classroom        @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  subject            Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  author             SchoolMembership @relation("SchoolQuizAuthor", fields: [authorMembershipId], references: [id], onDelete: Restrict)
+  versions           SchoolQuizVersion[]
+
+  @@index([schoolId, classroomId, status, updatedAt])
+  @@index([authorMembershipId, updatedAt])
+  @@map("school_quizzes")
+  @@schema("max_backend")
+}
+
+model SchoolQuizVersion {
+  id                String                   @id @default(uuid()) @db.Uuid
+  quizId            String                   @map("quiz_id") @db.Uuid
+  versionNumber     Int                      @map("version_number")
+  status            SchoolQuizVersionStatus  @default(DRAFT)
+  isCurrent         Boolean                  @default(false) @map("is_current")
+  instructions      String?                  @db.VarChar(2000)
+  timeLimitSeconds  Int?                     @map("time_limit_seconds")
+  publishedAt       DateTime?                @map("published_at")
+  createdAt         DateTime                 @default(now()) @map("created_at")
+  quiz              SchoolQuiz               @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  questions         SchoolQuizQuestion[]
+  attempts          SchoolQuizAttempt[]
+
+  @@unique([quizId, versionNumber])
+  @@index([quizId, status, isCurrent])
+  @@map("school_quiz_versions")
+  @@schema("max_backend")
+}
+
+model SchoolQuizQuestion {
+  id                String                   @id @default(uuid()) @db.Uuid
+  versionId         String                   @map("version_id") @db.Uuid
+  position          Int
+  type              SchoolQuizQuestionType
+  prompt            String                   @db.VarChar(5000)
+  options           Json?
+  correctOptionId   String?                  @map("correct_option_id") @db.VarChar(100)
+  expectedAnswer    String?                  @map("expected_answer") @db.VarChar(5000)
+  points            Decimal                  @db.Decimal(8,2)
+  version           SchoolQuizVersion        @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  answers           SchoolQuizAnswer[]
+
+  @@unique([versionId, position])
+  @@index([versionId, position])
+  @@map("school_quiz_questions")
+  @@schema("max_backend")
+}
+
+model SchoolQuizAttempt {
+  id                 String                   @id @default(uuid()) @db.Uuid
+  versionId          String                   @map("version_id") @db.Uuid
+  studentMembershipId String                  @map("student_membership_id") @db.Uuid
+  status             SchoolQuizAttemptStatus  @default(IN_PROGRESS)
+  startedAt          DateTime                 @default(now()) @map("started_at")
+  submittedAt        DateTime?                @map("submitted_at")
+  gradedAt           DateTime?                @map("graded_at")
+  score              Decimal?                 @db.Decimal(8,2)
+  maxScore           Decimal                  @map("max_score") @db.Decimal(8,2)
+  version            SchoolQuizVersion        @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  student            SchoolMembership         @relation("SchoolQuizAttemptStudent", fields: [studentMembershipId], references: [id], onDelete: Cascade)
+  answers            SchoolQuizAnswer[]
+
+  @@unique([versionId, studentMembershipId])
+  @@index([studentMembershipId, status, startedAt])
+  @@index([versionId, status, submittedAt])
+  @@map("school_quiz_attempts")
+  @@schema("max_backend")
+}
+
+model SchoolQuizAnswer {
+  id                    String              @id @default(uuid()) @db.Uuid
+  attemptId             String              @map("attempt_id") @db.Uuid
+  questionId            String              @map("question_id") @db.Uuid
+  response              String?             @db.VarChar(5000)
+  awardedScore          Decimal?            @map("awarded_score") @db.Decimal(8,2)
+  feedback              String?             @db.VarChar(2000)
+  reviewedByMembershipId String?            @map("reviewed_by_membership_id") @db.Uuid
+  reviewedAt            DateTime?           @map("reviewed_at")
+  attempt               SchoolQuizAttempt   @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+  question              SchoolQuizQuestion  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  reviewedBy            SchoolMembership?   @relation("SchoolQuizAnswerReviewer", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@unique([attemptId, questionId])
+  @@index([questionId, reviewedByMembershipId])
+  @@map("school_quiz_answers")
   @@schema("max_backend")
 }
 

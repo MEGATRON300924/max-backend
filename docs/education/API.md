@@ -80,3 +80,22 @@ All routes are mounted under `/api/v1/schools` and require a valid MAX Auth bear
 - `PATCH /:schoolId/notifications/:notificationId/read` — mark only the caller's notification as read.
 
 Announcement creation is rate-limited per membership. Notification records are school-scoped and cannot be read or marked read by another member. Publishing and archiving are audited. This first notification slice creates in-app notifications for announcements; email, push delivery, assignment reminders and submission-feedback notifications are not yet implemented.
+
+
+## Versioned quizzes and assessment attempts
+
+All endpoints are mounted under `/api/v1/schools`. Quiz authoring is limited to OWNER/ADMIN and teachers with an explicit classroom + subject assignment. Students can access only the current published quiz version in their server-resolved classroom.
+
+- `POST /:schoolId/quizzes` — create a quiz and its first draft version. Body: `{ "classroomId": "...", "subjectId": "...", "title": "...", "instructions": "...", "timeLimitSeconds": 1800 }`.
+- `GET /:schoolId/quizzes` — list quizzes within the caller's school/classroom/teaching scope. Student responses include published questions and options but never correct-option IDs or expected answers.
+- `POST /:schoolId/quizzes/:quizId/versions` — create a new draft version. Previously published versions and attempts remain unchanged.
+- `POST /:schoolId/quizzes/:quizId/versions/:versionId/questions` — add a question to a draft version. MULTIPLE_CHOICE requires options and a correctOptionId; SHORT_ANSWER is manually reviewed. Question answer keys are stored server-side and are never included in student question payloads.
+- `POST /:schoolId/quizzes/:quizId/versions/:versionId/publish` — publish a non-empty draft version and make it the current student-visible version. Previous current versions become SUPERSEDED and remain available for historical attempts.
+- `POST /:schoolId/quizzes/:quizId/versions/:versionId/attempts` — a student starts one attempt for the current published version. A unique constraint prevents a second attempt on that version.
+- `PUT /:schoolId/quiz-attempts/:attemptId/answers/:questionId` — save an answer while the attempt is in progress.
+- `POST /:schoolId/quiz-attempts/:attemptId/submit` — submit and automatically grade MULTIPLE_CHOICE questions only. SHORT_ANSWER questions remain pending teacher review.
+- `GET /:schoolId/my-quiz-attempts` — student reads only their own attempts, scores and feedback.
+- `GET /:schoolId/quizzes/:quizId/versions/:versionId/attempts` — assigned teacher or OWNER/ADMIN reviews attempts; this staff response includes answer keys.
+- `PATCH /:schoolId/quiz-attempts/:attemptId/answers/:questionId/review` — teacher/OWNER/ADMIN scores a SHORT_ANSWER response and may add feedback. Objective answers cannot be manually overridden through this endpoint.
+
+Published versions are immutable. A changed quiz must be created as a new version. Automatic grading is intentionally limited to exact multiple-choice option matching; no AI grading is performed. The timeLimitSeconds value is enforced by the server when saving answers; after expiry, further answer edits are rejected and the student must submit to finalize the attempt. Automatic submission at expiry is not part of this initial slice.
