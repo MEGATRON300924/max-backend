@@ -1129,3 +1129,10 @@ MAX Backend Google Contacts expansion (2026-12-10): Added assistant tools for pa
 - Simulator message limits use configured `messagesPerConversation` or the plan defaults. New simulator conversations expire after 24 hours and a background cleanup runs hourly; expired conversations are also cleaned when the profile is used.
 - MAX Chat must send `x-max-simulator-id` on standard and streaming chat requests. This implementation is limited to the authenticated conversation routes; other MAX Backend surfaces are not yet simulator-aware.
 - Status: branch `feat/max-simulator-chat-context`; Prisma migration, typecheck, tests, CI and end-to-end verification pending. Requires MAX Auth PR #92 to be merged/deployed.
+
+## MAX Intelligence Core — Evaluation Engine foundation (2026-12-13)
+- Added versioned offline evaluation scenarios for General, Student and Code modes, including fallback/context continuity, tool integrity, consent-aware personalisation and generated project integrity.
+- Added a reusable weighted scoring engine with required-dimension validation, overall/per-dimension gates and batch summaries.
+- The scorer accepts scores from deterministic tests or a future approved judge adapter; it makes no provider calls and stores no prompts, user messages or conversation content.
+- Added Vitest coverage for scenario registration, weighted scoring, threshold failures, invalid/missing scores and batch aggregation.
+- This is an offline evaluation foundation only. No live model-as-judge calls, evaluation database, telemetry changes, production configuration or deployment.
