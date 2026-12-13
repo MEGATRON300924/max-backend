@@ -832,6 +832,7 @@ export async function orchestrateStream(
   }
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
+  const schoolContext = await getSchoolLearningContext(user);
   const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';
   const maxCodeInstructions = options.codingMode ? [
     '[MAX CODE MODE — CODING-FOCUSED ASSISTANCE]',
