@@ -96,7 +96,8 @@ const MAX_MENTION_INTENTS: Record<string, string> = {
   tv: 'tv',
   maxhotels: 'hotels',
   hotels: 'hotels',
-  google: 'google'
+  google: 'google',
+  tiktok: 'tiktok'
 };
 
 function getExplicitMaxTargets(content: string): string[] {
@@ -123,6 +124,7 @@ function buildMentionRoutingContext(targets: string[]): string {
     'For @maxbrowser: use browser_search and browser_open for web research.',
     'For @maxhotels: use the hotels tools and respect the authenticated business scope.',
     'For @google: use the relevant connected Google tools.',
+    'For @tiktok: use only TikTok profile and own-video context supplied by MAX Auth. The current connection does not expose liked videos, watch history, or the For You feed; never claim to know those preferences.',
     'For @maxstudio: use studio_generate for supported creative generation.',
     'For @maxtv: use tv_search or tv_assistant as appropriate.',
     'Never claim an integration is connected, an operation completed, or data retrieved unless a registered tool confirms it.'
@@ -143,6 +145,7 @@ function classifyIntent(content: string) {
   }
   const value = content.toLowerCase();
   // Named account/product context takes priority over generic nouns such as 'device'.
+  if (/\b(tiktok|my tiktok|tiktok profile|my tiktok videos|videos i posted on tiktok)\b/.test(value)) return 'tiktok';
   if (/\b(max auth|my max account|account devices|devices on my account|logged[- ]in devices|active sessions|login history)\b/.test(value)) return 'account';
   if (/\b(github|git hub|repositories|repository|repos?\b|pull requests?|github actions|codebase)\b/.test(value)) return 'github';
   if (/\b(code|coding|programming|script|function|bug|debug|refactor|compile|implement|source code)\b/.test(value)
