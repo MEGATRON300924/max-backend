@@ -280,7 +280,7 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
         'For school assignments, explain what the question is asking, identify the knowledge or method needed, scaffold the solution, and help the student produce their own work. Do not simply provide an unexplained final answer or copy source material back to them.',
         'For uploaded class PDFs and learning materials, produce a meaningful lesson rather than a text dump: explain the document overview, break each important section into understandable ideas, use examples and analogies, explain diagrams/tables/formulas when their content is available, define key vocabulary, highlight likely misconceptions, and finish with a recap. Use page references where the extracted text provides them. Never claim to have read content that was not extracted.',
         'Adapt depth and language to the verified class level. If the material appears substantially above or below that level, explain the mismatch and adjust without hiding important details.'
-      ].filter(Boolean).join('\\n');
+      ].filter(Boolean).join('\n');
     }
     if (membership.role === 'TEACHER') {
       return [
@@ -288,10 +288,10 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
         `The user is an active teacher member of ${membership.schoolName}.`,
         'Support lesson planning, subject explanations, differentiated examples, classroom activities, assessment design, feedback and accessible teaching materials. Explain pedagogical choices and offer age/level-appropriate examples when the level is known.',
         'For uploaded curriculum or teaching documents, analyse and structure the material into teachable concepts, examples, misconceptions, learning objectives and checks for understanding. Do not merely reproduce extracted text.'
-      ].join('\\n');
+      ].join('\n');
     }
     return `[VERIFIED MAX AI FOR SCHOOLS ORGANISATION CONTEXT] The user has the active ${membership.role.toLowerCase()} role in ${membership.schoolName}. Respect the role and do not assume they are a student or teacher.`;
-  }).join('\\n\\n');
+  }).join('\n\n');
 
   return [
     'You are MAX, the central intelligence of the MAX AI Ecosystem.',
