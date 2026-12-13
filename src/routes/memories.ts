@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
+import { rankActiveMemories } from '../services/memory.service.js';
 
 const memorySchema = z.object({
   type: z.enum(['PREFERENCE', 'FACT', 'INTEREST', 'ROUTINE', 'INSTRUCTION']),
@@ -40,14 +41,19 @@ oauthMemoryRouter.get('/oauth', requireAuth, async (req: AuthenticatedRequest, r
         userId: user.id,
         OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }]
       },
-      orderBy: { updatedAt: 'desc' },
+      orderBy: [
+        { isExplicit: 'desc' },
+        { importance: 'desc' },
+        { updatedAt: 'desc' }
+      ],
       take: 500
     });
+    const rankedMemories = rankActiveMemories(memories, new Date(), 500);
 
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Pragma', 'no-cache');
     const data: Array<Record<string, unknown>> = [];
-    for (const memory of memories) {
+    for (const memory of rankedMemories) {
       const item = {
         id: memory.id,
         type: memory.type,
@@ -64,7 +70,7 @@ oauthMemoryRouter.get('/oauth', requireAuth, async (req: AuthenticatedRequest, r
       if (Buffer.byteLength(JSON.stringify({ success: true, data: [...data, item] }), 'utf8') > 240 * 1024) break;
       data.push(item);
     }
-    res.json({ success: true, data, truncated: data.length < memories.length });
+    res.json({ success: true, data, truncated: data.length < rankedMemories.length });
   } catch (error) {
     next(error);
   }
@@ -81,11 +87,21 @@ memoriesRouter.get('/', async (req: AuthenticatedRequest, res, next) => {
     }
     const user = await resolveEcosystemUser(req.auth!);
     const type = req.query.type ? z.enum(['PREFERENCE', 'FACT', 'INTEREST', 'ROUTINE', 'INSTRUCTION']).parse(req.query.type) : undefined;
+    const now = new Date();
     const memories = await prisma.memory.findMany({
-      where: { userId: user.id, ...(type ? { type } : {}) },
-      orderBy: { updatedAt: 'desc' }
+      where: {
+        userId: user.id,
+        ...(type ? { type } : {}),
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }]
+      },
+      orderBy: [
+        { isExplicit: 'desc' },
+        { importance: 'desc' },
+        { updatedAt: 'desc' }
+      ],
+      take: 200
     });
-    res.json({ data: memories });
+    res.json({ data: rankActiveMemories(memories, now, 200) });
   } catch (error) {
     next(error);
   }
