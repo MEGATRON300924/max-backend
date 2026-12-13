@@ -134,6 +134,39 @@ export async function getPersonalizationContext(userId: string, intent: string) 
     }
   }
 
+  if (intent === 'tiktok' && connected(base, 'TIKTOK')) {
+    const [profileResult, videosResult] = await Promise.allSettled([
+      maxAuthService.provider<any>(userId, 'tiktok', '/me'),
+      maxAuthService.provider<any>(userId, 'tiktok', '/videos')
+    ]);
+    const profilePayload = profileResult.status === 'fulfilled' ? profileResult.value : null;
+    const videosPayload = videosResult.status === 'fulfilled' ? videosResult.value : null;
+    const profile = profilePayload?.profile ?? profilePayload?.data?.user ?? profilePayload?.user ?? null;
+    const videos = Array.isArray(videosPayload?.videos) ? videosPayload.videos
+      : Array.isArray(videosPayload?.data?.videos) ? videosPayload.data.videos
+      : [];
+    context.tiktok = {
+      profile,
+      ownVideos: videos.slice(0, 20).map((video: any) => ({
+        title: typeof video.title === 'string' ? video.title.slice(0, 300) : null,
+        description: typeof video.video_description === 'string' ? video.video_description.slice(0, 800) : null,
+        createdAt: video.create_time ?? null,
+        durationSeconds: video.duration ?? null
+      })),
+      dataScope: {
+        available: ['basic profile information', 'the account holder’s own videos'],
+        unavailable: ['liked videos', 'watch history', 'For You feed activity'],
+        interpretation: 'Own-video content is a creator signal, not proof that the account holder likes, watches, or endorses every topic shown.'
+      }
+    };
+    if (videosResult.status === 'fulfilled') {
+      void persistServiceSignals(userId, 'TIKTOK', {
+        creatorVideoTitles: videos.slice(0, 20).map((video: any) => video?.title).filter((title: unknown): title is string => typeof title === 'string').slice(0, 20),
+        lastSyncedAt: new Date().toISOString()
+      });
+    }
+  }
+
   if (intent === 'music' && connected(base, 'SPOTIFY')) {
     const [topArtists, topTracks, recent, player] = await Promise.allSettled([
       maxAuthSpotifyRequest(userId, '/top/artists', { query: { timeRange: 'medium_term', limit: 10, offset: 0 } }),
