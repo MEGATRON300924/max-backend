@@ -156,7 +156,7 @@ describe('MAX model profile routing', () => {
       type: 'function_result',
       name: 'browser_search',
       call_id: 'search-1',
-      result: [{ type: 'text', text: JSON.stringify(functionResults[0].result) }]
+      result: [{ type: 'text', text: JSON.stringify(functionResults[0]?.result) }]
     }]);
   });
 
