@@ -172,6 +172,67 @@ async function postGeminiInteraction(body: Record<string, unknown>, profile: Gem
   throw new ApiError(502, 'AI_PROVIDER_ERROR', providerErrorMessage(failure.status, failure.message, 'Gemini could not complete the request'));
 }
 
+export async function generateGeminiDocumentContent(
+  prompt: string,
+  systemInstruction: string,
+  maxOutputTokens = 16000
+) {
+  const credentials = geminiCredentials('general');
+  if (!credentials.length) throw new ApiError(503, 'DOCUMENT_PROVIDER_NOT_CONFIGURED', 'MAX General models are not configured for document generation.');
+
+  let lastFailure: { status: number; message: string } | null = null;
+  for (let index = 0; index < credentials.length; index += 1) {
+    const credential = credentials[index]!;
+    let response: Response;
+    try {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(credential.model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': credential.apiKey },
+          signal: AbortSignal.timeout(55000),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: 'user', parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseMimeType: 'application/json',
+              temperature: 0.2,
+              maxOutputTokens
+            }
+          })
+        }
+      );
+    } catch (error) {
+      lastFailure = { status: 503, message: error instanceof Error ? error.message : 'Document generation request failed before receiving a response' };
+      if (index < credentials.length - 1) continue;
+      break;
+    }
+
+    const payload = await response.json().catch(() => ({})) as {
+      error?: { message?: string };
+      candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    if (!response.ok) {
+      const message = payload.error?.message || 'The Gemini document writer could not prepare the content.';
+      lastFailure = { status: response.status, message };
+      if (index < credentials.length - 1 && shouldFailover(response.status, message)) continue;
+      break;
+    }
+
+    const candidate = payload.candidates?.[0];
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      throw new ApiError(502, 'DOCUMENT_OUTPUT_TRUNCATED', 'The generated file exceeded the model output limit. Ask MAX to split the document or project into smaller parts.');
+    }
+    const content = candidate?.content?.parts?.map((part) => part.text ?? '').join('').trim();
+    if (content) return { content, provider: 'gemini', model: credential.model };
+    lastFailure = { status: 502, message: 'The Gemini document writer returned an empty response.' };
+    if (index < credentials.length - 1) continue;
+  }
+
+  const failure = lastFailure ?? { status: 502, message: '' };
+  throw new ApiError(failure.status === 429 ? 429 : 502, 'DOCUMENT_PROVIDER_ERROR', providerErrorMessage(failure.status, failure.message, 'MAX could not generate the requested file content.'));
+}
+
 export async function generateGeminiResponse(turns: ChatTurn[]) {
   const result = await generateGeminiResponseWithTools(turns);
   if (!result.text) throw new ApiError(502, 'AI_EMPTY_RESPONSE', 'The AI provider returned no response');
