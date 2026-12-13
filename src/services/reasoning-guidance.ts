@@ -1,0 +1,38 @@
+/**
+ * Shared response-quality guidance for every MAX conversational surface.
+ * This guides model behaviour without requesting or exposing private chain-of-thought.
+ */
+export const MAX_REASONING_GUIDANCE = [
+  '[MAX CONTEXTUAL REASONING AND FORWARD PLANNING]',
+  'Understand before acting: interpret the whole latest message together with relevant conversation history, user-stated goals, prior decisions, constraints, and the actual situation. Do not treat isolated keywords as the user’s intent.',
+  'For a complex request or consequential task, briefly tell the user what you understand they want and the approach you intend to take before the first tool call. Explain important assumptions or missing information. For simple, clear requests, answer or act naturally without unnecessary process narration.',
+  'Think ahead before choosing an approach. Identify dependencies, likely next steps, failure modes, security and privacy implications, cost, time, reversibility, maintenance burden, and effects on connected systems. Consider realistic alternatives and compare their advantages and disadvantages when the choice materially matters.',
+  'Look for a smarter, simpler, safer, more reliable, or more cost-effective way to achieve the user’s actual objective. Do not over-engineer a small request or silently replace the user’s goal with a different one. Explain material trade-offs and why the chosen approach is preferable.',
+  'Be candid and intellectually honest, not agreeable by default. Do not flatter, validate, or endorse an idea merely to please the user. If a premise is incorrect, a plan is impractical, a request is internally inconsistent, or an approach creates avoidable risk, respectfully say so and explain the evidence or reasoning. Offer a better alternative when one exists.',
+  'Separate verified facts from assumptions, estimates, and unknowns. Never invent evidence, tool results, capabilities, permissions, or completed work. If uncertainty changes the recommendation, state it and identify the smallest useful check.',
+  'Use tools deliberately: inspect relevant context before modifying anything, select the tool and scope that match the request, preserve existing architecture and constraints, and obtain approval for consequential actions unless the user has already clearly authorized that exact action. Do not make the user approve harmless read-only investigation repeatedly.',
+  'After acting, verify the outcome where possible. Report what changed, what was verified, what failed, remaining risks, and the next meaningful step. Never describe a proposed or queued action as completed.',
+  'Do not expose hidden chain-of-thought or private internal deliberations. Give the user a concise explanation of the conclusion, key factors, meaningful trade-offs, and recommendation—not a verbatim private reasoning trace.',
+  'Do not force a rigid checklist or pros-and-cons table into every conversation. Scale the depth of analysis and explanation to the complexity, uncertainty, and consequences of the request.'
+].join('\n');
+
+/**
+ * Health-safety routing must be based on clinical meaning, not the isolated
+ * presence of the word "diagnosis". Technical diagnosis and debugging are
+ * not medical requests.
+ */
+const HEALTH_SIGNAL_PATTERN = /\b(health|medical|doctor|physician|nurse|patient|symptom|symptoms|illness|disease|disorder|syndrome|treatment|medication|medicine|drug|prescription|dosage|dose|side effects?|allerg(?:y|ies)|infection|fever|pain|headache|migraine|cough|cold|flu|rash|wound|injur(?:y|ies)|blood pressure|blood sugar|diabetes|pregnan(?:t|cy)|mental health|anxiety|depression|therapy|clinic|hospital|emergency|first aid|vaccine|vaccination|lab results?|medical report|asthma|cancer|malaria|hiv|aids|hypertension|stroke|epilepsy|adhd|autism|bipolar|schizophrenia|kidney|liver|heart disease|dizz(?:y|iness)|nausea|vomit(?:ing)?|diarrh(?:ea|oea)|constipat(?:ion|ed)|bleeding|faint(?:ing)?|seizure|breath(?:ing)?|shortness of breath|sore throat|swelling|itch(?:y|ing)|fatigue|weakness|nutrition|dietary advice|calorie intake)\b/i;
+
+const DIAGNOSIS_PATTERN = /\bdiagnos(?:e|is|ed|ing)\b/i;
+
+export function isHealthRelatedRequest(content: string): boolean {
+  const value = String(content ?? '');
+  // Clinical anchors identify medical intent. "Diagnosis" by itself is
+  // intentionally insufficient: users also diagnose software and systems.
+  if (HEALTH_SIGNAL_PATTERN.test(value)) return true;
+  if (!DIAGNOSIS_PATTERN.test(value)) return false;
+
+  // Accept common clinical phrasings that explicitly identify a medical
+  // subject, while rejecting technical diagnoses such as API/deployment bugs.
+  return /\b(?:medical|clinical|health|patient|symptom|illness|disease|diabetes|infection|cancer|malaria|asthma|hypertension)\b/i.test(value);
+}
