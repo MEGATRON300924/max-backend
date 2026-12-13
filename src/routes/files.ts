@@ -81,11 +81,11 @@ const generatedDocumentSchema = z.object({
 });
 
 router.post('/generate-content', async (req, res, next) => {
+  let codeReservation: MaxCodeUsageReservation | null = null;
   try {
     const input = z.object({ prompt: z.string().trim().min(1).max(20000), codingMode: z.boolean().optional().default(false) }).parse(req.body);
     const authRequest = req as AuthenticatedRequest;
     const principal = { authSubject: authRequest.auth?.subject, tier: authRequest.auth?.tier };
-    let codeReservation: MaxCodeUsageReservation | null = null;
     if (input.codingMode) codeReservation = await reserveMaxCodeUsage(principal.authSubject);
     const modelProfile = await resolveModelProfile(principal, req.header('x-max-school-id'), input.codingMode);
     const generated = await generateGeminiDocumentContent(input.prompt, documentWriterInstruction, 16000, modelProfile);
@@ -99,8 +99,7 @@ router.post('/generate-content', async (req, res, next) => {
     res.json({ data: { content, provider: generated.provider, model: generated.model } });
   } catch (error) {
     // A failed generation should not consume a MAX Code request.
-    const reservation = (req as AuthenticatedRequest & { codeReservation?: MaxCodeUsageReservation }).codeReservation;
-    if (reservation) await releaseMaxCodeUsage(reservation);
+    if (codeReservation) await releaseMaxCodeUsage(codeReservation);
     next(error);
   }
 });
