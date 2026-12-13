@@ -175,10 +175,11 @@ async function postGeminiInteraction(body: Record<string, unknown>, profile: Gem
 export async function generateGeminiDocumentContent(
   prompt: string,
   systemInstruction: string,
-  maxOutputTokens = 16000
+  maxOutputTokens = 16000,
+  profile: GeminiModelProfile = 'general'
 ) {
-  const credentials = geminiCredentials('general');
-  if (!credentials.length) throw new ApiError(503, 'DOCUMENT_PROVIDER_NOT_CONFIGURED', 'MAX General models are not configured for document generation.');
+  const credentials = geminiCredentials(profile);
+  if (!credentials.length) throw new ApiError(503, 'DOCUMENT_PROVIDER_NOT_CONFIGURED', `MAX ${profile} models are not configured for file generation.`);
 
   let lastFailure: { status: number; message: string } | null = null;
   for (let index = 0; index < credentials.length; index += 1) {
