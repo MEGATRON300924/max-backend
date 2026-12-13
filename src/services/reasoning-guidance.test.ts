@@ -12,6 +12,7 @@ describe('isHealthRelatedRequest', () => {
     expect(isHealthRelatedRequest('I need a diagnosis for these symptoms.')).toBe(true);
     expect(isHealthRelatedRequest('What could cause a fever and headache?')).toBe(true);
     expect(isHealthRelatedRequest('Explain a medical diagnosis of diabetes.')).toBe(true);
+    expect(isHealthRelatedRequest('I need help understanding healthcare options.')).toBe(true);
   });
 
   it('does not trigger on the word diagnosis alone', () => {
