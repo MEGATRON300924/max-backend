@@ -18,7 +18,8 @@ const documentWriterInstruction = [
   'Honor the requested file format. If the user asks for a PDF, set format to pdf.',
   'For text formats, content must be the complete finished document, not instructions.',
   'For spreadsheets, rows must be arrays with a header row. For zip, files must contain filename and complete content.',
-  'For software project ZIPs, include all essential files but keep implementation concise and avoid unnecessary boilerplate. Never omit required manifests or configuration files.',
+  'For software project ZIPs, design a modular, idiomatic architecture with reusable widgets/components, shared services, models, routes, and focused files. Reuse the same component instead of duplicating it across pages. Include all essential files and resolve every local import; never omit required manifests or configuration files.',
+  'For MAX Code project generation, use current official documentation research supplied in the prompt for framework versions and APIs. Return a complete nested project ZIP specification, not a plan or a handful of snippets. Do not claim that the archive was compiled or executed unless that actually happened.',
   'Use a safe filename without a path. Do not invent URLs or claim the file has been saved.',
   'For biographies of Zion Opaaje (MegaTron), use only established facts: Nigerian technology builder and student; founder of The Tron Forge Limited; creator of The MAX AI Ecosystem; builds software and AI products including MAX AI and TTFL Store. Do not invent awards, qualifications, employers, dates, or achievements.'
 ].join(' ');
@@ -67,7 +68,7 @@ const generatedDocumentSchema = z.object({
   files: z.array(z.object({
     filename: z.string().trim().min(1).max(500),
     content: z.string().max(2_000_000)
-  })).max(200).optional()
+  })).max(500).optional()
 }).passthrough().superRefine((spec, context) => {
   if (spec.format === 'zip' && !spec.files?.length) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ['files'], message: 'A ZIP file must contain at least one file.' });
@@ -88,8 +89,18 @@ router.post('/generate-content', async (req, res, next) => {
     const principal = { authSubject: authRequest.auth?.subject, tier: authRequest.auth?.tier };
     if (input.codingMode) codeReservation = await reserveMaxCodeUsage(principal.authSubject);
     const modelProfile = await resolveModelProfile(principal, req.header('x-max-school-id'), input.codingMode);
-    const generated = await generateGeminiDocumentContent(input.prompt, documentWriterInstruction, 16000, modelProfile);
+    const maxOutputTokens = input.codingMode ? 32768 : 16000;
+    const generated = await generateGeminiDocumentContent(input.prompt, documentWriterInstruction, maxOutputTokens, modelProfile);
     const parsed = generatedDocumentSchema.safeParse(parseGeneratedJson(generated.content));
+    if (parsed.success && parsed.data.format === 'zip') {
+      const fileLimit = input.codingMode ? 500 : 200;
+      const perFileLimit = input.codingMode ? 1_000_000 : 2_000_000;
+      if ((parsed.data.files?.length ?? 0) > fileLimit || (parsed.data.files ?? []).some(file => file.content.length > perFileLimit)) {
+        throw new ApiError(502, 'DOCUMENT_PROJECT_LIMIT_EXCEEDED', input.codingMode
+          ? 'The generated project exceeds MAX Code’s current per-file or file-count limit. Split the project into smaller modules and generate them as separate ZIPs.'
+          : 'The generated ZIP exceeds the standard file-generation limit. Enable MAX Code for larger software projects.');
+      }
+    }
     if (!parsed.success) {
       throw new ApiError(502, 'DOCUMENT_INVALID_RESPONSE', 'MAX received an incomplete file specification. Please retry with a clearer request or split a large project into smaller parts.');
     }
