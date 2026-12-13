@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
-import { env } from '../config/env.js';
 import { ApiError } from '../middleware/errors.js';
 import { generateGeminiDocumentContent } from '../services/ai.service.js';
 
