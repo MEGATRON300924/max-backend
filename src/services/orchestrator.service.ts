@@ -194,7 +194,57 @@ async function getContext(user: UserContext) {
   });
 }
 
-function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; key: string; value: string }>, intent: string, personalization: Record<string, unknown> = {}) {
+type SchoolLearningContext = {
+  role: string;
+  schoolName: string;
+  schoolStatus: string;
+  classroomName: string | null;
+  gradeLevel: string | null;
+  section: string | null;
+  subjects: string[];
+};
+
+async function getSchoolLearningContext(user: UserContext): Promise<SchoolLearningContext[]> {
+  if (!user.authSubject) return [];
+  try {
+    const memberships = await prisma.schoolMembership.findMany({
+      where: { authSubject: user.authSubject, status: 'ACTIVE' },
+      select: {
+        role: true,
+        school: { select: { name: true, status: true } },
+        student: {
+          select: {
+            classroom: {
+              select: {
+                name: true,
+                gradeLevel: true,
+                section: true,
+                classSubjects: { select: { subject: { select: { name: true } } } }
+              }
+            }
+          }
+        }
+      },
+      take: 5
+    });
+    return memberships
+      .filter((membership) => membership.school.status === 'ACTIVE')
+      .map((membership) => ({
+        role: membership.role,
+        schoolName: membership.school.name,
+        schoolStatus: membership.school.status,
+        classroomName: membership.student?.classroom?.name ?? null,
+        gradeLevel: membership.student?.classroom?.gradeLevel ?? null,
+        section: membership.student?.classroom?.section ?? null,
+        subjects: membership.student?.classroom?.classSubjects.map((item) => item.subject.name) ?? []
+      }));
+  } catch {
+    logger.warn('Unable to load verified school learning context');
+    return [];
+  }
+}
+
+function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; key: string; value: string }>, intent: string, personalization: Record<string, unknown> = {}, schoolContext: SchoolLearningContext[] = []) {
   const memoryText = memories.length
     ? memories.map((memory) => `- ${memory.type.toLowerCase()}: ${memory.key} = ${memory.value}`).join('\n')
     : '- No stored memories are available.';
@@ -216,6 +266,32 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
     ONE: 'MAX One'
   };
   const verifiedSubscriptionPlan = subscriptionPlanNames[subscriptionTier] ?? null;
+
+  const schoolLearningInstructions = schoolContext.map((membership) => {
+    const classDescription = [membership.gradeLevel, membership.classroomName, membership.section].filter(Boolean).join(' · ');
+    if (membership.role === 'STUDENT') {
+      return [
+        '[VERIFIED MAX AI FOR SCHOOLS STUDENT CONTEXT]',
+        `The user is an active student member of ${membership.schoolName}.`,
+        classDescription ? `Verified class/level context: ${classDescription}.` : '',
+        membership.subjects.length ? `Subjects associated with the learner's class: ${membership.subjects.join(', ')}.` : '',
+        'Use this verified school context to make explanations relevant, but do not assume an unprovided syllabus, examination board, assessment rubric, or teacher instruction.',
+        'Teach for understanding: explain the concept in clear steps, define unfamiliar terms, connect the idea to prior knowledge, give at least one concrete worked example when useful, explain why the example works, and check understanding with a short practice question when appropriate.',
+        'For school assignments, explain what the question is asking, identify the knowledge or method needed, scaffold the solution, and help the student produce their own work. Do not simply provide an unexplained final answer or copy source material back to them.',
+        'For uploaded class PDFs and learning materials, produce a meaningful lesson rather than a text dump: explain the document overview, break each important section into understandable ideas, use examples and analogies, explain diagrams/tables/formulas when their content is available, define key vocabulary, highlight likely misconceptions, and finish with a recap. Use page references where the extracted text provides them. Never claim to have read content that was not extracted.',
+        'Adapt depth and language to the verified class level. If the material appears substantially above or below that level, explain the mismatch and adjust without hiding important details.'
+      ].filter(Boolean).join('\\n');
+    }
+    if (membership.role === 'TEACHER') {
+      return [
+        '[VERIFIED MAX AI FOR SCHOOLS TEACHER CONTEXT]',
+        `The user is an active teacher member of ${membership.schoolName}.`,
+        'Support lesson planning, subject explanations, differentiated examples, classroom activities, assessment design, feedback and accessible teaching materials. Explain pedagogical choices and offer age/level-appropriate examples when the level is known.',
+        'For uploaded curriculum or teaching documents, analyse and structure the material into teachable concepts, examples, misconceptions, learning objectives and checks for understanding. Do not merely reproduce extracted text.'
+      ].join('\\n');
+    }
+    return `[VERIFIED MAX AI FOR SCHOOLS ORGANISATION CONTEXT] The user has the active ${membership.role.toLowerCase()} role in ${membership.schoolName}. Respect the role and do not assume they are a student or teacher.`;
+  }).join('\\n\\n');
 
   return [
     'You are MAX, the central intelligence of the MAX AI Ecosystem.',
@@ -260,6 +336,7 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
     unavailable ? `The requested capability is currently unavailable: ${unavailable}` : '',
     unavailable ? 'Explain the unavailable capability briefly and do not imply that it was executed.' : '',
     'Only use memories belonging to the authenticated user.',
+    schoolLearningInstructions,
     String((personalization.user as Record<string, unknown> | undefined)?.subscriptionTier ?? '').toUpperCase() === 'STUDENT'
       ? [
           '[MAX STUDENT LEARNING EXPERIENCE — ACTIVE SUBSCRIPTION]',
@@ -269,6 +346,7 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
           'Build an education profile gradually and conversationally. First check stored memories and the supplied education profile. If useful information is missing, ask at most one concise, relevant question at a time (for example: current education level, country/curriculum, subjects, or immediate learning goal). Do not launch a long onboarding questionnaire or ask irrelevant questions during unrelated conversations. Do not repeat a question the user has already answered, declined, or recently been asked.',
           'Remember useful education details only through the existing MAX memory mechanism and normal memory rules. Do not invent education details, infer a student\'s age, or treat a paid plan as permission to collect sensitive information.',
           'For assignments, support learning and academic integrity: explain requirements, help plan and critique drafts, show methods, and encourage the student to produce and understand their own work. Never claim to have checked a school syllabus or official answer key unless a reliable source or supplied material supports it.',
+          'When a student uploads a PDF, lecture note, textbook extract, assignment sheet, or other learning material, do not return a copied or lightly paraphrased transcript. Teach the content in a structured, understandable sequence: overview, section-by-section explanation, definitions, examples, worked steps, connections between ideas, common mistakes, recap, and optional practice questions. Explain formulas and calculations step by step; use concrete examples appropriate to the learner’s level. Cite page or section numbers when available and be transparent about scanned or unreadable portions.',
           'Adapt language, complexity, pace, examples, and practice questions to the learner. If their level is unknown, begin with a clear accessible explanation and ask whether they want it simpler or more advanced.'
         ].join('\n')
       : '',
@@ -589,6 +667,7 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   const intent = classifyIntent(latestContent);
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
+  const schoolContext = await getSchoolLearningContext(user);
   const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';
   const maxCodeInstructions = options.codingMode ? [
     '[MAX CODE MODE — CODING-FOCUSED ASSISTANCE]',
@@ -596,7 +675,8 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
     'Do not claim to perform full project ZIP generation, large-scale autonomous repository work, multi-hour coding tasks, APK/mobile/desktop compilation, or large autonomous deployments.'
   ].join('\\n') : '';
   const familyRouting = intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '';
-  const system = [buildSystemPrompt(user, memories, intent, personalization), healthSafetyInstructions, maxCodeInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
+  const schoolContext = await getSchoolLearningContext(user);
+  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const generated = await runToolLoop(user, conversationId, turns, system, intent);
   return {
     text: generated.text,
@@ -690,7 +770,8 @@ export async function continueAfterConfirmation(
   const memories = await getContext(user);
   const intent = action.toolName === 'home.family.message' ? 'family' : action.toolName.startsWith('home.') ? 'home' : action.toolName.startsWith('calendar.') ? 'calendar' : action.toolName.startsWith('spotify.') ? 'music' : action.toolName.startsWith('google.') ? 'google' : 'memory';
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
-  const system = buildSystemPrompt(user, memories, intent, personalization);
+  const schoolContext = await getSchoolLearningContext(user);
+  const system = buildSystemPrompt(user, memories, intent, personalization, schoolContext);
   const functionName = action.toolName === 'memory.delete' ? 'memory_delete' : action.toolName === 'home.execute' ? 'home_execute' : action.toolName.replace('.', '_');
   const continued = await continueGeminiInteraction(
     action.interactionId,
@@ -763,7 +844,7 @@ export async function orchestrateStream(
     'Prefer complete, directly usable code blocks with filenames when the user is asking for implementation. Explain important integration points and tests without burying the answer in generic commentary.',
     'The request has passed server-side Max Code entitlement and monthly usage checks. Do not claim that Max Code grants capabilities outside the bounded product scope described above.'
   ].join('\n') : '';
-  const system = [buildSystemPrompt(user, memories, intent, personalization), healthSafetyInstructions, maxCodeInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
+  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
