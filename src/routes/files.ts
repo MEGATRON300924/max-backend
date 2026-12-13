@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/errors.js';
 import { generateGeminiDocumentContent } from '../services/ai.service.js';
+import type { AuthenticatedRequest } from '../types/auth.js';
+import { resolveModelProfile } from '../services/model-routing.service.js';
+import { reserveMaxCodeUsage, releaseMaxCodeUsage, type MaxCodeUsageReservation } from '../services/max-code-usage.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -79,16 +82,25 @@ const generatedDocumentSchema = z.object({
 
 router.post('/generate-content', async (req, res, next) => {
   try {
-    const input = z.object({ prompt: z.string().trim().min(1).max(20000) }).parse(req.body);
-    const generated = await generateGeminiDocumentContent(input.prompt, documentWriterInstruction, 16000);
+    const input = z.object({ prompt: z.string().trim().min(1).max(20000), codingMode: z.boolean().optional().default(false) }).parse(req.body);
+    const authRequest = req as AuthenticatedRequest;
+    const principal = { authSubject: authRequest.auth?.subject, tier: authRequest.auth?.tier };
+    let codeReservation: MaxCodeUsageReservation | null = null;
+    if (input.codingMode) codeReservation = await reserveMaxCodeUsage(principal.authSubject);
+    const modelProfile = await resolveModelProfile(principal, req.header('x-max-school-id'), input.codingMode);
+    const generated = await generateGeminiDocumentContent(input.prompt, documentWriterInstruction, 16000, modelProfile);
     const parsed = generatedDocumentSchema.safeParse(parseGeneratedJson(generated.content));
     if (!parsed.success) {
       throw new ApiError(502, 'DOCUMENT_INVALID_RESPONSE', 'MAX received an incomplete file specification. Please retry with a clearer request or split a large project into smaller parts.');
     }
     const content = JSON.stringify(parsed.data);
 
+    codeReservation = null;
     res.json({ data: { content, provider: generated.provider, model: generated.model } });
   } catch (error) {
+    // A failed generation should not consume a MAX Code request.
+    const reservation = (req as AuthenticatedRequest & { codeReservation?: MaxCodeUsageReservation }).codeReservation;
+    if (reservation) await releaseMaxCodeUsage(reservation);
     next(error);
   }
 });
