@@ -59,6 +59,32 @@ const jsonResponse = (status: number, payload: unknown) => new Response(JSON.str
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).system_instruction).toBe('MAX Code modular architecture instructions');
   });
 
+  it('starts a Student stream on the primary model when the dedicated model is unavailable', async () => {
+    const streamBody = [
+      'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'student-stream-fallback', status: 'in_progress' } }),
+      'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Continuing the lesson.' } }),
+      ''
+    ].join('\\n');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { streamGeminiResponseWithTools } = await import('./ai.service.js');
+    const chunks: string[] = [];
+    const result = await streamGeminiResponseWithTools(
+      [{ role: 'user', content: 'Continue my lesson about fractions.' }],
+      [],
+      'Student system instruction',
+      chunk => chunks.push(chunk),
+      'student'
+    );
+
+    expect(result.model).toBe('general-primary-model');
+    expect(chunks.join('')).toBe('Continuing the lesson.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
 });
 
 describe('MAX model profile routing', () => {
