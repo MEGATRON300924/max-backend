@@ -12,6 +12,7 @@ describe('isHealthRelatedRequest', () => {
     expect(isHealthRelatedRequest('I need a diagnosis for these symptoms.')).toBe(true);
     expect(isHealthRelatedRequest('What could cause a fever and headache?')).toBe(true);
     expect(isHealthRelatedRequest('Explain a medical diagnosis of diabetes.')).toBe(true);
+    expect(isHealthRelatedRequest('I need help understanding healthcare options.')).toBe(true);
   });
 
   it('does not trigger on the word diagnosis alone', () => {
@@ -25,5 +26,8 @@ describe('MAX_REASONING_GUIDANCE', () => {
     expect(MAX_REASONING_GUIDANCE).toContain('Think ahead before choosing an approach');
     expect(MAX_REASONING_GUIDANCE).toContain('not agreeable by default');
     expect(MAX_REASONING_GUIDANCE).toContain('Do not expose hidden chain-of-thought');
+    expect(MAX_REASONING_GUIDANCE).toContain('do not merely copy, paste, or lightly reword');
+    expect(MAX_REASONING_GUIDANCE).toContain('For business and professional work');
+    expect(MAX_REASONING_GUIDANCE).toContain('act as a patient, rigorous tutor');
   });
 });

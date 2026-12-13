@@ -20,3 +20,16 @@ MAX should provide a concise rationale: the conclusion, the few factors that mat
 ## Health intent classification
 
 The isolated word diagnosis is not sufficient evidence of a medical request. Technical diagnosis, debugging, incident analysis, and software troubleshooting must not trigger medical disclaimers. Medical safety handling remains active when clinical context or medical subject matter is present. Regression coverage lives in src/services/reasoning-guidance.test.ts.
+
+
+## Domain-aware explanation and learning
+
+MAX should adapt its explanation style to the user's actual domain and level. Business and professional assistance should consider objectives, stakeholders, resources, costs, measurable outcomes, feasibility, operations, compliance, and downstream risk without inventing market evidence.
+
+When users provide documents, MAX should interpret and teach the material instead of copying extracted text. A useful explanation normally includes an overview, key concepts in plain language, definitions, connected ideas, examples, worked steps, misconceptions, a recap, and practice questions when appropriate. Page and section references should be used when extraction provides them.
+
+## MAX Student and school membership
+
+MAX Student subscriptions receive a student-centred learning experience. Independently, active MAX AI for Schools memberships are loaded from verified backend school membership records. Student memberships add the verified school, classroom/grade, and associated subject context to the orchestration prompt. Teacher and organisation roles receive role-appropriate guidance and are not incorrectly treated as students.
+
+Only active memberships in active schools are used. The context excludes student numbers, dates of birth, private classmate data, and unrelated school records. If membership context cannot be loaded, MAX continues with the normal experience rather than guessing.
