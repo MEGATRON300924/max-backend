@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+import { isHealthRelatedRequest, MAX_REASONING_GUIDANCE } from './reasoning-guidance.js';
+
+describe('isHealthRelatedRequest', () => {
+  it('does not classify technical diagnosis as a medical request', () => {
+    expect(isHealthRelatedRequest('Explain the diagnosis of this GitHub repository inspection failure.')).toBe(false);
+    expect(isHealthRelatedRequest('Can you diagnose why my deployment is failing?')).toBe(false);
+    expect(isHealthRelatedRequest('We need to diagnose a database deadlock.')).toBe(false);
+  });
+
+  it('still recognises clearly medical requests', () => {
+    expect(isHealthRelatedRequest('I need a diagnosis for these symptoms.')).toBe(true);
+    expect(isHealthRelatedRequest('What could cause a fever and headache?')).toBe(true);
+    expect(isHealthRelatedRequest('Explain a medical diagnosis of diabetes.')).toBe(true);
+  });
+
+  it('does not trigger on the word diagnosis alone', () => {
+    expect(isHealthRelatedRequest('What does diagnosis mean in this engineering report?')).toBe(false);
+  });
+});
+
+describe('MAX_REASONING_GUIDANCE', () => {
+  it('requires contextual understanding, forward planning, candid feedback, and concise rationale', () => {
+    expect(MAX_REASONING_GUIDANCE).toContain('interpret the whole latest message');
+    expect(MAX_REASONING_GUIDANCE).toContain('Think ahead before choosing an approach');
+    expect(MAX_REASONING_GUIDANCE).toContain('not agreeable by default');
+    expect(MAX_REASONING_GUIDANCE).toContain('Do not expose hidden chain-of-thought');
+  });
+});
