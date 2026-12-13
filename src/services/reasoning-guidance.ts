@@ -26,7 +26,7 @@ export const MAX_REASONING_GUIDANCE = [
  * presence of the word "diagnosis". Technical diagnosis and debugging are
  * not medical requests.
  */
-const HEALTH_SIGNAL_PATTERN = /\b(health|medical|doctor|physician|nurse|patient|symptom|symptoms|illness|disease|disorder|syndrome|treatment|medication|medicine|drug|prescription|dosage|dose|side effects?|allerg(?:y|ies)|infection|fever|pain|headache|migraine|cough|cold|flu|rash|wound|injur(?:y|ies)|blood pressure|blood sugar|diabetes|pregnan(?:t|cy)|mental health|anxiety|depression|therapy|clinic|hospital|emergency|first aid|vaccine|vaccination|lab results?|medical report|asthma|cancer|malaria|hiv|aids|hypertension|stroke|epilepsy|adhd|autism|bipolar|schizophrenia|kidney|liver|heart disease|dizz(?:y|iness)|nausea|vomit(?:ing)?|diarrh(?:ea|oea)|constipat(?:ion|ed)|bleeding|faint(?:ing)?|seizure|breath(?:ing)?|shortness of breath|sore throat|swelling|itch(?:y|ing)|fatigue|weakness|nutrition|dietary advice|calorie intake)\b/i;
+const HEALTH_SIGNAL_PATTERN = /\b(health|healthcare|medical|clinical|doctor|physician|nurse|patient|symptom|symptoms|illness|disease|medical condition|disorder|syndrome|treatment|medication|medicine|drug|prescription|dosage|dose|side effects?|allerg(?:y|ies)|infection|fever|pain|headache|migraine|cough|cold|flu|rash|wound|injur(?:y|ies)|blood pressure|blood sugar|diabetes|pregnan(?:t|cy)|mental health|anxiety|depression|therapy|clinic|hospital|emergency|first aid|vaccine|vaccination|lab results?|medical report|asthma|cancer|malaria|hiv|aids|hypertension|stroke|epilepsy|adhd|autism|bipolar|schizophrenia|kidney|liver|heart disease|dizz(?:y|iness)|nausea|vomit(?:ing)?|diarrh(?:ea|oea)|constipat(?:ion|ed)|bleeding|faint(?:ing)?|seizure|breath(?:ing)?|shortness of breath|sore throat|swelling|itch(?:y|ing)|fatigue|weakness|nutrition|dietary advice|calorie intake)\b/i;
 
 const DIAGNOSIS_PATTERN = /\bdiagnos(?:e|is|ed|ing)\b/i;
 
@@ -39,5 +39,5 @@ export function isHealthRelatedRequest(content: string): boolean {
 
   // Accept common clinical phrasings that explicitly identify a medical
   // subject, while rejecting technical diagnoses such as API/deployment bugs.
-  return /\b(?:medical|clinical|health|patient|symptom|illness|disease|diabetes|infection|cancer|malaria|asthma|hypertension)\b/i.test(value);
+  return /\b(?:medical|clinical|health|healthcare|patient|symptom|illness|disease|diabetes|infection|cancer|malaria|asthma|hypertension)\b/i.test(value);
 }
