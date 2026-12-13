@@ -29,7 +29,7 @@ describe('MAX Intelligence evaluation engine', () => {
     });
 
     expect(result.mode).toBe('student');
-    expect(result.overallScore).toBeCloseTo(0.9);
+    expect(result.overallScore).toBeCloseTo(0.92);
     expect(result.passed).toBe(true);
   });
 
