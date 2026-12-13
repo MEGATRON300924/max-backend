@@ -3,88 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const jsonResponse = (status: number, payload: unknown) => new Response(JSON.stringify(payload), {
   status,
   headers: { 'content-type': 'application/json' }
-  it('continues an in-progress Student interaction on the primary model after a quota failure', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
-      .mockResolvedValueOnce(jsonResponse(200, {
-        id: 'continued-on-primary',
-        output_text: 'Here is the next step, using the earlier research.',
-        steps: []
-      }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    const { continueGeminiInteraction } = await import('./ai.service.js');
-    const functionResults = [{
-      name: 'browser_search',
-      callId: 'search-1',
-      result: { query: 'fractions visual models', sources: [{ title: 'Verified source', url: 'https://example.edu/fractions' }] }
-    }];
-    const result = await continueGeminiInteraction(
-      'student-interaction-id',
-      functionResults,
-      [],
-      'Student system instruction',
-      'student',
-      'student-model'
-    );
-
-    expect(result.model).toBe('general-primary-model');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
-    expect(body.previous_interaction_id).toBe('student-interaction-id');
-    expect(body.input).toEqual([{
-      type: 'function_result',
-      name: 'browser_search',
-      call_id: 'search-1',
-      result: [{ type: 'text', text: JSON.stringify(functionResults[0].result) }]
-    }]);
-  });
-
-  it('allows MAX Code to fall back to the primary model while retaining Code instructions', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Model temporarily unavailable' } }))
-      .mockResolvedValueOnce(jsonResponse(200, { id: 'code-fallback', output_text: 'Modular implementation', steps: [] }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    const { generateGeminiResponseWithTools } = await import('./ai.service.js');
-    const result = await generateGeminiResponseWithTools(
-      [{ role: 'user', content: 'Build a reusable Flutter home button widget' }],
-      [],
-      'MAX Code modular architecture instructions',
-      undefined,
-      'code'
-    );
-
-    expect(result.model).toBe('general-primary-model');
-    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).system_instruction).toBe('MAX Code modular architecture instructions');
-  });
-
-  it('starts a Student stream on the primary model when the dedicated model is unavailable', async () => {
-    const streamBody = [
-      'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'student-stream-fallback', status: 'in_progress' } }),
-      'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Continuing the lesson.' } }),
-      ''
-    ].join('\n');
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
-      .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
-    vi.stubGlobal('fetch', fetchMock);
-
-    const { streamGeminiResponseWithTools } = await import('./ai.service.js');
-    const chunks: string[] = [];
-    const result = await streamGeminiResponseWithTools(
-      [{ role: 'user', content: 'Continue my lesson about fractions.' }],
-      [],
-      'Student system instruction',
-      chunk => chunks.push(chunk),
-      'student'
-    );
-
-    expect(result.model).toBe('general-primary-model');
-    expect(chunks.join('')).toBe('Continuing the lesson.');
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
 });
 
 describe('MAX model profile routing', () => {
@@ -214,5 +132,76 @@ describe('MAX model profile routing', () => {
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).input).toEqual(turns.map(turn => ({
       type: turn.role === 'user' ? 'user_input' : 'model_output', content: [{ type: 'text', text: turn.content }]
     })));
+  });
+
+  it('continues an in-progress Student interaction on the primary model after a quota failure', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { id: 'continued-on-primary', output_text: 'Here is the next step, using the earlier research.', steps: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { continueGeminiInteraction } = await import('./ai.service.js');
+    const functionResults = [{
+      name: 'browser_search',
+      callId: 'search-1',
+      result: { query: 'fractions visual models', sources: [{ title: 'Verified source', url: 'https://example.edu/fractions' }] }
+    }];
+    const result = await continueGeminiInteraction('student-interaction-id', functionResults, [], 'Student system instruction', 'student', 'student-model');
+
+    expect(result.model).toBe('general-primary-model');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(body.previous_interaction_id).toBe('student-interaction-id');
+    expect(body.input).toEqual([{
+      type: 'function_result',
+      name: 'browser_search',
+      call_id: 'search-1',
+      result: [{ type: 'text', text: JSON.stringify(functionResults[0].result) }]
+    }]);
+  });
+
+  it('allows MAX Code to fall back to the primary model while retaining Code instructions', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Model temporarily unavailable' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { id: 'code-fallback', output_text: 'Modular implementation', steps: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { generateGeminiResponseWithTools } = await import('./ai.service.js');
+    const result = await generateGeminiResponseWithTools(
+      [{ role: 'user', content: 'Build a reusable Flutter home button widget' }],
+      [],
+      'MAX Code modular architecture instructions',
+      undefined,
+      'code'
+    );
+
+    expect(result.model).toBe('general-primary-model');
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).system_instruction).toBe('MAX Code modular architecture instructions');
+  });
+
+  it('starts a Student stream on the primary model when the dedicated model is unavailable', async () => {
+    const streamBody = [
+      'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'student-stream-fallback', status: 'in_progress' } }),
+      'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Continuing the lesson.' } }),
+      ''
+    ].join('\n');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { streamGeminiResponseWithTools } = await import('./ai.service.js');
+    const chunks: string[] = [];
+    const result = await streamGeminiResponseWithTools(
+      [{ role: 'user', content: 'Continue my lesson about fractions.' }],
+      [],
+      'Student system instruction',
+      chunk => chunks.push(chunk),
+      'student'
+    );
+
+    expect(result.model).toBe('general-primary-model');
+    expect(chunks.join('')).toBe('Continuing the lesson.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
