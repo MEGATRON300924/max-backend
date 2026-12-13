@@ -64,7 +64,7 @@ const jsonResponse = (status: number, payload: unknown) => new Response(JSON.str
       'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'student-stream-fallback', status: 'in_progress' } }),
       'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Continuing the lesson.' } }),
       ''
-    ].join('\\n');
+    ].join('\n');
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
       .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
