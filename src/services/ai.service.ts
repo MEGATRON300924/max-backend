@@ -53,8 +53,8 @@ export type GeminiModelProfile = 'general' | 'student' | 'code';
 function geminiCredentials(profile: GeminiModelProfile = 'general'): GeminiCredential[] {
   const configured: Array<GeminiCredential | null> = profile === 'general' ? [
     env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'general-primary' } : null,
-    env.GEMINI_GENERAL_SECONDARY_API_KEY ? { apiKey: env.GEMINI_GENERAL_SECONDARY_API_KEY, model: env.GEMINI_GENERAL_SECONDARY_MODEL, label: 'general-secondary' } : null,
-    env.GEMINI_GENERAL_TERTIARY_API_KEY ? { apiKey: env.GEMINI_GENERAL_TERTIARY_API_KEY, model: env.GEMINI_GENERAL_TERTIARY_MODEL, label: 'general-tertiary' } : null
+    env.GEMINI_GENERAL_SECONDARY_API_KEY && env.GEMINI_GENERAL_SECONDARY_MODEL ? { apiKey: env.GEMINI_GENERAL_SECONDARY_API_KEY, model: env.GEMINI_GENERAL_SECONDARY_MODEL, label: 'general-secondary' } : null,
+    env.GEMINI_GENERAL_TERTIARY_API_KEY && env.GEMINI_GENERAL_TERTIARY_MODEL ? { apiKey: env.GEMINI_GENERAL_TERTIARY_API_KEY, model: env.GEMINI_GENERAL_TERTIARY_MODEL, label: 'general-tertiary' } : null
   ] : profile === 'student' ? [
     env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'student' } : null
   ] : [
