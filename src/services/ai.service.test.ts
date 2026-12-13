@@ -50,6 +50,23 @@ describe('MAX model profile routing', () => {
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'general-backup-key' });
   });
 
+  it('uses the General fallback models for document generation after a quota failure', async () => {
+    const documentSpec = JSON.stringify({ filename: 'notes.txt', format: 'txt', title: 'Notes', content: 'Complete document' });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: documentSpec }] } }]
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { generateGeminiDocumentContent } = await import('./ai.service.js');
+    const result = await generateGeminiDocumentContent('Create notes', 'You are MAX Document Writer');
+
+    expect(result.model).toBe('general-secondary-model');
+    expect(result.content).toBe(documentSpec);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('routes MAX Student exclusively to the dedicated Student model', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, {
       id: 'student-interaction',
