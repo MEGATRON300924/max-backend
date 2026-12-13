@@ -185,7 +185,7 @@ export async function getPersonalizationContext(userId: string, intent: string) 
       void persistServiceSignals(userId, 'TIKTOK', {
         creatorVideoTitles: videos.slice(0, 20).map((video: any) => video?.title).filter((title: unknown): title is string => typeof title === 'string').slice(0, 20),
         lastSyncedAt: new Date().toISOString()
-      });
+      }, interestProfileConsentEnabled);
     }
   }
 
