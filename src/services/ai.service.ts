@@ -225,7 +225,9 @@ export async function generateGeminiDocumentContent(
 
     const candidate = payload.candidates?.[0];
     if (candidate?.finishReason === 'MAX_TOKENS') {
-      throw new ApiError(502, 'DOCUMENT_OUTPUT_TRUNCATED', 'The generated file exceeded the model output limit. Ask MAX to split the document or project into smaller parts.');
+      lastFailure = { status: 502, message: 'The document model reached its output token limit.' };
+      if (index < credentials.length - 1) continue;
+      throw new ApiError(502, 'DOCUMENT_OUTPUT_TRUNCATED', 'The generated file exceeded the available model output limit. Ask MAX to split the document or project into smaller parts.');
     }
     const content = candidate?.content?.parts?.map((part) => part.text ?? '').join('').trim();
     if (content) return { content, provider: 'gemini', model: credential.model };
