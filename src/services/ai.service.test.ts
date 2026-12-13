@@ -178,7 +178,7 @@ describe('MAX model profile routing', () => {
     const { generateGeminiResponseWithTools } = await import('./ai.service.js');
     const turns = [
       { role: 'user' as const, content: 'I am revising fractions. Use visual examples.' },
-      { role: 'assistant' as const, content: 'We will use a pizza divided into equal parts.' },
+      { role: 'model' as const, content: 'We will use a pizza divided into equal parts.' },
       { role: 'user' as const, content: 'Now explain 3/4.' }
     ];
     const result = await generateGeminiResponseWithTools(turns, [], 'Student system instruction', undefined, 'student');
