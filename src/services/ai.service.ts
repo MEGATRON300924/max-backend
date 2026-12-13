@@ -48,12 +48,17 @@ type StreamResult = {
 };
 
 type GeminiCredential = { apiKey: string; model: string; label: string };
+export type GeminiModelProfile = 'general' | 'student' | 'code';
 
-function geminiCredentials(): GeminiCredential[] {
-  const configured: Array<GeminiCredential | null> = [
-    env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'primary' } : null,
-    env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'fallback' } : null,
-    env.GEMINI_TERTIARY_API_KEY ? { apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL, label: 'tertiary' } : null
+function geminiCredentials(profile: GeminiModelProfile = 'general'): GeminiCredential[] {
+  const configured: Array<GeminiCredential | null> = profile === 'general' ? [
+    env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'general-primary' } : null,
+    env.GEMINI_GENERAL_SECONDARY_API_KEY ? { apiKey: env.GEMINI_GENERAL_SECONDARY_API_KEY, model: env.GEMINI_GENERAL_SECONDARY_MODEL, label: 'general-secondary' } : null,
+    env.GEMINI_GENERAL_TERTIARY_API_KEY ? { apiKey: env.GEMINI_GENERAL_TERTIARY_API_KEY, model: env.GEMINI_GENERAL_TERTIARY_MODEL, label: 'general-tertiary' } : null
+  ] : profile === 'student' ? [
+    env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'student' } : null
+  ] : [
+    env.GEMINI_TERTIARY_API_KEY ? { apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL, label: 'code' } : null
   ];
   const seen = new Set<string>();
   return configured.filter((item): item is GeminiCredential => {
@@ -116,10 +121,11 @@ function geminiRequestBody(
   turns: ChatTurn[],
   functions: GeminiFunctionDeclaration[],
   systemInstruction?: string,
-  responseFormat?: GeminiResponseFormat
+  responseFormat?: GeminiResponseFormat,
+  profile: GeminiModelProfile = 'general'
 ) {
   return {
-    model: env.GEMINI_MODEL,
+    model: geminiCredentials(profile)[0]?.model ?? env.GEMINI_MODEL,
     input: interactionInput(turns),
     ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
     ...(functions.length ? { tools: functionTools(functions) } : {}),
@@ -127,9 +133,13 @@ function geminiRequestBody(
   };
 }
 
-async function postGeminiInteraction(body: Record<string, unknown>) {
-  const credentials = geminiCredentials();
-  if (!credentials.length) throw new ApiError(503, 'AI_NOT_CONFIGURED', 'Gemini is not configured for this feature');
+async function postGeminiInteraction(body: Record<string, unknown>, profile: GeminiModelProfile = 'general', preferredModel?: string) {
+  const available = geminiCredentials(profile);
+  const credentials = preferredModel ? available.filter((credential) => credential.model === preferredModel) : available;
+  if (!credentials.length) {
+    if (preferredModel) throw new ApiError(503, 'AI_MODEL_SESSION_UNAVAILABLE', 'The model that started this response is no longer configured. Please start a new message.');
+    throw new ApiError(503, 'AI_MODEL_NOT_CONFIGURED', `The MAX ${profile} model is not configured.`);
+  }
 
   let lastFailure: { status: number; message: string } | null = null;
   for (let index = 0; index < credentials.length; index += 1) {
@@ -172,9 +182,10 @@ export async function generateGeminiResponseWithTools(
   turns: ChatTurn[],
   functions: GeminiFunctionDeclaration[] = [],
   systemInstruction?: string,
-  responseFormat?: GeminiResponseFormat
+  responseFormat?: GeminiResponseFormat,
+  profile: GeminiModelProfile = 'general'
 ) {
-  const payload = await postGeminiInteraction(geminiRequestBody(turns, functions, systemInstruction, responseFormat));
+  const payload = await postGeminiInteraction(geminiRequestBody(turns, functions, systemInstruction, responseFormat, profile), profile);
   const extracted = extractGemini(payload);
   return { ...extracted, provider: 'gemini', model: payload.model ?? env.GEMINI_MODEL, interactionId: payload.id ?? null };
 }
@@ -183,7 +194,9 @@ export async function continueGeminiInteraction(
   interactionId: string,
   functionResults: FunctionResult[],
   functions: GeminiFunctionDeclaration[] = [],
-  systemInstruction?: string
+  systemInstruction?: string,
+  profile: GeminiModelProfile = 'general',
+  preferredModel?: string
 ) {
   const payload = await postGeminiInteraction({
     model: env.GEMINI_MODEL,
@@ -196,17 +209,23 @@ export async function continueGeminiInteraction(
     })),
     ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
     ...(functions.length ? { tools: functionTools(functions) } : {})
-  });
+  }, profile, preferredModel);
   const extracted = extractGemini(payload);
   return { ...extracted, provider: 'gemini', model: payload.model ?? env.GEMINI_MODEL, interactionId: payload.id ?? interactionId };
 }
 
 async function streamGemini(
   body: Record<string, unknown>,
-  onText: (text: string) => void
+  onText: (text: string) => void,
+  profile: GeminiModelProfile = 'general',
+  preferredModel?: string
 ): Promise<StreamResult> {
-  const credentials = geminiCredentials();
-  if (!credentials.length) throw new ApiError(503, 'AI_NOT_CONFIGURED', 'Gemini is not configured for this feature');
+  const available = geminiCredentials(profile);
+  const credentials = preferredModel ? available.filter((credential) => credential.model === preferredModel) : available;
+  if (!credentials.length) {
+    if (preferredModel) throw new ApiError(503, 'AI_MODEL_SESSION_UNAVAILABLE', 'The model that started this response is no longer configured. Please start a new message.');
+    throw new ApiError(503, 'AI_MODEL_NOT_CONFIGURED', `The MAX ${profile} model is not configured.`);
+  }
 
   let response: Response | null = null;
   let selectedModel = credentials[0]!.model;
@@ -317,9 +336,10 @@ export async function streamGeminiResponseWithTools(
   turns: ChatTurn[],
   functions: GeminiFunctionDeclaration[] = [],
   systemInstruction: string | undefined,
-  onText: (text: string) => void
+  onText: (text: string) => void,
+  profile: GeminiModelProfile = 'general'
 ) {
-  const result = await streamGemini(geminiRequestBody(turns, functions, systemInstruction), onText);
+  const result = await streamGemini(geminiRequestBody(turns, functions, systemInstruction, undefined, profile), onText, profile);
   return { ...result, provider: 'gemini', model: result.model };
 }
 
@@ -328,7 +348,9 @@ export async function streamGeminiInteraction(
   functionResults: FunctionResult[],
   functions: GeminiFunctionDeclaration[] = [],
   systemInstruction: string | undefined,
-  onText: (text: string) => void
+  onText: (text: string) => void,
+  profile: GeminiModelProfile = 'general',
+  preferredModel?: string
 ) {
   const result = await streamGemini({
     model: env.GEMINI_MODEL,
@@ -341,10 +363,10 @@ export async function streamGeminiInteraction(
     })),
     ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
     ...(functions.length ? { tools: functionTools(functions) } : {})
-  }, onText);
-  return { ...result, provider: 'gemini', model: env.GEMINI_MODEL };
+  }, onText, profile, preferredModel);
+  return { ...result, provider: 'gemini', model: result.model };
 }
 
 export async function streamGeminiResponse(turns: ChatTurn[], onText: (text: string) => void) {
-  return streamGeminiResponseWithTools(turns, [], undefined, onText);
+  return streamGeminiResponseWithTools(turns, [], undefined, onText, 'general');
 }
