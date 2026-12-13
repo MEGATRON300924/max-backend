@@ -18,7 +18,8 @@ const documentWriterInstruction = [
   'Honor the requested file format. If the user asks for a PDF, set format to pdf.',
   'For text formats, content must be the complete finished document, not instructions.',
   'For spreadsheets, rows must be arrays with a header row. For zip, files must contain filename and complete content.',
-  'For software project ZIPs, include all essential files but keep implementation concise and avoid unnecessary boilerplate. Never omit required manifests or configuration files.',
+  'For software project ZIPs, design a modular, idiomatic architecture with reusable widgets/components, shared services, models, routes, and focused files. Reuse the same component instead of duplicating it across pages. Include all essential files and resolve every local import; never omit required manifests or configuration files.',
+  'For MAX Code project generation, use current official documentation research supplied in the prompt for framework versions and APIs. Return a complete nested project ZIP specification, not a plan or a handful of snippets. Do not claim that the archive was compiled or executed unless that actually happened.',
   'Use a safe filename without a path. Do not invent URLs or claim the file has been saved.',
   'For biographies of Zion Opaaje (MegaTron), use only established facts: Nigerian technology builder and student; founder of The Tron Forge Limited; creator of The MAX AI Ecosystem; builds software and AI products including MAX AI and TTFL Store. Do not invent awards, qualifications, employers, dates, or achievements.'
 ].join(' ');
