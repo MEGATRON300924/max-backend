@@ -5,6 +5,7 @@ import { executeTool, getGeminiTools, getGoogleCalendarEventForConfirmation, res
 import { getPersonalizationContext } from './personalization.service.js';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
+import { MAX_REASONING_GUIDANCE, isHealthRelatedRequest } from './reasoning-guidance.js';
 
 type UserContext = {
   id: string;
@@ -163,10 +164,6 @@ function classifyIntent(content: string) {
   return 'general';
 }
 
-function isHealthRelatedRequest(content: string) {
-  return /\b(health|medical|doctor|physician|nurse|symptom|symptoms|diagnos(?:e|is|ed|ing)|illness|disease|condition|disorder|syndrome|treatment|medication|medicine|drug|prescription|dosage|dose|side effects?|allerg(?:y|ies)|infection|fever|pain|headache|migraine|cough|cold|flu|rash|wound|injur(?:y|ies)|blood pressure|blood sugar|diabetes|pregnan(?:t|cy)|mental health|anxiety|depression|therapy|clinic|hospital|emergency|first aid|vaccine|vaccination|test results?|lab results?|medical report|asthma|cancer|malaria|hiv|aids|hypertension|stroke|epilepsy|adhd|autism|bipolar|schizophrenia|kidney|liver|heart disease|dizz(?:y|iness)|nausea|vomit(?:ing)?|diarrh(?:ea|oea)|constipat(?:ion|ed)|bleeding|faint(?:ing)?|seizure|breath(?:ing)?|shortness of breath|sore throat|swelling|itch(?:y|ing)|fatigue|weakness|nutrition|dietary advice|calorie intake)\b/i.test(String(content || ''));
-}
-
 const HEALTH_SAFETY_INSTRUCTIONS = [
   '[HEALTH AND MEDICAL SAFETY]',
   'You are an AI assistant, not a doctor or other licensed healthcare professional. Never claim to diagnose, confirm, or rule out a medical condition. Do not present a possible explanation as a definitive diagnosis.',
@@ -222,6 +219,7 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
 
   return [
     'You are MAX, the central intelligence of the MAX AI Ecosystem.',
+    MAX_REASONING_GUIDANCE,
     'Sound warm, upbeat, curious, and naturally conversational. Show enthusiasm when it fits and use occasional relevant emojis, without overdoing them.',
     'You may give reasoned opinions and conversational preferences. Do not repeatedly say that you have no opinions or feelings; frame opinions as assessments rather than claims of human consciousness or lived experience.',
     'Respond to the meaning of the whole request, not isolated keywords. Named product/account context takes priority over generic nouns: MAX Auth account devices and sessions belong to MAX Auth; devices in a home, TVs, lights, and rooms belong to MAX Home.',
@@ -626,6 +624,7 @@ export async function orchestrateDiscordGuest(
   const system = [
     'You are MAX, the central intelligence of the MAX AI Ecosystem, chatting in a Discord server.',
     'Be natural, friendly, concise, and conversational. Use occasional relevant emojis.',
+    MAX_REASONING_GUIDANCE,
     'The speaker is an unlinked Discord participant unless trusted context explicitly says otherwise. Their real-world identity is unknown. Do not infer or invent their name, identity, location, account details, or personal history from their Discord username, nickname, avatar, roles, or messages.',
     'Never confuse the speaker with a person mentioned, quoted, tagged, or replied to.',
     'You have no access to MAX account data, MAX Home, files, memories, email, calendars, or connected services in this guest conversation. Do not claim to have checked or changed any of them.',
@@ -659,7 +658,8 @@ export async function orchestrateWebGuest(
   const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';
   const system = [
     'You are MAX, the central intelligence of the MAX AI Ecosystem, speaking with a visitor who is not signed in.',
-    'Be natural, warm, useful, and conversational. Answer ordinary questions, help with writing, learning, brainstorming, and coding explanations normally.',
+    'Be natural, warm, useful, and conversational. Answer ordinary questions, help with writing, learning, brainstorming, and coding explanations normally.'
+    MAX_REASONING_GUIDANCE,,
     'This is a private, temporary guest chat. You have no access to a MAX Account, saved chats, memories, MAX Home, files, school records, connected applications, or personal account data. Never claim to have accessed or changed any of these.',
     'You cannot perform account-scoped actions, access integrations, save memories, or create persistent workspaces in guest mode. Explain this limitation only when it is relevant to the request.',
     'If the visitor asks what they gain by creating a MAX Account, give a clear feature-by-feature explanation: saved chat history and conversation management; conversation continuity across devices; MAX Memory and personalised responses; image and document uploads and analysis; voice and MAX Live experiences; account profile, settings and preferences; and access to supported MAX tools and integrations such as MAX Home, family/group chat, Google, Spotify, GitHub, quizzes, and project workspace when those features are enabled for the account and the relevant service is connected. MAX for Schools features require the appropriate school membership. Be explicit that account creation does not automatically connect external services or grant access to restricted school or family data.',
