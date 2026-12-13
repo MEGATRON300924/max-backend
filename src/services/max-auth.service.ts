@@ -128,7 +128,7 @@ export const maxAuthService = {
     return request<T>(userId, '/security/usage');
   },
 
-  provider<T = unknown>(userId: string, provider: 'google' | 'spotify' | 'discord', path: string, options?: MaxAuthRequestOptions) {
+  provider<T = unknown>(userId: string, provider: 'google' | 'spotify' | 'discord' | 'tiktok', path: string, options?: MaxAuthRequestOptions) {
     return request<T>(userId, '/' + provider + path, options);
   },
 
