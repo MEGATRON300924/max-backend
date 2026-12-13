@@ -56,9 +56,11 @@ function geminiCredentials(profile: GeminiModelProfile = 'general'): GeminiCrede
     env.GEMINI_GENERAL_SECONDARY_API_KEY && env.GEMINI_GENERAL_SECONDARY_MODEL ? { apiKey: env.GEMINI_GENERAL_SECONDARY_API_KEY, model: env.GEMINI_GENERAL_SECONDARY_MODEL, label: 'general-secondary' } : null,
     env.GEMINI_GENERAL_TERTIARY_API_KEY && env.GEMINI_GENERAL_TERTIARY_MODEL ? { apiKey: env.GEMINI_GENERAL_TERTIARY_API_KEY, model: env.GEMINI_GENERAL_TERTIARY_MODEL, label: 'general-tertiary' } : null
   ] : profile === 'student' ? [
-    env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'student' } : null
+    env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'student' } : null,
+    env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'student-general-fallback' } : null
   ] : [
-    env.GEMINI_TERTIARY_API_KEY ? { apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL, label: 'code' } : null
+    env.GEMINI_TERTIARY_API_KEY ? { apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL, label: 'code' } : null,
+    env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'code-general-fallback' } : null
   ];
   const seen = new Set<string>();
   return configured.filter((item): item is GeminiCredential => {
@@ -135,7 +137,8 @@ function geminiRequestBody(
 
 async function postGeminiInteraction(body: Record<string, unknown>, profile: GeminiModelProfile = 'general', preferredModel?: string) {
   const available = geminiCredentials(profile);
-  const credentials = preferredModel ? available.filter((credential) => credential.model === preferredModel) : available;
+  const preferredIndex = preferredModel ? available.findIndex((credential) => credential.model === preferredModel) : -1;
+  const credentials = preferredIndex >= 0 ? available.slice(preferredIndex) : available;
   if (!credentials.length) {
     if (preferredModel) throw new ApiError(503, 'AI_MODEL_SESSION_UNAVAILABLE', 'The model that started this response is no longer configured. Please start a new message.');
     throw new ApiError(503, 'AI_MODEL_NOT_CONFIGURED', `The MAX ${profile} model is not configured.`);
@@ -283,7 +286,8 @@ async function streamGemini(
   preferredModel?: string
 ): Promise<StreamResult> {
   const available = geminiCredentials(profile);
-  const credentials = preferredModel ? available.filter((credential) => credential.model === preferredModel) : available;
+  const preferredIndex = preferredModel ? available.findIndex((credential) => credential.model === preferredModel) : -1;
+  const credentials = preferredIndex >= 0 ? available.slice(preferredIndex) : available;
   if (!credentials.length) {
     if (preferredModel) throw new ApiError(503, 'AI_MODEL_SESSION_UNAVAILABLE', 'The model that started this response is no longer configured. Please start a new message.');
     throw new ApiError(503, 'AI_MODEL_NOT_CONFIGURED', `The MAX ${profile} model is not configured.`);
