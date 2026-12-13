@@ -2,21 +2,6 @@ import { maxAuthService } from './max-auth.service.js';
 import { maxAuthSpotifyRequest } from './max-auth-spotify.service.js';
 import { maxAuthGoogleRequest } from './max-auth-google.service.js';
 
-function asRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
-/** Only an explicit MAX Auth opt-in permits persistent cross-service interest signals. */
-export function isInterestProfileConsentEnabled(profile: unknown): boolean {
-  const profileRecord = asRecord(profile);
-  const preferences = asRecord(profileRecord.preferences);
-  const personalization = asRecord(preferences.personalization);
-  const interestProfile = asRecord(personalization.interestProfile);
-  return interestProfile.enabled === true;
-}
-
 type PersonalizationSnapshot = {
   version?: number;
   childSafety?: {
@@ -42,6 +27,21 @@ type PersonalizationSnapshot = {
   };
   connectedAccounts?: Array<{ provider: string; connected: boolean; scopes?: string[]; tokenExpiresAt?: string | null }>;
 };
+
+function asPreferenceRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+/** Only an explicit MAX Auth opt-in permits persistent cross-service interest signals. */
+export function isInterestProfileConsentEnabled(profile: unknown): boolean {
+  const profileRecord = asPreferenceRecord(profile);
+  const preferences = asPreferenceRecord(profileRecord.preferences);
+  const personalization = asPreferenceRecord(preferences.personalization);
+  const interestProfile = asPreferenceRecord(personalization.interestProfile);
+  return interestProfile.enabled === true;
+}
 
 async function persistServiceSignals(userId: string, provider: string, signals: Record<string, unknown>, consentEnabled: boolean) {
   if (!consentEnabled) return;
@@ -126,7 +126,7 @@ export async function getPersonalizationContext(userId: string, intent: string) 
           upcomingEventCount: events.length,
           lastSyncedAt: new Date().toISOString()
         }
-      });
+      }, interestProfileConsentEnabled);
     } catch {
       context.googleCalendar = null;
     }
