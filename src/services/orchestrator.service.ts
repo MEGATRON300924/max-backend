@@ -441,7 +441,9 @@ async function processToolCalls(
   functionCalls: Array<{ id: string; name: string; args: Record<string, unknown> }>,
   executed: string[],
   confirmations: Confirmation[],
-  onActivity?: (activity: ActivityUpdate) => void
+  onActivity?: (activity: ActivityUpdate) => void,
+  modelProfile: GeminiModelProfile = 'general',
+  model?: string
 ) {
   const functionResults: Array<{ name: string; callId: string; result: unknown }> = [];
 
@@ -517,7 +519,9 @@ async function processToolCalls(
       const pending = await createPendingAction(user.id, tool.name, pendingArgs, {
         conversationId,
         interactionId,
-        callId: call.id
+        callId: call.id,
+        modelProfile,
+        model
       });
       if (isGithubTool) {
         onActivity?.({
@@ -625,7 +629,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
       return { ...result, executed, confirmations, connections, interactionId };
     }
 
-    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, undefined, modelProfile, result.model);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
@@ -770,7 +774,7 @@ export async function orchestrateWebGuest(
 
 export async function continueAfterConfirmation(
   user: UserContext,
-  action: { conversationId: string; interactionId: string; callId: string; toolName: string; modelProfile?: GeminiModelProfile },
+  action: { conversationId: string; interactionId: string; callId: string; toolName: string; modelProfile?: GeminiModelProfile; model?: string },
   result: unknown
 ): Promise<OrchestrationResult> {
   const memories = await getContext(user);
@@ -784,7 +788,8 @@ export async function continueAfterConfirmation(
     [{ name: functionName, callId: action.callId, result }],
     getGeminiTools(intent),
     system,
-    action.modelProfile ?? 'general'
+    action.modelProfile ?? 'general',
+    action.model
   );
 
   if (continued.functionCalls.length) {
@@ -884,7 +889,7 @@ export async function orchestrateStream(
     }
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
-    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, onActivity);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, onActivity, modelProfile, interaction.model);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
