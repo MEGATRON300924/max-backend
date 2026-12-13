@@ -39,8 +39,8 @@ describe('normalizeTikTokCreatorContext', () => {
       { videos: [{ title: 't'.repeat(500), video_description: 'd'.repeat(1200) }] }
     );
 
-    expect(result.ownVideos[0].title).toHaveLength(300);
-    expect(result.ownVideos[0].description).toHaveLength(800);
+    expect(result.ownVideos[0]?.title).toHaveLength(300);
+    expect(result.ownVideos[0]?.description).toHaveLength(800);
     expect(result.creatorVideoTitles[0]).toHaveLength(300);
   });
 
