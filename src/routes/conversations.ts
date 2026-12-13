@@ -14,6 +14,7 @@ import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
 import { createUserMessageWithinAllowance } from '../services/message-limits.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage, type MaxCodeUsageReservation } from '../services/max-code-usage.service.js';
+import { resolveModelProfile } from '../services/model-routing.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
 const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100) });
@@ -108,27 +109,6 @@ async function getUser(req: AuthenticatedRequest) {
   return { ...user, deviceId, scopes, isPlatformAdmin, authAccessToken: accessToken, tier: req.auth?.tier, isSimulator: false, simulation: undefined, simulationContext: '' };
 }
 
-async function shouldUseStudentModel(user: Awaited<ReturnType<typeof getUser>>, req: AuthenticatedRequest): Promise<boolean> {
-  // The personal MAX Student subscription is an entitlement. School access is
-  // independently derived from an active STUDENT membership in the selected,
-  // active school; a client-supplied role is never trusted.
-  if (String(user.tier || '').toUpperCase() === 'STUDENT') return true;
-  const requestedSchoolId = req.header('x-max-school-id');
-  if (!requestedSchoolId || !user.authSubject) return false;
-  const parsedSchoolId = z.string().uuid().safeParse(requestedSchoolId);
-  if (!parsedSchoolId.success) throw new ApiError(400, 'INVALID_SCHOOL_CONTEXT', 'The selected school context is invalid.');
-  const membership = await prisma.schoolMembership.findFirst({
-    where: {
-      schoolId: parsedSchoolId.data,
-      authSubject: user.authSubject,
-      status: 'ACTIVE',
-      role: 'STUDENT',
-      school: { status: 'ACTIVE' }
-    },
-    select: { id: true }
-  });
-  return Boolean(membership);
-}
 
 async function resolveSchoolChatContext(req: AuthenticatedRequest): Promise<string> {
   const requestedSchoolId = req.header('x-max-school-id');
@@ -789,7 +769,8 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
     const schoolContext = await resolveSchoolChatContext(req);
-    const studentMode = !input.codingMode && await shouldUseStudentModel(user, req);
+    const modelProfile = await resolveModelProfile(user, req.header('x-max-school-id'), input.codingMode);
+    const studentMode = modelProfile === 'student';
     const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, user.simulationContext || ''].filter(Boolean).join('\\n\\n'), { codingMode: input.codingMode, studentMode });
     const assistantMessage = await prisma.message.create({
       data: {
