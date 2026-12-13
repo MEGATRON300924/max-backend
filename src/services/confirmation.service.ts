@@ -32,7 +32,28 @@ type PendingActionContext = {
   conversationId: string;
   interactionId: string;
   callId: string;
+  modelProfile?: 'general' | 'student' | 'code';
+  model?: string;
 };
+
+const MODEL_PROFILE_KEY = '__maxModelProfile';
+const MODEL_NAME_KEY = '__maxModel';
+
+function unpackPendingAction<T extends { arguments: unknown }>(action: T) {
+  const stored = action.arguments && typeof action.arguments === 'object' && !Array.isArray(action.arguments)
+    ? { ...(action.arguments as Record<string, unknown>) }
+    : {};
+  const profile = stored[MODEL_PROFILE_KEY];
+  const model = stored[MODEL_NAME_KEY];
+  delete stored[MODEL_PROFILE_KEY];
+  delete stored[MODEL_NAME_KEY];
+  return {
+    ...action,
+    arguments: stored,
+    modelProfile: (profile === 'student' || profile === 'code' ? profile : 'general') as 'general' | 'student' | 'code',
+    model: typeof model === 'string' && model ? model : undefined
+  };
+}
 
 function formatDateTime(value: unknown) {
   if (typeof value !== 'string') return null;
@@ -104,7 +125,7 @@ export async function createPendingAction(
       interactionId: context.interactionId,
       callId: context.callId,
       toolName,
-      arguments: JSON.parse(JSON.stringify(argumentsValue)),
+      arguments: JSON.parse(JSON.stringify({ ...argumentsValue, [MODEL_PROFILE_KEY]: context.modelProfile ?? 'general', [MODEL_NAME_KEY]: context.model ?? null })),
       expiresAt
     },
     select: actionSelect
@@ -120,7 +141,7 @@ export async function createPendingAction(
     metadata: { toolName, conversationId: context.conversationId }
   });
 
-  return { ...action, confirmationSummary: formatConfirmationSummary(toolName, argumentsValue) };
+  return { ...unpackPendingAction(action), confirmationSummary: formatConfirmationSummary(toolName, argumentsValue) };
 }
 
 export async function getPendingAction(userId: string, actionId: string) {
@@ -145,9 +166,10 @@ export async function getPendingAction(userId: string, actionId: string) {
     throw new ApiError(410, 'CONFIRMATION_EXPIRED', 'Confirmation request has expired');
   }
 
+  const unpacked = unpackPendingAction(action);
   return {
-    ...action,
-    confirmationSummary: formatConfirmationSummary(action.toolName, action.arguments as Record<string, unknown>)
+    ...unpacked,
+    confirmationSummary: formatConfirmationSummary(action.toolName, unpacked.arguments as Record<string, unknown>)
   };
 }
 
@@ -178,8 +200,8 @@ export async function confirmPendingAction(userId: string, actionId: string) {
     metadata: { toolName: action.toolName }
   });
   return {
-    ...result,
-    confirmationSummary: formatConfirmationSummary(result.toolName, result.arguments as Record<string, unknown>)
+    ...unpackPendingAction(result),
+    confirmationSummary: formatConfirmationSummary(result.toolName, action.arguments as Record<string, unknown>)
   };
 }
 
@@ -236,7 +258,7 @@ export async function executeConfirmedAction(userId: string, authSubject: string
       metadata: { toolName: action.toolName, durationMs: Date.now() - startedAt }
     });
 
-    return { action: completed, result };
+    return { action: { ...unpackPendingAction(completed), modelProfile: action.modelProfile, model: action.model, arguments: action.arguments }, result };
   } catch (error) {
     await prisma.pendingAction.update({
       where: { id: action.id },

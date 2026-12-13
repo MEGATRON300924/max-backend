@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma.js';
-import { continueGeminiInteraction, generateGeminiResponseWithTools, streamGeminiInteraction, streamGeminiResponseWithTools, type ChatTurn } from './ai.service.js';
+import { continueGeminiInteraction, generateGeminiResponseWithTools, streamGeminiInteraction, streamGeminiResponseWithTools, type ChatTurn, type GeminiModelProfile } from './ai.service.js';
 import { createPendingAction } from './confirmation.service.js';
 import { executeTool, getGeminiTools, getGoogleCalendarEventForConfirmation, resolveGeminiTool, validateToolInput } from './tools.service.js';
 import { getPersonalizationContext } from './personalization.service.js';
@@ -96,7 +96,8 @@ const MAX_MENTION_INTENTS: Record<string, string> = {
   tv: 'tv',
   maxhotels: 'hotels',
   hotels: 'hotels',
-  google: 'google'
+  google: 'google',
+  tiktok: 'tiktok'
 };
 
 function getExplicitMaxTargets(content: string): string[] {
@@ -123,6 +124,7 @@ function buildMentionRoutingContext(targets: string[]): string {
     'For @maxbrowser: use browser_search and browser_open for web research.',
     'For @maxhotels: use the hotels tools and respect the authenticated business scope.',
     'For @google: use the relevant connected Google tools.',
+    'For @tiktok: use only TikTok profile and own-video context supplied by MAX Auth. The current connection does not expose liked videos, watch history, or the For You feed; never claim to know those preferences.',
     'For @maxstudio: use studio_generate for supported creative generation.',
     'For @maxtv: use tv_search or tv_assistant as appropriate.',
     'Never claim an integration is connected, an operation completed, or data retrieved unless a registered tool confirms it.'
@@ -143,6 +145,7 @@ function classifyIntent(content: string) {
   }
   const value = content.toLowerCase();
   // Named account/product context takes priority over generic nouns such as 'device'.
+  if (/\b(tiktok|my tiktok|tiktok profile|my tiktok videos|videos i posted on tiktok)\b/.test(value)) return 'tiktok';
   if (/\b(max auth|my max account|account devices|devices on my account|logged[- ]in devices|active sessions|login history)\b/.test(value)) return 'account';
   if (/\b(github|git hub|repositories|repository|repos?\b|pull requests?|github actions|codebase)\b/.test(value)) return 'github';
   if (/\b(code|coding|programming|script|function|bug|debug|refactor|compile|implement|source code)\b/.test(value)
@@ -441,7 +444,9 @@ async function processToolCalls(
   functionCalls: Array<{ id: string; name: string; args: Record<string, unknown> }>,
   executed: string[],
   confirmations: Confirmation[],
-  onActivity?: (activity: ActivityUpdate) => void
+  onActivity?: (activity: ActivityUpdate) => void,
+  modelProfile: GeminiModelProfile = 'general',
+  model?: string
 ) {
   const functionResults: Array<{ name: string; callId: string; result: unknown }> = [];
 
@@ -517,7 +522,9 @@ async function processToolCalls(
       const pending = await createPendingAction(user.id, tool.name, pendingArgs, {
         conversationId,
         interactionId,
-        callId: call.id
+        callId: call.id,
+        modelProfile,
+        model
       });
       if (isGithubTool) {
         onActivity?.({
@@ -608,12 +615,12 @@ async function processToolCalls(
   return functionResults;
 }
 
-async function runToolLoop(user: UserContext, conversationId: string, turns: ChatTurn[], system: string, intent = 'general') {
+async function runToolLoop(user: UserContext, conversationId: string, turns: ChatTurn[], system: string, intent = 'general', modelProfile: GeminiModelProfile = 'general') {
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
-  let result = await generateGeminiResponseWithTools(turns, tools, system);
+  let result = await generateGeminiResponseWithTools(turns, tools, system, undefined, modelProfile);
   let interactionId = result.interactionId;
 
   if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
@@ -625,14 +632,14 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
       return { ...result, executed, confirmations, connections, interactionId };
     }
 
-    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, undefined, modelProfile, result.model);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
         connections.push({ provider: value.provider, authorizationUrl: value.authorizationUrl });
       }
     }
-    result = await continueGeminiInteraction(interactionId, functionResults, tools, system);
+    result = await continueGeminiInteraction(interactionId, functionResults, tools, system, modelProfile, result.model);
     interactionId = result.interactionId;
     if (!interactionId) throw new Error('Gemini continuation did not return an interaction identifier');
   }
@@ -658,7 +665,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
   };
 }
 
-export async function orchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext?: string, options: { codingMode?: boolean } = {}): Promise<OrchestrationResult> {
+export async function orchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext?: string, options: { codingMode?: boolean; studentMode?: boolean } = {}): Promise<OrchestrationResult> {
   const explicitConnectionProvider = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnectionProvider) {
     return createIntegrationConnectionResult(user, explicitConnectionProvider, 'connect');
@@ -667,6 +674,7 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   const intent = classifyIntent(latestContent);
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
+  const modelProfile: GeminiModelProfile = options.codingMode ? 'code' : options.studentMode ? 'student' : 'general';
   const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';
   const maxCodeInstructions = options.codingMode ? [
     '[MAX CODE MODE — CODING-FOCUSED ASSISTANCE]',
@@ -675,8 +683,14 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   ].join('\\n') : '';
   const familyRouting = intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '';
   const schoolContext = await getSchoolLearningContext(user);
-  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
-  const generated = await runToolLoop(user, conversationId, turns, system, intent);
+  const studentInstructions = options.studentMode ? [
+    '[MAX STUDENT MODE — ADAPTIVE LEARNING]',
+    'Teach for understanding. Adapt explanations to the learner’s level, use clear examples and scaffolded steps, check understanding, and identify misconceptions.',
+    'For homework or assessed work, guide the learner through the reasoning rather than simply supplying a submission-ready answer. Give hints first when appropriate, then explain the solution when the learner is ready.',
+    'Use verified school context only when it is present. Never invent curriculum requirements, grades, teacher instructions or school records.'
+  ].join('\\n') : '';
+  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
+  const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile);
   return {
     text: generated.text,
     provider: generated.provider,
@@ -763,7 +777,7 @@ export async function orchestrateWebGuest(
 
 export async function continueAfterConfirmation(
   user: UserContext,
-  action: { conversationId: string; interactionId: string; callId: string; toolName: string },
+  action: { conversationId: string; interactionId: string; callId: string; toolName: string; modelProfile?: GeminiModelProfile; model?: string },
   result: unknown
 ): Promise<OrchestrationResult> {
   const memories = await getContext(user);
@@ -776,7 +790,9 @@ export async function continueAfterConfirmation(
     action.interactionId,
     [{ name: functionName, callId: action.callId, result }],
     getGeminiTools(intent),
-    system
+    system,
+    action.modelProfile ?? 'general',
+    action.model
   );
 
   if (continued.functionCalls.length) {
@@ -804,7 +820,7 @@ export async function orchestrateStream(
   onText: (text: string) => void,
   onActivity?: (activity: ActivityUpdate) => void,
   additionalSystemContext?: string,
-  options: { codingMode?: boolean } = {}
+  options: { codingMode?: boolean; studentMode?: boolean } = {}
 ): Promise<OrchestrationResult> {
   const explicitConnectionProvider = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnectionProvider) {
@@ -829,6 +845,7 @@ export async function orchestrateStream(
   } else {
     onActivity?.({ kind: 'thinking', label: 'Thinking' });
   }
+  const modelProfile: GeminiModelProfile = options.codingMode ? 'code' : options.studentMode ? 'student' : 'general';
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
   const schoolContext = await getSchoolLearningContext(user);
@@ -844,12 +861,18 @@ export async function orchestrateStream(
     'Prefer complete, directly usable code blocks with filenames when the user is asking for implementation. Explain important integration points and tests without burying the answer in generic commentary.',
     'The request has passed server-side Max Code entitlement and monthly usage checks. Do not claim that Max Code grants capabilities outside the bounded product scope described above.'
   ].join('\n') : '';
-  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
+  const studentInstructions = options.studentMode ? [
+    '[MAX STUDENT MODE — ADAPTIVE LEARNING]',
+    'Teach for understanding. Adapt explanations to the learner’s level, use clear examples and scaffolded steps, check understanding, and identify misconceptions.',
+    'For homework or assessed work, guide the learner through the reasoning rather than simply supplying a submission-ready answer. Give hints first when appropriate, then explain the solution when the learner is ready.',
+    'Use verified school context only when it is present. Never invent curriculum requirements, grades, teacher instructions or school records.'
+  ].join('\\n') : '';
+  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
-  let interaction = await streamGeminiResponseWithTools(turns, tools, system, onText);
+  let interaction = await streamGeminiResponseWithTools(turns, tools, system, onText, modelProfile);
   let interactionId = interaction.interactionId;
   let fullText = interaction.text;
 
@@ -869,14 +892,14 @@ export async function orchestrateStream(
     }
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
-    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, onActivity);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, onActivity, modelProfile, interaction.model);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
         connections.push({ provider: value.provider, authorizationUrl: value.authorizationUrl });
       }
     }
-    interaction = await streamGeminiInteraction(interactionId, functionResults, tools, system, onText);
+    interaction = await streamGeminiInteraction(interactionId, functionResults, tools, system, onText, modelProfile, interaction.model);
     interactionId = interaction.interactionId;
     fullText += interaction.text;
   }

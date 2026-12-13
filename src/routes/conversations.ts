@@ -14,6 +14,7 @@ import { logger } from '../config/logger.js';
 import { env } from '../config/env.js';
 import { createUserMessageWithinAllowance } from '../services/message-limits.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage, type MaxCodeUsageReservation } from '../services/max-code-usage.service.js';
+import { resolveModelProfile } from '../services/model-routing.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
 const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100) });
@@ -107,6 +108,7 @@ async function getUser(req: AuthenticatedRequest) {
   if (deviceId) await assertDeviceForUser(user.id, deviceId);
   return { ...user, deviceId, scopes, isPlatformAdmin, authAccessToken: accessToken, tier: req.auth?.tier, isSimulator: false, simulation: undefined, simulationContext: '' };
 }
+
 
 async function resolveSchoolChatContext(req: AuthenticatedRequest): Promise<string> {
   const requestedSchoolId = req.header('x-max-school-id');
@@ -767,7 +769,9 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
     const schoolContext = await resolveSchoolChatContext(req);
-    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, user.simulationContext || ''].filter(Boolean).join('\\n\\n'), { codingMode: input.codingMode });
+    const modelProfile = await resolveModelProfile(user, req.header('x-max-school-id'), input.codingMode);
+    const studentMode = modelProfile === 'student';
+    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, user.simulationContext || ''].filter(Boolean).join('\\n\\n'), { codingMode: input.codingMode, studentMode });
     const assistantMessage = await prisma.message.create({
       data: {
         conversationId: conversation.id,
@@ -850,6 +854,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     ]);
 
     const schoolContext = await resolveSchoolChatContext(req);
+    const modelProfile = await resolveModelProfile(user, req.header('x-max-school-id'), input.codingMode);
+    const studentMode = modelProfile === 'student';
 
     res.status(200);
     res.setHeader('content-type', 'text/event-stream');
@@ -871,7 +877,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
         res.write(`event: activity\ndata: ${JSON.stringify(activity)}\n\n`);
       },
       [clientPlatformMetadata(req, religionContext), schoolContext].filter(Boolean).join('\\n\\n'),
-      { codingMode: input.codingMode }
+      { codingMode: input.codingMode, studentMode }
     );
 
     const assistantMessage = await prisma.message.create({

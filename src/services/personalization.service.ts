@@ -1,5 +1,4 @@
-import { env } from '../config/env.js';
-import { ApiError } from '../middleware/errors.js';
+import { maxAuthService } from './max-auth.service.js';
 import { maxAuthSpotifyRequest } from './max-auth-spotify.service.js';
 import { maxAuthGoogleRequest } from './max-auth-google.service.js';
 
@@ -29,37 +28,14 @@ type PersonalizationSnapshot = {
   connectedAccounts?: Array<{ provider: string; connected: boolean; scopes?: string[]; tokenExpiresAt?: string | null }>;
 };
 
-async function maxAuthRequest<T = unknown>(userId: string, path: string, init: RequestInit = {}): Promise<T> {
-  if (!env.MAX_AUTH_SERVICE_TOKEN) {
-    throw new ApiError(503, 'MAX_AUTH_SERVICE_NOT_CONFIGURED', 'MAX Auth service integration is not configured');
-  }
-
-  const url = env.MAX_AUTH_INTERNAL_URL.replace(/\/$/, '') + path;
-  const response = await fetch(url, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      'X-MAX-Auth-Service-Token': env.MAX_AUTH_SERVICE_TOKEN,
-      'X-MAX-User-Id': userId,
-      ...(init.headers ?? {})
-    }
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new ApiError(response.status, body?.error?.code || body?.code || 'MAX_AUTH_PERSONALIZATION_ERROR', body?.error?.message || body?.message || 'MAX Auth personalization request failed');
-  }
-  return (body?.data ?? body) as T;
-}
-
 async function persistServiceSignals(userId: string, provider: string, signals: Record<string, unknown>) {
   try {
-    await maxAuthRequest(userId, '/users/' + encodeURIComponent(userId) + '/personalization/services/' + encodeURIComponent(provider), {
+    await maxAuthService.request(userId, '/personalization/services/' + encodeURIComponent(provider), {
       method: 'PATCH',
-      body: JSON.stringify(signals)
+      body: signals
     });
   } catch {
-    // Personalization persistence is best-effort and must never block the user's request.
+    // Signal persistence is best-effort and must never block the user's request.
   }
 }
 
@@ -68,7 +44,7 @@ function connected(snapshot: PersonalizationSnapshot, provider: string) {
 }
 
 export async function getMaxAuthPersonalizationSnapshot(userId: string) {
-  const snapshot = await maxAuthRequest<{ snapshot: PersonalizationSnapshot }>(userId, '/users/' + encodeURIComponent(userId) + '/personalization');
+  const snapshot = await maxAuthService.personalization<{ snapshot: PersonalizationSnapshot }>(userId);
   return snapshot.snapshot ?? snapshot;
 }
 
@@ -155,6 +131,39 @@ export async function getPersonalizationContext(userId: string, intent: string) 
       });
     } catch {
       context.youtube = null;
+    }
+  }
+
+  if (intent === 'tiktok' && connected(base, 'TIKTOK')) {
+    const [profileResult, videosResult] = await Promise.allSettled([
+      maxAuthService.provider<any>(userId, 'tiktok', '/me'),
+      maxAuthService.provider<any>(userId, 'tiktok', '/videos')
+    ]);
+    const profilePayload = profileResult.status === 'fulfilled' ? profileResult.value : null;
+    const videosPayload = videosResult.status === 'fulfilled' ? videosResult.value : null;
+    const profile = profilePayload?.profile ?? profilePayload?.data?.user ?? profilePayload?.user ?? null;
+    const videos = Array.isArray(videosPayload?.videos) ? videosPayload.videos
+      : Array.isArray(videosPayload?.data?.videos) ? videosPayload.data.videos
+      : [];
+    context.tiktok = {
+      profile,
+      ownVideos: videos.slice(0, 20).map((video: any) => ({
+        title: typeof video.title === 'string' ? video.title.slice(0, 300) : null,
+        description: typeof video.video_description === 'string' ? video.video_description.slice(0, 800) : null,
+        createdAt: video.create_time ?? null,
+        durationSeconds: video.duration ?? null
+      })),
+      dataScope: {
+        available: ['basic profile information', 'the account holder’s own videos'],
+        unavailable: ['liked videos', 'watch history', 'For You feed activity'],
+        interpretation: 'Own-video content is a creator signal, not proof that the account holder likes, watches, or endorses every topic shown.'
+      }
+    };
+    if (videosResult.status === 'fulfilled') {
+      void persistServiceSignals(userId, 'TIKTOK', {
+        creatorVideoTitles: videos.slice(0, 20).map((video: any) => video?.title).filter((title: unknown): title is string => typeof title === 'string').slice(0, 20),
+        lastSyncedAt: new Date().toISOString()
+      });
     }
   }
 
