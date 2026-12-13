@@ -1,5 +1,4 @@
-import { env } from '../config/env.js';
-import { ApiError } from '../middleware/errors.js';
+import { maxAuthService } from './max-auth.service.js';
 import { maxAuthSpotifyRequest } from './max-auth-spotify.service.js';
 import { maxAuthGoogleRequest } from './max-auth-google.service.js';
 
@@ -29,37 +28,14 @@ type PersonalizationSnapshot = {
   connectedAccounts?: Array<{ provider: string; connected: boolean; scopes?: string[]; tokenExpiresAt?: string | null }>;
 };
 
-async function maxAuthRequest<T = unknown>(userId: string, path: string, init: RequestInit = {}): Promise<T> {
-  if (!env.MAX_AUTH_SERVICE_TOKEN) {
-    throw new ApiError(503, 'MAX_AUTH_SERVICE_NOT_CONFIGURED', 'MAX Auth service integration is not configured');
-  }
-
-  const url = env.MAX_AUTH_INTERNAL_URL.replace(/\/$/, '') + path;
-  const response = await fetch(url, {
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      'X-MAX-Auth-Service-Token': env.MAX_AUTH_SERVICE_TOKEN,
-      'X-MAX-User-Id': userId,
-      ...(init.headers ?? {})
-    }
-  });
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new ApiError(response.status, body?.error?.code || body?.code || 'MAX_AUTH_PERSONALIZATION_ERROR', body?.error?.message || body?.message || 'MAX Auth personalization request failed');
-  }
-  return (body?.data ?? body) as T;
-}
-
 async function persistServiceSignals(userId: string, provider: string, signals: Record<string, unknown>) {
   try {
-    await maxAuthRequest(userId, '/users/' + encodeURIComponent(userId) + '/personalization/services/' + encodeURIComponent(provider), {
+    await maxAuthService.request(userId, '/personalization/services/' + encodeURIComponent(provider), {
       method: 'PATCH',
-      body: JSON.stringify(signals)
+      body: signals
     });
   } catch {
-    // Personalization persistence is best-effort and must never block the user's request.
+    // Signal persistence is best-effort and must never block the user's request.
   }
 }
 
@@ -68,7 +44,7 @@ function connected(snapshot: PersonalizationSnapshot, provider: string) {
 }
 
 export async function getMaxAuthPersonalizationSnapshot(userId: string) {
-  const snapshot = await maxAuthRequest<{ snapshot: PersonalizationSnapshot }>(userId, '/users/' + encodeURIComponent(userId) + '/personalization');
+  const snapshot = await maxAuthService.personalization<{ snapshot: PersonalizationSnapshot }>(userId);
   return snapshot.snapshot ?? snapshot;
 }
 
