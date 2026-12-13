@@ -667,7 +667,6 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   const intent = classifyIntent(latestContent);
   const memories = await getContext(user);
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
-  const schoolContext = await getSchoolLearningContext(user);
   const healthSafetyInstructions = isHealthRelatedRequest(latestContent) ? HEALTH_SAFETY_INSTRUCTIONS : '';
   const maxCodeInstructions = options.codingMode ? [
     '[MAX CODE MODE — CODING-FOCUSED ASSISTANCE]',
