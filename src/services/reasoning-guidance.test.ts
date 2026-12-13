@@ -25,5 +25,8 @@ describe('MAX_REASONING_GUIDANCE', () => {
     expect(MAX_REASONING_GUIDANCE).toContain('Think ahead before choosing an approach');
     expect(MAX_REASONING_GUIDANCE).toContain('not agreeable by default');
     expect(MAX_REASONING_GUIDANCE).toContain('Do not expose hidden chain-of-thought');
+    expect(MAX_REASONING_GUIDANCE).toContain('do not merely copy, paste, or lightly reword');
+    expect(MAX_REASONING_GUIDANCE).toContain('For business and professional work');
+    expect(MAX_REASONING_GUIDANCE).toContain('act as a patient, rigorous tutor');
   });
 });
