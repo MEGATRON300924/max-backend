@@ -50,7 +50,7 @@ function unpackPendingAction<T extends { arguments: unknown }>(action: T) {
   return {
     ...action,
     arguments: stored,
-    modelProfile: profile === 'student' || profile === 'code' ? profile : 'general',
+    modelProfile: (profile === 'student' || profile === 'code' ? profile : 'general') as 'general' | 'student' | 'code',
     model: typeof model === 'string' && model ? model : undefined
   };
 }
