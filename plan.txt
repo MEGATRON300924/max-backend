@@ -1137,6 +1137,12 @@ MAX Backend Google Contacts expansion (2026-12-10): Added assistant tools for pa
 - Added image-content prompt-injection guidance and rules against invented visual details, identity/sensitive-trait inference and medical diagnosis.
 - Added tests for fallback input preservation and non-retryable provider errors.
 - No new dependencies, storage, database changes or deployment.
+## MAX Student 2.0 — adaptive tutoring foundation (2026-12-14)
+- Added a reusable adaptive teaching loop: explain, demonstrate, guided attempt and optional independent check.
+- Added misconception-aware feedback and progressive hints, while still answering direct questions without forcing quizzes.
+- Added cautious mastery language, retrieval-practice/spaced-review guidance and explicit limits on claiming reminders or stored progress.
+- Guidance adapts to evidence in the conversation and stated accessibility/language preferences; it does not infer age, intelligence or curriculum.
+- No new learner data collection, persistent progress schema, reminder creation or deployment.
 ## MAX Agent Intelligence — execution guardrails v1 (2026-12-14)
 - Added a per-user-turn budget of 12 unique model-issued tool calls across all tool rounds.
 - Identical tool name + canonicalised arguments are rejected for the remainder of that turn, preventing duplicate connector actions and duplicate confirmation cards.
