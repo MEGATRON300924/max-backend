@@ -2,11 +2,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { ApiError } from '../middleware/errors.js';
 import { env } from '../config/env.js';
+import { maxAuthGoogleRequest } from './max-auth-google.service.js';
 
 export type CloudUploadInput = {
   originalName: string;
   mimeType: string;
   content: Buffer;
+  authSubject?: string;
 };
 
 export type CloudStoredFile = {
@@ -18,8 +20,8 @@ export type CloudStoredFile = {
 
 export interface CloudStorageProvider {
   upload(input: CloudUploadInput): Promise<CloudStoredFile>;
-  download(storageKey: string): Promise<Buffer>;
-  delete(storageKey: string): Promise<void>;
+  download(storageKey: string, authSubject?: string): Promise<Buffer>;
+  delete(storageKey: string, authSubject?: string): Promise<void>;
 }
 
 class LocalCloudProvider implements CloudStorageProvider {
@@ -124,6 +126,80 @@ class MediaFireProvider implements CloudStorageProvider {
   }
 }
 
+class GoogleDriveProvider implements CloudStorageProvider {
+  private async folder(authSubject: string): Promise<string> {
+    const query = "name = 'MAX AI Files' and mimeType = 'application/vnd.google-apps.folder' and trashed = false";
+    const listed = await maxAuthGoogleRequest<{ files?: Array<{ id?: string }> }>(authSubject, "/drive/files", { query: { q: query, pageSize: 10 } });
+    const existing = listed.files?.find((file) => typeof file.id === "string" && file.id);
+    if (existing?.id) return existing.id;
+    const created = await maxAuthGoogleRequest<{ id?: string }>(authSubject, "/drive/files", {
+      method: "POST",
+      body: { name: "MAX AI Files", mimeType: "application/vnd.google-apps.folder" }
+    });
+    if (!created.id) throw new ApiError(502, "GOOGLE_DRIVE_FOLDER_CREATE_FAILED", "Google Drive did not return the MAX AI Files folder ID");
+    return created.id;
+  }
+
+  async upload(input: CloudUploadInput): Promise<CloudStoredFile> {
+    const authSubject = input.authSubject?.trim();
+    if (!authSubject) throw new ApiError(401, "GOOGLE_DRIVE_ACCOUNT_REQUIRED", "The connected Google account could not be resolved");
+    const parentId = await this.folder(authSubject);
+    const query = new URLSearchParams({ name: safeName(input.originalName), mimeType: input.mimeType || "application/octet-stream", parentId });
+    const url = env.MAX_AUTH_INTERNAL_URL.replace(/\/$/, "") + "/users/" + encodeURIComponent(authSubject) + "/google/drive/upload?" + query.toString();
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-MAX-Auth-Service-Token": env.MAX_AUTH_SERVICE_TOKEN || "",
+          "X-MAX-User-Id": authSubject,
+          Accept: "application/json"
+        },
+        body: new Uint8Array(input.content),
+        signal: AbortSignal.timeout(45000)
+      });
+    } catch {
+      throw new ApiError(503, "GOOGLE_DRIVE_UPLOAD_UNAVAILABLE", "MAX Auth could not complete the Google Drive upload");
+    }
+    const payload = await response.json().catch(() => ({}));
+    const file = payload?.data?.file ?? payload?.file;
+    if (!response.ok || !file?.id) {
+      throw new ApiError(response.status || 502, payload?.error?.code || "GOOGLE_DRIVE_UPLOAD_FAILED", payload?.error?.message || "Google Drive upload failed");
+    }
+    return {
+      storageKey: "gdrive:" + String(file.id),
+      originalName: safeName(file.name || input.originalName),
+      mimeType: file.mimeType || input.mimeType || "application/octet-stream",
+      sizeBytes: Number(file.size || input.content.length)
+    };
+  }
+
+  async download(storageKey: string, authSubject?: string): Promise<Buffer> {
+    const subject = authSubject?.trim();
+    const fileId = storageKey.startsWith("gdrive:") ? storageKey.slice(7) : "";
+    if (!subject || !fileId) throw new ApiError(404, "GOOGLE_DRIVE_FILE_NOT_FOUND", "The stored Google Drive file could not be resolved");
+    const [folderId, result] = await Promise.all([
+      this.folder(subject),
+      maxAuthGoogleRequest<{ file?: { contentBase64?: string; parents?: string[] } }>(subject, "/drive/files/" + encodeURIComponent(fileId) + "/content")
+    ]);
+    if (!result.file?.parents?.includes(folderId)) throw new ApiError(403, "GOOGLE_DRIVE_FILE_OUTSIDE_MAX_FOLDER", "The requested file is not inside the MAX AI Files folder");
+    const encoded = result.file.contentBase64;
+    if (typeof encoded !== "string" || !encoded) throw new ApiError(502, "GOOGLE_DRIVE_DOWNLOAD_INVALID", "Google Drive returned no file content");
+    return Buffer.from(encoded, "base64");
+  }
+
+  async delete(storageKey: string, authSubject?: string): Promise<void> {
+    const subject = authSubject?.trim();
+    const fileId = storageKey.startsWith("gdrive:") ? storageKey.slice(7) : "";
+    if (!subject || !fileId) throw new ApiError(404, "GOOGLE_DRIVE_FILE_NOT_FOUND", "The stored Google Drive file could not be resolved");
+    const folderId = await this.folder(subject);
+    const metadata = await maxAuthGoogleRequest<{ file?: { parents?: string[] } }>(subject, "/drive/files/" + encodeURIComponent(fileId));
+    if (!metadata.file?.parents?.includes(folderId)) throw new ApiError(403, "GOOGLE_DRIVE_FILE_OUTSIDE_MAX_FOLDER", "The requested file is not inside the MAX AI Files folder");
+    await maxAuthGoogleRequest(subject, "/drive/files/" + encodeURIComponent(fileId), { method: "DELETE" });
+  }
+}
+
 function safeName(name: string) {
   const base = path.basename(name).replace(/[^a-zA-Z0-9._ -]/g, '_').trim();
   return (base || 'file').slice(0, 240);
@@ -139,8 +215,9 @@ class UnconfiguredCloudProvider implements CloudStorageProvider {
   async delete(_storageKey: string): Promise<void> { return this.unavailable(); }
 }
 
-export function createCloudStorageProvider(): CloudStorageProvider {
-  if (env.MAX_CLOUD_PROVIDER === 'mediafire') {
+export function createCloudStorageProvider(providerName: string = env.MAX_CLOUD_PROVIDER): CloudStorageProvider {
+  if (providerName === 'google') return new GoogleDriveProvider();
+  if (providerName === 'mediafire') {
     if (!env.MEDIAFIRE_SESSION_TOKEN) return new UnconfiguredCloudProvider();
     return new MediaFireProvider();
   }

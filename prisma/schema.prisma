@@ -207,9 +207,12 @@ model CloudFile {
   userId      String        @map("user_id") @db.Uuid
   originalName String       @map("original_name")
   storageKey  String        @unique @map("storage_key")
+  storageProvider String   @default("legacy") @map("storage_provider")
   mimeType    String        @map("mime_type")
   sizeBytes   BigInt        @map("size_bytes")
   sha256      String        @db.VarChar(64)
+  extractedText String?     @map("extracted_text")
+  expiresAt   DateTime?     @map("expires_at")
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
   user        EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
