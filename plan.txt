@@ -1137,3 +1137,11 @@ MAX Backend Google Contacts expansion (2026-12-10): Added assistant tools for pa
 - Calls are reserved before connector execution or confirmation creation. Existing confirmation policies and sequential execution remain intact.
 - Added tests for budget bounds, unique calls, canonical duplicate detection, exhausted budgets and argument-array identity.
 - No parallel execution, autonomous background agents, permission changes, connector scopes or deployment.
+## MAX Document Intelligence v1 (2026-12-14)
+- Extended authenticated MAX Cloud analysis from PDF-only to PDF, DOCX, XLSX, CSV, JSON, HTML, Markdown, XML and plain text.
+- Added bounded extraction with stable source labels (line, CSV row, DOCX paragraph, XLSX sheet/row) so answers can cite originating material.
+- Office archive extraction validates ZIP paths, compression methods, entry count, expanded size and CRC32; rejects encrypted, corrupt, unsafe or expansion-bomb archives.
+- Text documents use the configured General model credential/failover path. PDF remains on the existing Gemini multimodal route and requests page citations when identifiable.
+- Document contents are explicitly untrusted reference material. The analysis prompt prohibits following embedded instructions and fabricated citations.
+- Limits: 10 MB source document, 25 MB expanded Office archive, 150,000 extracted characters and 200 ZIP entries. Scanned PDFs depend on the multimodal model's visual/OCR capability.
+- No new dependencies, database migrations, provider scopes or deployment.
