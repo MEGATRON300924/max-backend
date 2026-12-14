@@ -81,6 +81,20 @@ export function extractDocumentText(filename: string, mimeType: string, content:
     if (!xml) throw new ApiError(415, 'DOCUMENT_DOCX_INVALID', 'DOCX document body is missing.');
     segments = xml.split(/<\/w:p>/).map(xmlText).filter(Boolean).map((text, i) => ({ source: `${filename} — paragraph ${i + 1}`, text }));
     format = 'docx';
+  } else if (ext === 'pptx' || mimeType.includes('presentationml.presentation')) {
+    if (content.subarray(0, 2).toString() !== 'PK') throw new ApiError(415, 'DOCUMENT_PPTX_INVALID', 'Invalid PPTX signature.');
+    const files = zipEntries(content);
+    const slides = [...files.entries()]
+      .filter(([name]) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+      .sort(([a], [b]) => Number(a.match(/slide(\d+)/i)?.[1] || 0) - Number(b.match(/slide(\d+)/i)?.[1] || 0));
+    for (const [name, raw] of slides.slice(0, 200)) {
+      const slideNumber = Number(name.match(/slide(\d+)/i)?.[1] || 0);
+      const xml = raw.toString('utf8');
+      const paragraphs = xml.split(/<\/a:p>/).map(xmlText).filter(Boolean);
+      if (paragraphs.length) segments.push({ source: `${filename} — slide ${slideNumber}`, text: paragraphs.join('\\n') });
+    }
+    if (!segments.length) throw new ApiError(415, 'DOCUMENT_PPTX_EMPTY', 'No readable slide text was found.');
+    format = 'pptx';
   } else if (ext === 'xlsx' || mimeType.includes('spreadsheetml.sheet')) {
     if (content.subarray(0, 2).toString() !== 'PK') throw new ApiError(415, 'DOCUMENT_XLSX_INVALID', 'Invalid XLSX signature.');
     const files = zipEntries(content), sharedXml = files.get('xl/sharedStrings.xml')?.toString('utf8') ?? '';
