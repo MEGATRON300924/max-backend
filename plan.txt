@@ -1136,6 +1136,13 @@ MAX Backend Google Contacts expansion (2026-12-10): Added assistant tools for pa
 - Added cautious mastery language, retrieval-practice/spaced-review guidance and explicit limits on claiming reminders or stored progress.
 - Guidance adapts to evidence in the conversation and stated accessibility/language preferences; it does not infer age, intelligence or curriculum.
 - No new learner data collection, persistent progress schema, reminder creation or deployment.
+## MAX Agent Intelligence — execution guardrails v1 (2026-12-14)
+- Added a per-user-turn budget of 12 unique model-issued tool calls across all tool rounds.
+- Identical tool name + canonicalised arguments are rejected for the remainder of that turn, preventing duplicate connector actions and duplicate confirmation cards.
+- Duplicate detection is independent of JSON object key order; array order remains significant.
+- Calls are reserved before connector execution or confirmation creation. Existing confirmation policies and sequential execution remain intact.
+- Added tests for budget bounds, unique calls, canonical duplicate detection, exhausted budgets and argument-array identity.
+- No parallel execution, autonomous background agents, permission changes, connector scopes or deployment.
 ## MAX Document Intelligence v1 (2026-12-14)
 - Extended authenticated MAX Cloud analysis from PDF-only to PDF, DOCX, XLSX, CSV, JSON, HTML, Markdown, XML and plain text.
 - Added bounded extraction with stable source labels (line, CSV row, DOCX paragraph, XLSX sheet/row) so answers can cite originating material.
