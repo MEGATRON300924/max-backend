@@ -4,7 +4,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { env } from '../config/env.js';
 import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
-import { cloudUsage, deleteCloudFile, listCloudFiles, readCloudFile, saveCloudFile } from '../services/cloud.service.js';
+import { cloudQuotaForTier, cloudUsage, deleteCloudFile, listCloudFiles, readCloudFile, saveCloudFile } from '../services/cloud.service.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { extractDocumentText } from '../services/document-intelligence.service.js';
 import { generateGeminiDocumentContent } from '../services/ai.service.js';
@@ -12,6 +12,11 @@ import { maxAuthService } from '../services/max-auth.service.js';
 
 const router = Router();
 router.use(requireAuth);
+
+function isPlatformAdmin(req: AuthenticatedRequest) {
+  const allowed = env.MAX_PLATFORM_ADMIN_USERNAMES.split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
+  return Boolean(req.auth?.username && allowed.includes(req.auth.username.trim().toLowerCase()));
+}
 
 async function resolveCloudTier(authSubject: string) {
   const entitlement = await maxAuthService.subscriptionEntitlements<{ tier?: string }>(authSubject);
@@ -22,7 +27,8 @@ router.get('/usage', async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = await resolveEcosystemUser(req.auth!);
     const tier = await resolveCloudTier(req.auth!.subject);
-    res.json({ data: { ...(await cloudUsage(user.id)), tier } });
+    const admin = isPlatformAdmin(req as AuthenticatedRequest);
+    res.json({ data: { ...(await cloudUsage(user.id)), tier, quotaBytes: cloudQuotaForTier(tier, admin), isPlatformAdmin: admin } });
   } catch (error) { next(error); }
 });
 
@@ -43,7 +49,7 @@ router.post('/files', async (req: AuthenticatedRequest, res, next) => {
     }).parse(req.body);
     const content = Buffer.from(body.contentBase64, 'base64');
     const tier = await resolveCloudTier(req.auth!.subject);
-    const file = await saveCloudFile(user.id, tier, req.auth!.subject, { originalName: body.filename, mimeType: body.mimeType, content });
+    const file = await saveCloudFile(user.id, tier, req.auth!.subject, { originalName: body.filename, mimeType: body.mimeType, content }, isPlatformAdmin(req as AuthenticatedRequest));
     res.status(201).json({ data: file });
   } catch (error) { next(error); }
 });
@@ -55,7 +61,7 @@ router.put('/files/upload', raw({ type: 'application/octet-stream', limit: '25mb
     const filename = z.string().trim().min(1).max(255).parse(req.query.filename);
     const mimeType = z.string().max(255).default('application/octet-stream').parse(req.query.mimeType ?? 'application/octet-stream');
     const tier = await resolveCloudTier(req.auth!.subject);
-    const file = await saveCloudFile(user.id, tier, req.auth!.subject, { originalName: filename, mimeType, content: req.body });
+    const file = await saveCloudFile(user.id, tier, req.auth!.subject, { originalName: filename, mimeType, content: req.body }, isPlatformAdmin(req));
     res.status(201).json({ data: file });
   } catch (error) { next(error); }
 });
