@@ -156,7 +156,7 @@ class GoogleDriveProvider implements CloudStorageProvider {
           "X-MAX-User-Id": authSubject,
           Accept: "application/json"
         },
-        body: input.content,
+        body: new Uint8Array(input.content),
         signal: AbortSignal.timeout(45000)
       });
     } catch {
@@ -208,7 +208,7 @@ class UnconfiguredCloudProvider implements CloudStorageProvider {
   async delete(_storageKey: string): Promise<void> { return this.unavailable(); }
 }
 
-export function createCloudStorageProvider(providerName = env.MAX_CLOUD_PROVIDER): CloudStorageProvider {
+export function createCloudStorageProvider(providerName: string = env.MAX_CLOUD_PROVIDER): CloudStorageProvider {
   if (providerName === 'google') return new GoogleDriveProvider();
   if (providerName === 'mediafire') {
     if (!env.MEDIAFIRE_SESSION_TOKEN) return new UnconfiguredCloudProvider();
