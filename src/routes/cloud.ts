@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, raw } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { env } from '../config/env.js';
@@ -8,14 +8,21 @@ import { cloudUsage, deleteCloudFile, listCloudFiles, readCloudFile, saveCloudFi
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { extractDocumentText } from '../services/document-intelligence.service.js';
 import { generateGeminiDocumentContent } from '../services/ai.service.js';
+import { maxAuthService } from '../services/max-auth.service.js';
 
 const router = Router();
 router.use(requireAuth);
 
+async function resolveCloudTier(authSubject: string) {
+  const entitlement = await maxAuthService.subscriptionEntitlements<{ tier?: string }>(authSubject);
+  return String(entitlement.tier || 'FREE').toUpperCase();
+}
+
 router.get('/usage', async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = await resolveEcosystemUser(req.auth!);
-    res.json({ data: await cloudUsage(user.id), tier: req.auth!.tier ?? 'FREE' });
+    const tier = await resolveCloudTier(req.auth!.subject);
+    res.json({ data: await cloudUsage(user.id), tier });
   } catch (error) { next(error); }
 });
 
@@ -35,7 +42,20 @@ router.post('/files', async (req: AuthenticatedRequest, res, next) => {
       contentBase64: z.string().min(1)
     }).parse(req.body);
     const content = Buffer.from(body.contentBase64, 'base64');
-    const file = await saveCloudFile(user.id, req.auth!.tier, { originalName: body.filename, mimeType: body.mimeType, content });
+    const tier = await resolveCloudTier(req.auth!.subject);
+    const file = await saveCloudFile(user.id, tier, req.auth!.subject, { originalName: body.filename, mimeType: body.mimeType, content });
+    res.status(201).json({ data: file });
+  } catch (error) { next(error); }
+});
+
+router.put('/files/upload', raw({ type: 'application/octet-stream', limit: '25mb' }), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = await resolveEcosystemUser(req.auth!);
+    if (!Buffer.isBuffer(req.body)) throw new ApiError(400, 'CLOUD_UPLOAD_BODY_REQUIRED', 'A binary file body is required.');
+    const filename = z.string().trim().min(1).max(255).parse(req.query.filename);
+    const mimeType = z.string().max(255).default('application/octet-stream').parse(req.query.mimeType ?? 'application/octet-stream');
+    const tier = await resolveCloudTier(req.auth!.subject);
+    const file = await saveCloudFile(user.id, tier, req.auth!.subject, { originalName: filename, mimeType, content: req.body });
     res.status(201).json({ data: file });
   } catch (error) { next(error); }
 });
@@ -90,7 +110,9 @@ router.post('/files/:id/analyze', async (req: AuthenticatedRequest, res, next) =
       text = payload?.candidates?.[0]?.content?.parts?.map((part: { text?: string }) => part.text ?? '').join('').trim() ?? '';
       if (!text) throw new ApiError(502, 'DOCUMENT_EMPTY_RESPONSE', 'MAX received no PDF analysis.');
     } else {
-      const extracted = extractDocumentText(file.originalName, file.mimeType, content);
+      const extracted = file.extractedText
+        ? { filename: file.originalName, format: file.originalName.split('.').pop() || 'text', text: file.extractedText, segments: [], truncated: false }
+        : extractDocumentText(file.originalName, file.mimeType, content);
       sourceSegments = extracted.segments.map(segment => segment.source);
       truncated = extracted.truncated;
       const prompt = [
