@@ -6,11 +6,12 @@ import { createCloudStorageProvider } from './cloud-storage.provider.js';
 import { extractDocumentText } from './document-intelligence.service.js';
 
 const tierQuota: Record<string, number> = {
-  FREE: 100 * 1024 * 1024,
-  PLUS: 5 * 1024 * 1024 * 1024,
-  PRO: 50 * 1024 * 1024 * 1024,
-  BUSINESS: 250 * 1024 * 1024 * 1024,
-  ENTERPRISE: 1024 * 1024 * 1024 * 1024
+  FREE: 500 * 1024 ** 2,
+  STUDENT: 20 * 1024 ** 3,
+  PLUS: 10 * 1024 ** 3,
+  PRO: 100 * 1024 ** 3,
+  ULTRA: 500 * 1024 ** 3,
+  ONE: 1024 ** 4
 };
 
 
@@ -57,7 +58,7 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
     throw new ApiError(403, 'PAID_PLAN_REQUIRED', 'Persistent Google Drive file storage is available on paid MAX plans.');
   }
   const storageProvider = createCloudStorageProvider(providerName);
-  const extractedText = /\\.(docx|xlsx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
+  const extractedText = /\.(docx|xlsx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
     ? extractDocumentText(input.originalName, input.mimeType, input.content).text
     : null;
   const stored = await storageProvider.upload({ ...input, authSubject });
@@ -78,7 +79,7 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
         extractedText,
         expiresAt
       },
-      select: { id: true, originalName: true, mimeType: true, sizeBytes: true, sha256: true, createdAt: true, updatedAt: true }
+      select: { id: true, originalName: true, mimeType: true, sizeBytes: true, sha256: true, expiresAt: true, createdAt: true, updatedAt: true }
     });
     return { ...file, sizeBytes: Number(file.sizeBytes) };
   } catch (error) {
