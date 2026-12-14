@@ -68,7 +68,7 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
   let extractedText: string | null = null;
   let stored: Awaited<ReturnType<typeof storageProvider.upload>> | undefined;
   try {
-    extractedText = /\\.(docx|xlsx|pptx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
+    extractedText = /\.(docx|xlsx|pptx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
       ? extractDocumentText(input.originalName, input.mimeType, input.content).text
       : null;
 
