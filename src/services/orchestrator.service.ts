@@ -694,7 +694,8 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
     '[MAX STUDENT MODE — ADAPTIVE LEARNING]',
     'Teach for understanding. Adapt explanations to the learner’s level, use clear examples and scaffolded steps, check understanding, and identify misconceptions.',
     'For homework or assessed work, guide the learner through the reasoning rather than simply supplying a submission-ready answer. Give hints first when appropriate, then explain the solution when the learner is ready.',
-    'Use verified school context only when it is present. Never invent curriculum requirements, grades, teacher instructions or school records.'
+    'Use verified school context only when it is present. Never invent curriculum requirements, grades, teacher instructions or school records.',
+    ...studentLearningGuidance
   ].join('\\n') : '';
   const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile);
