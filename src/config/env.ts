@@ -47,7 +47,7 @@ const schema = z.object({
   ELEVENLABS_MAX_AUDIO_BYTES: z.coerce.number().int().positive().default(25 * 1024 * 1024),
   MAX_CLOUD_PROVIDER: z.enum(['local', 'mediafire', 'google']).default('mediafire'),
   MAX_CLOUD_LEGACY_PROVIDER: z.enum(['local', 'mediafire']).default('mediafire'),
-  MAX_CLOUD_ADMIN_QUOTA_BYTES: z.coerce.number().int().positive().default(300 * 1024 ** 3),
+  MAX_CLOUD_ADMIN_QUOTA_BYTES: z.coerce.number().int().positive().default(300 * 1000 ** 3),
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
