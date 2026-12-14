@@ -20,6 +20,10 @@ function safeName(name: string) {
   return (base || 'file').slice(0, 240);
 }
 
+function providerForStoredFile(providerName: string) {
+  return createCloudStorageProvider(providerName === 'legacy' ? env.MAX_CLOUD_LEGACY_PROVIDER : providerName);
+}
+
 function quotaFor(tier?: string | null): number {
   const value = tierQuota[String(tier || 'FREE').toUpperCase()];
   return value ?? 100 * 1024 * 1024;
@@ -94,7 +98,7 @@ export async function readCloudFile(userId: string, id: string) {
   if (file.expiresAt && file.expiresAt.getTime() <= Date.now()) throw new ApiError(410, 'CLOUD_FILE_EXPIRED', 'This file has expired and is being removed.');
   const owner = await prisma.ecosystemUser.findUnique({ where: { id: userId }, select: { authSubject: true } });
   if (!owner?.authSubject) throw new ApiError(401, 'CLOUD_ACCOUNT_UNAVAILABLE', 'The MAX account could not be resolved.');
-  const storageProvider = createCloudStorageProvider(file.storageProvider === 'legacy' ? env.MAX_CLOUD_PROVIDER : file.storageProvider);
+  const storageProvider = providerForStoredFile(file.storageProvider);
   const content = await storageProvider.download(file.storageKey, owner.authSubject);
   const actualHash = crypto.createHash('sha256').update(content).digest('hex');
   if (actualHash !== file.sha256) throw new ApiError(502, 'CLOUD_INTEGRITY_ERROR', 'Cloud file integrity verification failed');
