@@ -26,7 +26,8 @@ router.post('/', async (req: AuthenticatedRequest, res, next) => {
       'image/webp': data => data.length >= 12 && data.toString('ascii', 0, 4) === 'RIFF' && data.toString('ascii', 8, 12) === 'WEBP',
       'image/gif': data => data.length >= 6 && ['GIF87a', 'GIF89a'].includes(data.toString('ascii', 0, 6))
     };
-    if (!signatures[body.mimeType](raw)) {
+    const signatureCheck = signatures[body.mimeType];
+    if (!signatureCheck || !signatureCheck(raw)) {
       throw new ApiError(415, 'VISION_MIME_MISMATCH', 'The image content does not match its declared image format.');
     }
     const generated = await generateGeminiMultimodalContent(
