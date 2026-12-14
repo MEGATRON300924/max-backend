@@ -24,9 +24,10 @@ function providerForStoredFile(providerName: string) {
   return createCloudStorageProvider(providerName === 'legacy' ? env.MAX_CLOUD_LEGACY_PROVIDER : providerName);
 }
 
-function quotaFor(tier?: string | null): number {
+export function cloudQuotaForTier(tier?: string | null, isPlatformAdmin = false): number {
+  if (isPlatformAdmin) return env.MAX_CLOUD_ADMIN_QUOTA_BYTES;
   const value = tierQuota[String(tier || 'FREE').toUpperCase()];
-  return value ?? 100 * 1024 * 1024;
+  return value ?? 500 * 1024 * 1024;
 }
 
 export async function cloudUsage(userId: string) {
@@ -48,17 +49,17 @@ export async function listCloudFiles(userId: string) {
   return files.map((file) => ({ ...file, sizeBytes: Number(file.sizeBytes) }));
 }
 
-export async function saveCloudFile(userId: string, tier: string | null | undefined, authSubject: string, input: { originalName: string; mimeType: string; content: Buffer }) {
+export async function saveCloudFile(userId: string, tier: string | null | undefined, authSubject: string, input: { originalName: string; mimeType: string; content: Buffer }, isPlatformAdmin = false) {
   if (!input.content.length) throw new ApiError(400, 'CLOUD_EMPTY_FILE', 'The uploaded file is empty');
   if (input.content.length > env.MAX_CLOUD_FILE_BYTES) throw new ApiError(413, 'CLOUD_FILE_TOO_LARGE', 'The uploaded file exceeds the MAX Cloud file limit');
 
   const usage = await cloudUsage(userId);
-  const quota = quotaFor(tier);
+  const quota = cloudQuotaForTier(tier, isPlatformAdmin);
   if (usage.bytes + input.content.length > quota) throw new ApiError(413, 'CLOUD_QUOTA_EXCEEDED', 'Your MAX Cloud storage quota has been reached');
 
   const sha256 = crypto.createHash('sha256').update(input.content).digest('hex');
   const providerName = env.MAX_CLOUD_PROVIDER;
-  if (providerName === 'google' && String(tier || 'FREE').toUpperCase() === 'FREE') {
+  if (providerName === 'google' && String(tier || 'FREE').toUpperCase() === 'FREE' && !isPlatformAdmin) {
     throw new ApiError(403, 'PAID_PLAN_REQUIRED', 'Persistent Google Drive file storage is available on paid MAX plans.');
   }
   const storageProvider = createCloudStorageProvider(providerName);
