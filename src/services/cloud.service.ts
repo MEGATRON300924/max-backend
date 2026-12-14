@@ -4,6 +4,7 @@ import { ApiError } from '../middleware/errors.js';
 import { env } from '../config/env.js';
 import { createCloudStorageProvider } from './cloud-storage.provider.js';
 import { extractDocumentText } from './document-intelligence.service.js';
+import { logger } from '../config/logger.js';
 
 const tierQuota: Record<string, number> = {
   FREE: 500 * 1024 ** 2,
@@ -63,10 +64,26 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
     throw new ApiError(403, 'PAID_PLAN_REQUIRED', 'Persistent Google Drive file storage is available on paid MAX plans.');
   }
   const storageProvider = createCloudStorageProvider(providerName);
-  const extractedText = /\.(docx|xlsx|pptx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
-    ? extractDocumentText(input.originalName, input.mimeType, input.content).text
-    : null;
-  const stored = await storageProvider.upload({ ...input, authSubject });
+  let stage = 'document_extraction';
+  let extractedText: string | null = null;
+  let stored: Awaited<ReturnType<typeof storageProvider.upload>> | undefined;
+  try {
+    extractedText = /\\.(docx|xlsx|pptx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
+      ? extractDocumentText(input.originalName, input.mimeType, input.content).text
+      : null;
+
+    stage = 'google_drive_upload';
+    stored = await storageProvider.upload({ ...input, authSubject });
+  } catch (error) {
+    logger.error({
+      event: 'cloud.file.upload.failed',
+      stage,
+      errorType: error instanceof Error ? error.name : typeof error,
+      errorMessage: error instanceof TypeError ? error.message.slice(0, 180) : undefined
+    }, 'MAX Cloud file upload failed');
+    throw error;
+  }
+
   const id = crypto.randomUUID();
   const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
@@ -75,11 +92,11 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
       data: {
         id,
         userId,
-        originalName: safeName(stored.originalName),
-        storageKey: stored.storageKey,
+        originalName: safeName(stored!.originalName),
+        storageKey: stored!.storageKey,
         storageProvider: providerName,
-        mimeType: stored.mimeType,
-        sizeBytes: stored.sizeBytes,
+        mimeType: stored!.mimeType,
+        sizeBytes: stored!.sizeBytes,
         sha256,
         extractedText,
         expiresAt
@@ -88,7 +105,7 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
     });
     return { ...file, sizeBytes: Number(file.sizeBytes) };
   } catch (error) {
-    await storageProvider.delete(stored.storageKey, authSubject).catch(() => undefined);
+    await storageProvider.delete(stored!.storageKey, authSubject).catch(() => undefined);
     throw error;
   }
 }
