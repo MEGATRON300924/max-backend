@@ -22,7 +22,7 @@ describe('MAX Document Intelligence extraction', () => {
   });
   it('requires multimodal handling for PDFs and rejects unknown binaries', () => {
     expect(() => extractDocumentText('scan.pdf', 'application/pdf', Buffer.from('%PDF'))).toThrow('multimodal');
-    expect(() => extractDocumentText('file.bin', 'application/octet-stream', Buffer.from([0, 0, 0]))).toThrow('supported text');
+    expect(() => extractDocumentText('file.bin', 'application/octet-stream', Buffer.from([0, 0, 0]))).toThrow('Supported formats');
   });
   it('enforces input and extraction limits', () => {
     expect(() => extractDocumentText('large.txt', 'text/plain', Buffer.alloc(10 * 1024 * 1024 + 1))).toThrow('10 MB');
