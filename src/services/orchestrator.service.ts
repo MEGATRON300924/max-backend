@@ -445,10 +445,10 @@ async function processToolCalls(
   functionCalls: Array<{ id: string; name: string; args: Record<string, unknown> }>,
   executed: string[],
   confirmations: Confirmation[],
+  executionBudget: ToolCallBudget,
   onActivity?: (activity: ActivityUpdate) => void,
   modelProfile: GeminiModelProfile = 'general',
-  model?: string,
-  executionBudget: ToolCallBudget
+  model?: string
 ) {
   const functionResults: Array<{ name: string; callId: string; result: unknown }> = [];
 
@@ -640,7 +640,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
       return { ...result, executed, confirmations, connections, interactionId };
     }
 
-    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, undefined, modelProfile, result.model, executionBudget);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, executionBudget, undefined, modelProfile, result.model);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
@@ -884,6 +884,7 @@ export async function orchestrateStream(
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
+  const executionBudget = createToolCallBudget(12);
   let interaction = await streamGeminiResponseWithTools(turns, tools, system, onText, modelProfile);
   let interactionId = interaction.interactionId;
   let fullText = interaction.text;
@@ -904,7 +905,7 @@ export async function orchestrateStream(
     }
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
-    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, onActivity, modelProfile, interaction.model);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
