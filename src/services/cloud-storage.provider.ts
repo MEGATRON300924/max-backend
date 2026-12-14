@@ -179,8 +179,12 @@ class GoogleDriveProvider implements CloudStorageProvider {
     const subject = authSubject?.trim();
     const fileId = storageKey.startsWith("gdrive:") ? storageKey.slice(7) : "";
     if (!subject || !fileId) throw new ApiError(404, "GOOGLE_DRIVE_FILE_NOT_FOUND", "The stored Google Drive file could not be resolved");
-    const result = await maxAuthGoogleRequest<{ file?: { contentBase64?: string } }>(subject, "/drive/files/" + encodeURIComponent(fileId) + "/content");
-    const encoded = result.file?.contentBase64;
+    const [folderId, result] = await Promise.all([
+      this.folder(subject),
+      maxAuthGoogleRequest<{ file?: { contentBase64?: string; parents?: string[] } }>(subject, "/drive/files/" + encodeURIComponent(fileId) + "/content")
+    ]);
+    if (!result.file?.parents?.includes(folderId)) throw new ApiError(403, "GOOGLE_DRIVE_FILE_OUTSIDE_MAX_FOLDER", "The requested file is not inside the MAX AI Files folder");
+    const encoded = result.file.contentBase64;
     if (typeof encoded !== "string" || !encoded) throw new ApiError(502, "GOOGLE_DRIVE_DOWNLOAD_INVALID", "Google Drive returned no file content");
     return Buffer.from(encoded, "base64");
   }
@@ -189,6 +193,9 @@ class GoogleDriveProvider implements CloudStorageProvider {
     const subject = authSubject?.trim();
     const fileId = storageKey.startsWith("gdrive:") ? storageKey.slice(7) : "";
     if (!subject || !fileId) throw new ApiError(404, "GOOGLE_DRIVE_FILE_NOT_FOUND", "The stored Google Drive file could not be resolved");
+    const folderId = await this.folder(subject);
+    const metadata = await maxAuthGoogleRequest<{ file?: { parents?: string[] } }>(subject, "/drive/files/" + encodeURIComponent(fileId));
+    if (!metadata.file?.parents?.includes(folderId)) throw new ApiError(403, "GOOGLE_DRIVE_FILE_OUTSIDE_MAX_FOLDER", "The requested file is not inside the MAX AI Files folder");
     await maxAuthGoogleRequest(subject, "/drive/files/" + encodeURIComponent(fileId), { method: "DELETE" });
   }
 }
