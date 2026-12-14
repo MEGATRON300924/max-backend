@@ -123,7 +123,7 @@ export function extractDocumentText(filename: string, mimeType: string, content:
     if (!segments.length) throw new ApiError(415, 'DOCUMENT_XLSX_EMPTY', 'No readable worksheet rows found.');
     format = 'xlsx';
   } else {
-    const allowed = ['txt', 'md', 'csv', 'json', 'html', 'htm', 'xml', 'log'];
+    const allowed = ['txt', 'md', 'csv', 'tsv', 'json', 'html', 'htm', 'xml', 'log', 'js', 'mjs', 'cjs', 'css', 'scss', 'yaml', 'yml', 'py', 'ipynb', 'sql', 'sh', 'bat', 'ps1', 'java', 'kt', 'swift', 'go', 'rs', 'c', 'h', 'cpp', 'hpp', 'cs', 'php', 'rb', 'dart', 'r', 'tex'];
     if (!mimeType.startsWith('text/') && !['application/json', 'application/xml', 'application/csv'].includes(mimeType) && !allowed.includes(ext))
       throw new ApiError(415, 'DOCUMENT_TYPE_UNSUPPORTED', 'Supported formats: PDF, DOCX, XLSX, CSV, JSON, HTML, Markdown, XML and plain text.');
     let text = content.toString('utf8').replace(/^\uFEFF/, '');
