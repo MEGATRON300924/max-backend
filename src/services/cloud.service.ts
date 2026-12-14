@@ -58,7 +58,7 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
     throw new ApiError(403, 'PAID_PLAN_REQUIRED', 'Persistent Google Drive file storage is available on paid MAX plans.');
   }
   const storageProvider = createCloudStorageProvider(providerName);
-  const extractedText = /\.(docx|xlsx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
+  const extractedText = /\.(docx|xlsx|pptx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
     ? extractDocumentText(input.originalName, input.mimeType, input.content).text
     : null;
   const stored = await storageProvider.upload({ ...input, authSubject });
