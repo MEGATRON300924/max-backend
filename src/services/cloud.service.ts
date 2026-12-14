@@ -3,6 +3,7 @@ import { prisma } from '../lib/prisma.js';
 import { ApiError } from '../middleware/errors.js';
 import { env } from '../config/env.js';
 import { createCloudStorageProvider } from './cloud-storage.provider.js';
+import { extractDocumentText } from './document-intelligence.service.js';
 
 const tierQuota: Record<string, number> = {
   FREE: 100 * 1024 * 1024,
@@ -12,7 +13,6 @@ const tierQuota: Record<string, number> = {
   ENTERPRISE: 1024 * 1024 * 1024 * 1024
 };
 
-const provider = createCloudStorageProvider();
 
 function safeName(name: string) {
   const base = name.replace(/[^a-zA-Z0-9._ -]/g, '_').trim();
@@ -25,8 +25,9 @@ function quotaFor(tier?: string | null): number {
 }
 
 export async function cloudUsage(userId: string) {
+  const now = new Date();
   const rows = await prisma.cloudFile.aggregate({
-    where: { userId },
+    where: { userId, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
     _sum: { sizeBytes: true },
     _count: { _all: true }
   });
@@ -35,14 +36,14 @@ export async function cloudUsage(userId: string) {
 
 export async function listCloudFiles(userId: string) {
   const files = await prisma.cloudFile.findMany({
-    where: { userId },
+    where: { userId, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     orderBy: { createdAt: 'desc' },
-    select: { id: true, originalName: true, mimeType: true, sizeBytes: true, sha256: true, createdAt: true, updatedAt: true }
+    select: { id: true, originalName: true, mimeType: true, sizeBytes: true, sha256: true, expiresAt: true, createdAt: true, updatedAt: true }
   });
   return files.map((file) => ({ ...file, sizeBytes: Number(file.sizeBytes) }));
 }
 
-export async function saveCloudFile(userId: string, tier: string | null | undefined, input: { originalName: string; mimeType: string; content: Buffer }) {
+export async function saveCloudFile(userId: string, tier: string | null | undefined, authSubject: string, input: { originalName: string; mimeType: string; content: Buffer }) {
   if (!input.content.length) throw new ApiError(400, 'CLOUD_EMPTY_FILE', 'The uploaded file is empty');
   if (input.content.length > env.MAX_CLOUD_FILE_BYTES) throw new ApiError(413, 'CLOUD_FILE_TOO_LARGE', 'The uploaded file exceeds the MAX Cloud file limit');
 
@@ -51,8 +52,17 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
   if (usage.bytes + input.content.length > quota) throw new ApiError(413, 'CLOUD_QUOTA_EXCEEDED', 'Your MAX Cloud storage quota has been reached');
 
   const sha256 = crypto.createHash('sha256').update(input.content).digest('hex');
-  const stored = await provider.upload(input);
+  const providerName = env.MAX_CLOUD_PROVIDER;
+  if (providerName === 'google' && String(tier || 'FREE').toUpperCase() === 'FREE') {
+    throw new ApiError(403, 'PAID_PLAN_REQUIRED', 'Persistent Google Drive file storage is available on paid MAX plans.');
+  }
+  const storageProvider = createCloudStorageProvider(providerName);
+  const extractedText = /\\.(docx|xlsx|csv|tsv|txt|md|json|html|htm|xml|log)$/i.test(input.originalName)
+    ? extractDocumentText(input.originalName, input.mimeType, input.content).text
+    : null;
+  const stored = await storageProvider.upload({ ...input, authSubject });
   const id = crypto.randomUUID();
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
   try {
     const file = await prisma.cloudFile.create({
@@ -61,15 +71,18 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
         userId,
         originalName: safeName(stored.originalName),
         storageKey: stored.storageKey,
+        storageProvider: providerName,
         mimeType: stored.mimeType,
         sizeBytes: stored.sizeBytes,
-        sha256
+        sha256,
+        extractedText,
+        expiresAt
       },
       select: { id: true, originalName: true, mimeType: true, sizeBytes: true, sha256: true, createdAt: true, updatedAt: true }
     });
     return { ...file, sizeBytes: Number(file.sizeBytes) };
   } catch (error) {
-    await provider.delete(stored.storageKey).catch(() => undefined);
+    await storageProvider.delete(stored.storageKey, authSubject).catch(() => undefined);
     throw error;
   }
 }
@@ -77,8 +90,11 @@ export async function saveCloudFile(userId: string, tier: string | null | undefi
 export async function readCloudFile(userId: string, id: string) {
   const file = await prisma.cloudFile.findFirst({ where: { id, userId } });
   if (!file) throw new ApiError(404, 'CLOUD_FILE_NOT_FOUND', 'Cloud file not found');
-
-  const content = await provider.download(file.storageKey);
+  if (file.expiresAt && file.expiresAt.getTime() <= Date.now()) throw new ApiError(410, 'CLOUD_FILE_EXPIRED', 'This file has expired and is being removed.');
+  const owner = await prisma.ecosystemUser.findUnique({ where: { id: userId }, select: { authSubject: true } });
+  if (!owner?.authSubject) throw new ApiError(401, 'CLOUD_ACCOUNT_UNAVAILABLE', 'The MAX account could not be resolved.');
+  const storageProvider = createCloudStorageProvider(file.storageProvider === 'legacy' ? env.MAX_CLOUD_PROVIDER : file.storageProvider);
+  const content = await storageProvider.download(file.storageKey, owner.authSubject);
   const actualHash = crypto.createHash('sha256').update(content).digest('hex');
   if (actualHash !== file.sha256) throw new ApiError(502, 'CLOUD_INTEGRITY_ERROR', 'Cloud file integrity verification failed');
   return { file, content };
@@ -88,6 +104,31 @@ export async function deleteCloudFile(userId: string, id: string) {
   const file = await prisma.cloudFile.findFirst({ where: { id, userId } });
   if (!file) throw new ApiError(404, 'CLOUD_FILE_NOT_FOUND', 'Cloud file not found');
 
-  await provider.delete(file.storageKey);
+  const owner = await prisma.ecosystemUser.findUnique({ where: { id: userId }, select: { authSubject: true } });
+  if (!owner?.authSubject) throw new ApiError(401, 'CLOUD_ACCOUNT_UNAVAILABLE', 'The MAX account could not be resolved.');
+  const storageProvider = createCloudStorageProvider(file.storageProvider === 'legacy' ? env.MAX_CLOUD_PROVIDER : file.storageProvider);
+  await storageProvider.delete(file.storageKey, owner.authSubject);
   await prisma.cloudFile.delete({ where: { id: file.id } });
+}
+
+
+export async function removeExpiredCloudFiles() {
+  const expired = await prisma.cloudFile.findMany({
+    where: { expiresAt: { lte: new Date() } },
+    include: { user: { select: { authSubject: true } } },
+    orderBy: { expiresAt: 'asc' },
+    take: 100
+  });
+  let deleted = 0;
+  for (const file of expired) {
+    try {
+      const storageProvider = createCloudStorageProvider(file.storageProvider === 'legacy' ? env.MAX_CLOUD_PROVIDER : file.storageProvider);
+      await storageProvider.delete(file.storageKey, file.user.authSubject);
+      await prisma.cloudFile.delete({ where: { id: file.id } });
+      deleted += 1;
+    } catch {
+      // Keep the metadata row so a later cleanup pass can retry the external deletion.
+    }
+  }
+  return deleted;
 }
