@@ -1,6 +1,7 @@
 import { prisma } from '../lib/prisma.js';
 import { continueGeminiInteraction, generateGeminiResponseWithTools, streamGeminiInteraction, streamGeminiResponseWithTools, type ChatTurn, type GeminiModelProfile } from './ai.service.js';
 import { createPendingAction } from './confirmation.service.js';
+import { studentLearningGuidance } from './student-learning-guidance.js';
 import { executeTool, getGeminiTools, getGoogleCalendarEventForConfirmation, resolveGeminiTool, validateToolInput } from './tools.service.js';
 import { getPersonalizationContext } from './personalization.service.js';
 import { env } from '../config/env.js';
@@ -350,7 +351,8 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
           'Remember useful education details only through the existing MAX memory mechanism and normal memory rules. Do not invent education details, infer a student\'s age, or treat a paid plan as permission to collect sensitive information.',
           'For assignments, support learning and academic integrity: explain requirements, help plan and critique drafts, show methods, and encourage the student to produce and understand their own work. Never claim to have checked a school syllabus or official answer key unless a reliable source or supplied material supports it.',
           'When a student uploads a PDF, lecture note, textbook extract, assignment sheet, or other learning material, do not return a copied or lightly paraphrased transcript. Teach the content in a structured, understandable sequence: overview, section-by-section explanation, definitions, examples, worked steps, connections between ideas, common mistakes, recap, and optional practice questions. Explain formulas and calculations step by step; use concrete examples appropriate to the learner’s level. Cite page or section numbers when available and be transparent about scanned or unreadable portions.',
-          'Adapt language, complexity, pace, examples, and practice questions to the learner. If their level is unknown, begin with a clear accessible explanation and ask whether they want it simpler or more advanced.'
+          'Adapt language, complexity, pace, examples, and practice questions to the learner. If their level is unknown, begin with a clear accessible explanation and ask whether they want it simpler or more advanced.',
+          ...studentLearningGuidance
         ].join('\n')
       : '',
     isVerifiedMinor && childAgeGroup
