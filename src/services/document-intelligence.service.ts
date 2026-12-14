@@ -91,7 +91,7 @@ export function extractDocumentText(filename: string, mimeType: string, content:
       const slideNumber = Number(name.match(/slide(\d+)/i)?.[1] || 0);
       const xml = raw.toString('utf8');
       const paragraphs = xml.split(/<\/a:p>/).map(xmlText).filter(Boolean);
-      if (paragraphs.length) segments.push({ source: `${filename} — slide ${slideNumber}`, text: paragraphs.join('\\n') });
+      if (paragraphs.length) segments.push({ source: `${filename} — slide ${slideNumber}`, text: paragraphs.join('\n') });
     }
     if (!segments.length) throw new ApiError(415, 'DOCUMENT_PPTX_EMPTY', 'No readable slide text was found.');
     format = 'pptx';
