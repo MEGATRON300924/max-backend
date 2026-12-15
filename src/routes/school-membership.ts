@@ -343,6 +343,64 @@ router.post('/suggestions', async (req: AuthenticatedRequest, res, next) => {
   } catch (error) { next(error); }
 });
 
+
+function requirePlatformSchoolAdmin(req: AuthenticatedRequest) {
+  const claims = principalOf(req).claims;
+  const scopes = Array.isArray(claims.scopes) ? claims.scopes : [];
+  const roles = Array.isArray(claims.roles) ? claims.roles : [];
+  const platformRole = typeof claims.platform_role === 'string' ? claims.platform_role : '';
+  const authUser = claims.user && typeof claims.user === 'object' ? claims.user as Record<string, unknown> : {};
+  const allowed = authUser.isAdmin === true || scopes.includes('schools:verify') ||
+    roles.some(role => ['MAX_ADMIN', 'SUPER_ADMIN'].includes(String(role).toUpperCase())) ||
+    ['MAX_ADMIN', 'SUPER_ADMIN'].includes(platformRole.toUpperCase());
+  if (!allowed) throw new ApiError(403, 'SCHOOL_VERIFICATION_ADMIN_REQUIRED', 'A MAX platform administrator is required to review school suggestions');
+}
+
+router.get('/suggestions/pending', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    requirePlatformSchoolAdmin(req);
+    const suggestions = await prisma.schoolSuggestion.findMany({
+      where: { status: { in: ['PENDING', 'CONTACT_REQUESTED'] } },
+      orderBy: { createdAt: 'asc' },
+      select: {
+        id: true, schoolName: true, location: true, website: true, officialEmail: true,
+        contactName: true, explanation: true, requestOutreach: true, status: true, createdAt: true,
+        user: { select: { username: true, displayName: true } }
+      }
+    });
+    res.json({ data: suggestions });
+  } catch (error) { next(error); }
+});
+
+router.patch('/suggestions/:suggestionId', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const principal = principalOf(req);
+    requirePlatformSchoolAdmin(req);
+    const suggestionId = idSchema.parse(req.params.suggestionId);
+    const input = z.object({
+      status: z.enum(['CONTACT_REQUESTED', 'CONTACTED', 'REGISTERED', 'DECLINED']),
+      notes: z.string().trim().max(2000).optional()
+    }).parse(req.body);
+    const suggestion = await prisma.schoolSuggestion.findUnique({ where: { id: suggestionId } });
+    if (!suggestion) throw new ApiError(404, 'SCHOOL_SUGGESTION_NOT_FOUND', 'This school suggestion was not found');
+    if (suggestion.status === 'DECLINED' || suggestion.status === 'REGISTERED') {
+      throw new ApiError(409, 'SCHOOL_SUGGESTION_CLOSED', 'This school suggestion has already been closed');
+    }
+    if (input.status === 'CONTACT_REQUESTED' && !suggestion.requestOutreach) {
+      throw new ApiError(400, 'OUTREACH_NOT_REQUESTED', 'The requester did not ask MAX to contact this school');
+    }
+    const updated = await prisma.schoolSuggestion.update({
+      where: { id: suggestionId },
+      data: {
+        status: input.status, reviewNotes: input.notes ?? null,
+        reviewedBySubject: principal.subject, reviewedAt: new Date()
+      },
+      select: { id: true, schoolName: true, status: true, reviewNotes: true, reviewedAt: true }
+    });
+    res.json({ data: updated });
+  } catch (error) { next(error); }
+});
+
 router.get('/suggestions/mine', async (req: AuthenticatedRequest, res, next) => {
   try {
     const principal = principalOf(req);
