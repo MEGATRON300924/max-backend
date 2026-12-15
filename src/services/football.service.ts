@@ -202,11 +202,13 @@ function pitchTeamMatches(actual: string, requested: string) {
 function utcDateOffset(offset: number) {
   return new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
 }
+function configuredPitchApiKey() { return env.PITCHAPI_API_KEY || env.PITCH_API_KEY; }
 async function pitchGet<T>(path: string): Promise<T> {
-  if (!env.PITCHAPI_API_KEY) throw new ApiError(503, 'FOOTBALL_PROVIDER_NOT_CONFIGURED', 'Add PITCHAPI_API_KEY to MAX Backend.');
+  const apiKey = configuredPitchApiKey();
+  if (!apiKey) throw new ApiError(503, 'FOOTBALL_PROVIDER_NOT_CONFIGURED', 'Add PITCH_API_KEY or PITCHAPI_API_KEY to MAX Backend.');
   let response: Response;
   try {
-    response = await fetch('https://api.pitchapi.dev/v1' + path, { method: 'GET', headers: { 'X-API-KEY': env.PITCHAPI_API_KEY, Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(12000) });
+    response = await fetch('https://api.pitchapi.dev/v1' + path, { method: 'GET', headers: { 'X-API-KEY': apiKey, Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(12000) });
   } catch {
     throw new ApiError(502, 'FOOTBALL_PROVIDER_UNAVAILABLE', 'PitchAPI could not be reached.');
   }
@@ -308,7 +310,7 @@ export async function getFootballPassNetwork(fixtureId: string) {
   if (!/^m_[A-Za-z0-9]{6}$/.test(fixtureId)) {
     throw new ApiError(400, 'FOOTBALL_FIXTURE_ID_INVALID', 'The PitchAPI fixture ID is invalid.');
   }
-  const provider = env.FOOTBALL_DATA_PROVIDER || (env.PITCHAPI_API_KEY ? 'pitchapi' : 'api-football');
+  const provider = env.FOOTBALL_DATA_PROVIDER || (configuredPitchApiKey() ? 'pitchapi' : 'api-football');
   if (provider !== 'pitchapi') {
     throw new ApiError(501, 'FOOTBALL_PASS_NETWORK_UNAVAILABLE', 'Pass-network analytics are currently available through the PitchAPI provider.');
   }
@@ -321,7 +323,7 @@ export async function getFootballPassNetwork(fixtureId: string) {
 }
 
 export async function getFootballMatch(homeName: string, awayName: string, fixtureId?: string | number) {
-  const provider = env.FOOTBALL_DATA_PROVIDER || (env.PITCHAPI_API_KEY ? 'pitchapi' : 'api-football');
+  const provider = env.FOOTBALL_DATA_PROVIDER || (configuredPitchApiKey() ? 'pitchapi' : 'api-football');
   if (provider === 'pitchapi') return getPitchApiMatch(homeName, awayName, fixtureId);
   const numericFixtureId = typeof fixtureId === 'number' ? fixtureId : fixtureId ? Number(fixtureId) : undefined;
   return getApiFootballMatch(homeName, awayName, numericFixtureId);
