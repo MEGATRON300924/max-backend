@@ -132,12 +132,15 @@ class GoogleDriveProvider implements CloudStorageProvider {
     const listed = await maxAuthGoogleRequest<{ files?: Array<{ id?: string }> }>(authSubject, "/drive/files", { query: { q: query, pageSize: 10 } });
     const existing = listed.files?.find((file) => typeof file.id === "string" && file.id);
     if (existing?.id) return existing.id;
-    const created = await maxAuthGoogleRequest<{ id?: string }>(authSubject, "/drive/files", {
+    const created = await maxAuthGoogleRequest<{ file?: { id?: string }; id?: string }>(authSubject, "/drive/files", {
       method: "POST",
       body: { name: "MAX AI Files", mimeType: "application/vnd.google-apps.folder" }
     });
-    if (!created.id) throw new ApiError(502, "GOOGLE_DRIVE_FOLDER_CREATE_FAILED", "Google Drive did not return the MAX AI Files folder ID");
-    return created.id;
+    // MAX Auth's internal Drive controller wraps created Drive metadata as { file }.
+    // Accept the direct shape too for compatibility with older/internal responses.
+    const folderId = created.file?.id ?? created.id;
+    if (!folderId) throw new ApiError(502, "GOOGLE_DRIVE_FOLDER_CREATE_FAILED", "MAX Auth did not return the MAX AI Files folder ID");
+    return folderId;
   }
 
   async upload(input: CloudUploadInput): Promise<CloudStoredFile> {
