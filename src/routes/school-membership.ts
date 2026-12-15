@@ -177,7 +177,7 @@ router.post('/:schoolId/membership-applications', async (req: AuthenticatedReque
     const form = getMembershipForm(school.settings);
     const answers = validateSchoolMembershipAnswers(form, input.answers);
     const user = await resolveEcosystemUser(principal);
-    const applicantName = answers.fullName || principal.displayName || principal.username || 'MAX Account holder';
+    const applicantName = answers.fullName || principal.name || principal.username || 'MAX Account holder';
     try {
       const application = await prisma.schoolMembershipApplication.create({
         data: { schoolId, authSubject: principal.subject, applicantName, answers },
@@ -248,6 +248,10 @@ router.patch('/:schoolId/membership-applications/:applicationId', async (req: Au
         where: { id: applicationId, schoolId, status: 'PENDING' }
       });
       if (!application) throw new ApiError(404, 'PENDING_APPLICATION_NOT_FOUND', 'This pending membership application was not found');
+      const schoolState = await tx.school.findUnique({ where: { id: schoolId }, select: { status: true } });
+      if (input.decision === 'APPROVE' && schoolState?.status !== 'ACTIVE') {
+        throw new ApiError(409, 'SCHOOL_NOT_ACCEPTING_MEMBERS', 'This school is not currently accepting new members');
+      }
       const existing = await tx.schoolMembership.findUnique({
         where: { schoolId_authSubject: { schoolId, authSubject: application.authSubject } }
       });
