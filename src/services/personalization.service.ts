@@ -28,7 +28,23 @@ type PersonalizationSnapshot = {
   connectedAccounts?: Array<{ provider: string; connected: boolean; scopes?: string[]; tokenExpiresAt?: string | null }>;
 };
 
-async function persistServiceSignals(userId: string, provider: string, signals: Record<string, unknown>) {
+function asPreferenceRecord(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : {};
+}
+
+/** Only an explicit MAX Auth opt-in permits persistent cross-service interest signals. */
+export function isInterestProfileConsentEnabled(profile: unknown): boolean {
+  const profileRecord = asPreferenceRecord(profile);
+  const preferences = asPreferenceRecord(profileRecord.preferences);
+  const personalization = asPreferenceRecord(preferences.personalization);
+  const interestProfile = asPreferenceRecord(personalization.interestProfile);
+  return interestProfile.enabled === true;
+}
+
+async function persistServiceSignals(userId: string, provider: string, signals: Record<string, unknown>, consentEnabled: boolean) {
+  if (!consentEnabled) return;
   try {
     await maxAuthService.request(userId, '/personalization/services/' + encodeURIComponent(provider), {
       method: 'PATCH',
@@ -50,6 +66,7 @@ export async function getMaxAuthPersonalizationSnapshot(userId: string) {
 
 export async function getPersonalizationContext(userId: string, intent: string) {
   const base = await getMaxAuthPersonalizationSnapshot(userId);
+  const interestProfileConsentEnabled = isInterestProfileConsentEnabled(base.profile);
 
   const context: Record<string, unknown> = {
     user: {
@@ -67,7 +84,12 @@ export async function getPersonalizationContext(userId: string, intent: string) 
           profile: (base.profile?.preferences as Record<string, unknown> | undefined)?.education ?? null
         }
       : { enabled: false },
-    profile: base.profile ?? {},
+    profile: {
+      ...(base.profile ?? {}),
+      // Previously derived provider signals are hidden when consent is absent or revoked.
+      connectedServices: interestProfileConsentEnabled ? (base.profile?.connectedServices ?? {}) : {}
+    },
+    interestProfileConsent: { enabled: interestProfileConsentEnabled },
     connectedServices: (base.connectedAccounts ?? []).map((account) => ({
       provider: account.provider,
       connected: account.connected,
@@ -104,7 +126,7 @@ export async function getPersonalizationContext(userId: string, intent: string) 
           upcomingEventCount: events.length,
           lastSyncedAt: new Date().toISOString()
         }
-      });
+      }, interestProfileConsentEnabled);
     } catch {
       context.googleCalendar = null;
     }
@@ -128,7 +150,7 @@ export async function getPersonalizationContext(userId: string, intent: string) 
           subscribedChannels: items.slice(0, 15).map((item: any) => item.snippet?.title).filter(Boolean),
           lastSyncedAt: new Date().toISOString()
         }
-      });
+      }, interestProfileConsentEnabled);
     } catch {
       context.youtube = null;
     }
@@ -163,7 +185,7 @@ export async function getPersonalizationContext(userId: string, intent: string) 
       void persistServiceSignals(userId, 'TIKTOK', {
         creatorVideoTitles: videos.slice(0, 20).map((video: any) => video?.title).filter((title: unknown): title is string => typeof title === 'string').slice(0, 20),
         lastSyncedAt: new Date().toISOString()
-      });
+      }, interestProfileConsentEnabled);
     }
   }
 
@@ -188,7 +210,7 @@ export async function getPersonalizationContext(userId: string, intent: string) 
         recentlyPlayed: ((recentData as any)?.items ?? []).slice(0, 10).map((item: any) => item?.track?.name).filter(Boolean),
         currentlyPlaying: (playerData as any)?.item?.name ?? null,
         lastSyncedAt: new Date().toISOString()
-      });
+      }, interestProfileConsentEnabled);
     }
   }
 
