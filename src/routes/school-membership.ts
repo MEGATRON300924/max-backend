@@ -112,7 +112,7 @@ function schoolSettings(value: Prisma.JsonValue | null): Prisma.JsonObject {
     : {};
 }
 
-router.get('/directory', async (req: AuthenticatedRequest, res, next) => {
+router.get('/membership/directory', async (req: AuthenticatedRequest, res, next) => {
   try {
     principalOf(req);
     const query = z.string().trim().max(100).optional().parse(req.query.q);
