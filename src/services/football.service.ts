@@ -121,8 +121,8 @@ function normalizeFixture(fixture: JsonRecord, events: JsonRecord[]) {
     league: String(fixture.league?.name || ''),
     round: String(fixture.league?.round || ''),
     venue: String(fixture.fixture?.venue?.name || ''),
-    home: { id: Number(home.id || 0), name: String(home.name || 'Home'), logo: safeLogo(home.logo), score: Number.isFinite(Number(fixture.goals?.home)) ? Number(fixture.goals.home) : null },
-    away: { id: Number(away.id || 0), name: String(away.name || 'Away'), logo: safeLogo(away.logo), score: Number.isFinite(Number(fixture.goals?.away)) ? Number(fixture.goals.away) : null },
+    home: { id: Number(home.id || 0), name: String(home.name || 'Home'), logo: safeLogo(home.logo), score: fixture.goals?.home === null || fixture.goals?.home === undefined ? null : Number(fixture.goals.home) },
+    away: { id: Number(away.id || 0), name: String(away.name || 'Away'), logo: safeLogo(away.logo), score: fixture.goals?.away === null || fixture.goals?.away === undefined ? null : Number(fixture.goals.away) },
     goals: normalizeGoalEvents(events).filter(event => event.teamId === Number(home.id) || event.teamId === Number(away.id)),
     refreshAfterSeconds: status === 'live' ? 60 : 0
   };
@@ -170,6 +170,7 @@ export async function getFootballMatch(homeName: string, awayName: string) {
       } catch {
         // Keep the verified score card available if the optional event feed is temporarily unavailable.
         events = [];
+        store(eventKey, events, 60_000);
       }
     }
   }
