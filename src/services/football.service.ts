@@ -124,7 +124,7 @@ function normalizeFixture(fixture: JsonRecord, events: JsonRecord[]) {
     home: { id: Number(home.id || 0), name: String(home.name || 'Home'), logo: safeLogo(home.logo), score: fixture.goals?.home === null || fixture.goals?.home === undefined ? null : Number(fixture.goals.home) },
     away: { id: Number(away.id || 0), name: String(away.name || 'Away'), logo: safeLogo(away.logo), score: fixture.goals?.away === null || fixture.goals?.away === undefined ? null : Number(fixture.goals.away) },
     goals: normalizeGoalEvents(events).filter(event => event.teamId === Number(home.id) || event.teamId === Number(away.id)),
-    refreshAfterSeconds: status === 'live' ? 60 : 0
+    refreshAfterSeconds: status === 'live' ? 120 : 0
   };
 }
 function selectFixture(fixtures: JsonRecord[]) {
