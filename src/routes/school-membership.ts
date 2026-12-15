@@ -64,8 +64,11 @@ function getMembershipForm(settings: Prisma.JsonValue | null | undefined) {
   return parsed.success ? parsed.data : defaultSchoolMembershipForm();
 }
 
+type MembershipField = { key: string; label: string; type: 'text' | 'email' | 'select' | 'date'; required: boolean; maxLength?: number; options?: readonly string[] };
+type MembershipForm = { title: string; description?: string; fields: readonly MembershipField[] };
+
 export function validateSchoolMembershipAnswers(
-  form: ReturnType<typeof defaultSchoolMembershipForm> | z.infer<typeof formSchema>,
+  form: MembershipForm,
   rawAnswers: Record<string, unknown>
 ) {
   const allowed = new Set(form.fields.map(field => field.key));
