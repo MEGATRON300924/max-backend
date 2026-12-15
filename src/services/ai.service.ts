@@ -239,6 +239,70 @@ export async function generateGeminiDocumentContent(
   throw new ApiError(failure.status === 429 ? 429 : 502, 'DOCUMENT_PROVIDER_ERROR', providerErrorMessage(failure.status, failure.message, 'MAX could not generate the requested file content.'));
 }
 
+export async function generateGeminiMultimodalContent(
+  prompt: string,
+  image: { mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'image/gif'; dataBase64: string },
+  systemInstruction: string,
+  maxOutputTokens = 4096,
+  profile: GeminiModelProfile = 'general'
+) {
+  const credentials = geminiCredentials(profile);
+  if (!credentials.length) throw new ApiError(503, 'AI_MODEL_NOT_CONFIGURED', `The MAX ${profile} model is not configured.`);
+
+  let lastFailure: { status: number; message: string } | null = null;
+  for (let index = 0; index < credentials.length; index += 1) {
+    const credential = credentials[index]!;
+    let response: Response;
+    try {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(credential.model)}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': credential.apiKey },
+          signal: AbortSignal.timeout(55000),
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: 'user', parts: [
+              { text: prompt },
+              { inline_data: { mime_type: image.mimeType, data: image.dataBase64 } }
+            ] }],
+            generationConfig: { temperature: 0.2, maxOutputTokens }
+          })
+        }
+      );
+    } catch (error) {
+      lastFailure = { status: 503, message: error instanceof Error ? error.message : 'Multimodal request failed before receiving a response' };
+      if (index < credentials.length - 1) continue;
+      break;
+    }
+
+    const payload = await response.json().catch(() => ({})) as {
+      error?: { message?: string };
+      candidates?: Array<{ finishReason?: string; content?: { parts?: Array<{ text?: string }> } }>;
+    };
+    if (!response.ok) {
+      const message = payload.error?.message || 'The multimodal provider request failed.';
+      lastFailure = { status: response.status, message };
+      if (index < credentials.length - 1 && shouldFailover(response.status, message)) continue;
+      break;
+    }
+    const candidate = payload.candidates?.[0];
+    if (candidate?.finishReason === 'MAX_TOKENS') {
+      lastFailure = { status: 502, message: 'The multimodal response reached its output token limit.' };
+      if (index < credentials.length - 1) continue;
+      throw new ApiError(502, 'MULTIMODAL_OUTPUT_TRUNCATED', 'MAX could not complete the image analysis within the available response limit.');
+    }
+    const content = candidate?.content?.parts?.map(part => part.text ?? '').join('').trim();
+    if (content) return { content, provider: 'gemini', model: credential.model };
+    lastFailure = { status: 502, message: 'The multimodal provider returned an empty response.' };
+    if (index < credentials.length - 1) continue;
+  }
+
+  const failure = lastFailure ?? { status: 502, message: '' };
+  throw new ApiError(failure.status === 429 ? 429 : 502, 'MULTIMODAL_PROVIDER_ERROR',
+    providerErrorMessage(failure.status, failure.message, 'MAX could not analyse the image.'));
+}
+
 export async function generateGeminiResponse(turns: ChatTurn[]) {
   const result = await generateGeminiResponseWithTools(turns);
   if (!result.text) throw new ApiError(502, 'AI_EMPTY_RESPONSE', 'The AI provider returned no response');

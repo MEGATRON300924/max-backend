@@ -67,6 +67,36 @@ describe('MAX model profile routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('fails over multimodal image analysis to the next General model and preserves the image input', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'A person is holding a red umbrella.' }] } }]
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { generateGeminiMultimodalContent } = await import('./ai.service.js');
+    const image = { mimeType: 'image/png' as const, dataBase64: 'iVBORw0KGgo=' };
+    const result = await generateGeminiMultimodalContent('Describe this image', image, 'MAX Vision system rules');
+
+    expect(result.model).toBe('general-secondary-model');
+    expect(result.content).toContain('red umbrella');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(body.systemInstruction.parts[0].text).toBe('MAX Vision system rules');
+    expect(body.contents[0].parts[1].inline_data).toEqual({ mime_type: 'image/png', data: image.dataBase64 });
+  });
+
+  it('does not fail over multimodal requests for non-retryable provider errors', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(400, { error: { message: 'Invalid image input' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    const { generateGeminiMultimodalContent } = await import('./ai.service.js');
+    await expect(generateGeminiMultimodalContent('Describe', {
+      mimeType: 'image/jpeg', dataBase64: '/9j/'
+    }, 'System')).rejects.toThrow('Invalid image input');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('routes MAX Student exclusively to the dedicated Student model', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, {
       id: 'student-interaction',

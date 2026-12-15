@@ -70,6 +70,8 @@ model EcosystemUser {
 
   projectWorkspaces ProjectWorkspace[]
   schoolMemberships SchoolMembership[]
+  schoolMembershipApplications SchoolMembershipApplication[]
+  schoolSuggestions SchoolSuggestion[]
 
   @@index([email])
   @@index([username])
@@ -207,9 +209,12 @@ model CloudFile {
   userId      String        @map("user_id") @db.Uuid
   originalName String       @map("original_name")
   storageKey  String        @unique @map("storage_key")
+  storageProvider String   @default("legacy") @map("storage_provider")
   mimeType    String        @map("mime_type")
   sizeBytes   BigInt        @map("size_bytes")
   sha256      String        @db.VarChar(64)
+  extractedText String?     @map("extracted_text")
+  expiresAt   DateTime?     @map("expires_at")
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
   user        EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -867,6 +872,8 @@ model School {
   createdAt      DateTime              @default(now()) @map("created_at")
   updatedAt      DateTime              @updatedAt @map("updated_at")
   memberships    SchoolMembership[]
+  membershipApplications SchoolMembershipApplication[]
+  rosterEntries SchoolRosterEntry[]
   invitations    SchoolInvitation[]
   joinLinks      SchoolJoinLink[]
   academicYears  AcademicYear[]
@@ -1614,5 +1621,95 @@ model SchoolSubmission {
   @@index([studentMembershipId, status, updatedAt])
   @@index([assignmentId, status, submittedAt])
   @@map("school_submissions")
+  @@schema("max_backend")
+}
+
+
+enum SchoolMembershipApplicationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  WITHDRAWN
+  @@schema("max_backend")
+}
+
+enum SchoolSuggestionStatus {
+  PENDING
+  CONTACT_REQUESTED
+  CONTACTED
+  REGISTERED
+  DECLINED
+  @@schema("max_backend")
+}
+
+model SchoolMembershipApplication {
+  id             String @id @default(uuid()) @db.Uuid
+  schoolId       String @map("school_id") @db.Uuid
+  authSubject    String @map("auth_subject")
+  requestedRole  SchoolMemberRole @default(STUDENT) @map("requested_role")
+  status         SchoolMembershipApplicationStatus @default(PENDING)
+  applicantName  String @map("applicant_name") @db.VarChar(200)
+  schoolIdentifier String? @map("school_identifier") @db.VarChar(100)
+  schoolEmail String? @map("school_email") @db.VarChar(255)
+  matriculationNumber String? @map("matriculation_number") @db.VarChar(100)
+  answers        Json
+  reviewNotes    String? @map("review_notes") @db.VarChar(2000)
+  reviewedBySubject String? @map("reviewed_by_subject")
+  reviewedAt     DateTime? @map("reviewed_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+  school         School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user           EcosystemUser @relation(fields: [authSubject], references: [authSubject], onDelete: Cascade)
+
+  @@index([schoolId, status, createdAt])
+  @@index([authSubject, status, createdAt])
+  @@map("school_membership_applications")
+  @@schema("max_backend")
+}
+
+model SchoolSuggestion {
+  id                 String @id @default(uuid()) @db.Uuid
+  suggestedBySubject String @map("suggested_by_subject")
+  schoolName         String @map("school_name") @db.VarChar(200)
+  location           String @db.VarChar(300)
+  website            String? @db.VarChar(500)
+  officialEmail      String? @map("official_email") @db.VarChar(255)
+  contactName        String? @map("contact_name") @db.VarChar(200)
+  explanation        String? @db.VarChar(2000)
+  requestOutreach    Boolean @default(false) @map("request_outreach")
+  status             SchoolSuggestionStatus @default(PENDING)
+  reviewNotes        String? @map("review_notes") @db.VarChar(2000)
+  reviewedBySubject String? @map("reviewed_by_subject")
+  reviewedAt         DateTime? @map("reviewed_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+  user               EcosystemUser @relation(fields: [suggestedBySubject], references: [authSubject], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([suggestedBySubject, createdAt])
+  @@map("school_suggestions")
+  @@schema("max_backend")
+}
+
+
+model SchoolRosterEntry {
+  id                  String @id @default(uuid()) @db.Uuid
+  schoolId            String @map("school_id") @db.Uuid
+  importBatchId       String @map("import_batch_id") @db.Uuid
+  importKey           String @map("import_key") @db.VarChar(64)
+  fullName            String @map("full_name") @db.VarChar(200)
+  schoolIdentifier    String @map("school_identifier") @db.VarChar(100)
+  schoolEmail         String? @map("school_email") @db.VarChar(255)
+  matriculationNumber String? @map("matriculation_number") @db.VarChar(100)
+  importedBySubject   String @map("imported_by_subject")
+  createdAt           DateTime @default(now()) @map("created_at")
+  school              School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, importKey])
+  @@index([schoolId, schoolIdentifier])
+  @@index([schoolId, schoolEmail])
+  @@index([schoolId, matriculationNumber])
+  @@index([schoolId, importBatchId])
+  @@map("school_roster_entries")
   @@schema("max_backend")
 }

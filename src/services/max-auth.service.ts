@@ -112,6 +112,10 @@ export const maxAuthService = {
     return request<T>(userId, '/connected-accounts');
   },
 
+  subscriptionEntitlements<T = unknown>(userId: string) {
+    return request<T>(userId, '/subscription-entitlements');
+  },
+
   devices<T = unknown>(userId: string) {
     return request<T>(userId, '/devices');
   },
