@@ -67,7 +67,7 @@ describe('school self-service membership forms', () => {
 
 describe('school CSV roster parsing', () => {
   it('parses quoted commas and escaped quotes while preserving headers', () => {
-    const parsed = parseSchoolRosterCsv('Full Name,School ID,School Email\\r\\n"Doe, Jane",STU-1,jane@example.edu\\r\\n"Sam ""Ace"" Lee",STU-2,');
+    const parsed = parseSchoolRosterCsv('Full Name,School ID,School Email\r\n"Doe, Jane",STU-1,jane@example.edu\r\n"Sam ""Ace"" Lee",STU-2,');
     expect(parsed.headers).toEqual(['Full Name', 'School ID', 'School Email']);
     expect(parsed.rows).toEqual([
       ['Doe, Jane', 'STU-1', 'jane@example.edu'],
@@ -76,7 +76,7 @@ describe('school CSV roster parsing', () => {
   });
 
   it('rejects unclosed quoted fields and duplicate headers', () => {
-    expectErrorCode(() => parseSchoolRosterCsv('Name,ID\\n"Jane,STU-1'), 'ROSTER_CSV_INVALID');
-    expectErrorCode(() => parseSchoolRosterCsv('Name,Name\\nJane,Doe'), 'ROSTER_HEADERS_INVALID');
+    expectErrorCode(() => parseSchoolRosterCsv('Name,ID\n"Jane,STU-1'), 'ROSTER_CSV_INVALID');
+    expectErrorCode(() => parseSchoolRosterCsv('Name,Name\nJane,Doe'), 'ROSTER_HEADERS_INVALID');
   });
 });
