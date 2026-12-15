@@ -30,7 +30,7 @@ function store<T>(key: string, value: T, ttlMs: number) {
   }
 }
 function normalizeName(value: string) {
-  return value.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\\s+/g, ' ');
+  return value.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim().replace(/\s+/g, ' ');
 }
 function providerTeamQuery(value: string) {
   return TEAM_ALIASES[normalizeName(value)] || value.trim();
@@ -39,7 +39,7 @@ async function providerGet(path: string, params: Record<string, string | number>
   if (!env.API_FOOTBALL_KEY) {
     throw new ApiError(503, 'FOOTBALL_PROVIDER_NOT_CONFIGURED', 'Live football data is not configured. Add API_FOOTBALL_KEY to MAX Backend.');
   }
-  const url = new URL('https://v3.football.api-sports.io/' + path.replace(/^\\//, ''));
+  const url = new URL('https://v3.football.api-sports.io/' + path.replace(/^\//, ''));
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
   let response: Response;
   try {
