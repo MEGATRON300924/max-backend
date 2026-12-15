@@ -162,11 +162,19 @@ export async function getFootballMatch(homeName: string, awayName: string) {
   if (status === 'live' || status === 'full_time') {
     const fixtureId = Number(fixture.fixture?.id || 0);
     const eventKey = 'events:' + fixtureId;
-    events = cached<JsonRecord[]>(eventKey) || await providerGet('fixtures/events', { fixture: fixtureId });
-    if (!cached<JsonRecord[]>(eventKey)) store(eventKey, events, status === 'live' ? 60_000 : 24 * 60 * 60 * 1000);
+    events = cached<JsonRecord[]>(eventKey) || [];
+    if (!events.length) {
+      try {
+        events = await providerGet('fixtures/events', { fixture: fixtureId });
+        store(eventKey, events, status === 'live' ? 5 * 60_000 : 24 * 60 * 60 * 1000);
+      } catch {
+        // Keep the verified score card available if the optional event feed is temporarily unavailable.
+        events = [];
+      }
+    }
   }
   const match = normalizeFixture(fixture, events);
-  const ttl = match.status === 'live' ? 55_000 : match.status === 'upcoming' ? 5 * 60_000 : 24 * 60 * 60_000;
+  const ttl = match.status === 'live' ? 115_000 : match.status === 'upcoming' ? 5 * 60_000 : 24 * 60 * 60_000;
   store(key, match, ttl);
   return match;
 }
