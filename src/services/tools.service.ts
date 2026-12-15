@@ -209,7 +209,9 @@ const memoryInput = z.object({
   type: z.enum(['PREFERENCE', 'FACT', 'INTEREST', 'ROUTINE', 'INSTRUCTION']),
   key: z.string().trim().min(1).max(120),
   value: z.string().trim().min(1).max(4000),
-  confidence: z.number().min(0).max(1).optional()
+  confidence: z.number().min(0).max(1).optional(),
+  importance: z.number().min(0).max(1).optional(),
+  expiresAt: z.string().datetime().optional().transform((value) => value ? new Date(value) : value)
 });
 
 const homeInput = z.object({
@@ -689,7 +691,9 @@ const tools: MaxTool[] = [
           type: { type: 'string', enum: ['PREFERENCE', 'FACT', 'INTEREST', 'ROUTINE', 'INSTRUCTION'] },
           key: { type: 'string', description: 'Short memory key.' },
           value: { type: 'string', description: 'The information to remember.' },
-          confidence: { type: 'number', minimum: 0, maximum: 1 }
+          confidence: { type: 'number', minimum: 0, maximum: 1, description: 'Confidence in the saved detail, from 0 to 1.' },
+          importance: { type: 'number', minimum: 0, maximum: 1, description: 'How useful this detail is for future conversations, from 0 to 1.' },
+          expiresAt: { type: 'string', format: 'date-time', description: 'Optional expiry for temporary details. Omit for durable memories.' }
         },
         required: ['type', 'key', 'value']
       }
@@ -1328,8 +1332,22 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       const data = memoryInput.parse(input);
       const memory = await prisma.memory.upsert({
         where: { userId_type_key: { userId: context.userId, type: data.type, key: data.key } },
-        create: { userId: context.userId, ...data, source: 'max-ai' },
-        update: { value: data.value, confidence: data.confidence, source: 'max-ai' }
+        create: {
+          userId: context.userId,
+          ...data,
+          source: 'max-ai',
+          productSource: 'max-chat',
+          isExplicit: true
+        },
+        update: {
+          value: data.value,
+          confidence: data.confidence,
+          importance: data.importance,
+          expiresAt: data.expiresAt,
+          source: 'max-ai',
+          productSource: 'max-chat',
+          isExplicit: true
+        }
       });
       result = { success: true, tool: name, memoryId: memory.id };
     } else if (name === 'memory.delete') {
