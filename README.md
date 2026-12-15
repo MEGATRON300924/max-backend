@@ -39,6 +39,12 @@ The Android client also uses the authenticated `/api/v1/cloud/files` upload and 
 
 ## Live football match cards
 
-MAX Chat can request a structured live/upcoming/recent fixture from the public `/api/v1/football/match` endpoint. The provider key is optional at startup and must be configured as `API_FOOTBALL_KEY` in the backend environment. The key is never exposed to the browser. Match and team lookups are cached to conserve API quota; live fixture data is refreshed about every two minutes and goal events are cached for five minutes. The public endpoint applies a per-IP request limit. If the provider is not configured or a fixture cannot be verified, MAX Chat must not fabricate a score.
+MAX Chat can request a structured live/upcoming/recent fixture from the public `/api/v1/football/match` endpoint. The provider key is optional at startup and must be configured server-side. PitchAPI is selected automatically when `PITCHAPI_API_KEY` is present (or explicitly with `FOOTBALL_DATA_PROVIDER=pitchapi`); otherwise the service uses API-Football with `API_FOOTBALL_KEY`. Both keys stay on MAX Backend and are never exposed to the browser. PitchAPI match summaries are resolved from a bounded UTC date window because its public API does not offer team-name search; date results are cached for ten minutes and live snapshots for 25 seconds. PitchAPI's free tier documents 15,000 requests/day and a 60 requests/minute live-snapshot limit, so MAX's client refresh cadence must remain conservative. The public endpoint applies a per-IP request limit. If the provider is not configured or a fixture cannot be verified, MAX Chat must not fabricate a score.
 
-API-Football account and documentation: https://www.api-football.com/documentation-v3
+- PitchAPI: https://pitchapi.dev/docs and https://pitchapi.dev/docs/live
+- API-Football: https://www.api-football.com/documentation-v3
+
+
+### Football provider selection
+
+For a free PitchAPI setup, set `PITCHAPI_API_KEY` in the MAX Backend deployment environment. PitchAPI is selected automatically when that key is present. To force a provider, set `FOOTBALL_DATA_PROVIDER=pitchapi` or `FOOTBALL_DATA_PROVIDER=api-football`; the latter requires `API_FOOTBALL_KEY`. Never add either provider key to MAX Chat, browser JavaScript, or a committed environment file. PitchAPI's team-name lookup is implemented by searching its UTC date catalogue because the provider documents no team-search endpoint. The initial uncached discovery checks three previous UTC dates, the current date and seven upcoming dates; subsequent refreshes use the returned opaque match ID and the cached live snapshot.

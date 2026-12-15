@@ -8,7 +8,7 @@ const requestWindows = new Map<string, { count: number; resetAt: number }>();
 const matchInput = z.object({
   home: z.string().trim().min(1).max(80),
   away: z.string().trim().min(1).max(80),
-  fixtureId: z.coerce.number().int().positive().optional()
+  fixtureId: z.union([z.coerce.number().int().positive(), z.string().regex(/^m_[A-Za-z0-9]{6}$/)]).optional()
 }).strict();
 
 footballRouter.get('/match', async (req, res, next) => {
