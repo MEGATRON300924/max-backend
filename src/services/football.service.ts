@@ -138,7 +138,7 @@ function selectFixture(fixtures: JsonRecord[]) {
   return fixtures.sort((a, b) => Math.abs(Number(a.fixture?.timestamp || 0) - now) - Math.abs(Number(b.fixture?.timestamp || 0) - now))[0];
 }
 
-export async function getFootballMatch(homeName: string, awayName: string, fixtureId?: number) {
+async function getApiFootballMatch(homeName: string, awayName: string, fixtureId?: number) {
   const homeQuery = providerTeamQuery(homeName);
   const awayQuery = providerTeamQuery(awayName);
   const key = fixtureId ? 'fixture:' + fixtureId : 'match:' + normalizeName(homeQuery) + ':' + normalizeName(awayQuery);
@@ -185,4 +185,121 @@ export async function getFootballMatch(homeName: string, awayName: string, fixtu
   const ttl = match.status === 'live' ? 115_000 : match.status === 'upcoming' ? 5 * 60_000 : 24 * 60 * 60_000;
   store(key, match, ttl);
   return match;
+}
+
+type PitchTeam = { id?: string; name?: string; image_url?: string | null };
+type PitchMatch = { id: string; status?: string | null; time_utc?: string | null; score_home?: number | null; score_away?: number | null; home_team: PitchTeam; away_team: PitchTeam; league?: { name?: string } | null; round_name?: string | null; stadium?: string | null };
+type PitchLive = { status: 'not_started' | 'started' | 'finished'; live: boolean; score_home: number | null; score_away: number | null; home_team: PitchTeam; away_team: PitchTeam; clock?: { minute?: number; added?: number; display?: string; period?: string } | null; events?: Array<{ type?: string; minute?: number; added?: number; player?: { name?: string }; assist?: { name?: string }; team_id?: string }>; stats?: Array<{ key?: string; title?: string; home?: string; away?: string; group?: string }>; fetched_at?: string | null; age_seconds?: number | null; stale?: boolean };
+
+function pitchNormalize(value: string) {
+  return normalizeName(value).replace(/\bfc\b|\bcf\b|\bafc\b/g, '').replace(/\s+/g, ' ').trim();
+}
+function pitchTeamMatches(actual: string, requested: string) {
+  const a = pitchNormalize(actual);
+  const r = pitchNormalize(providerTeamQuery(requested));
+  return a === r || (r.length >= 4 && a.includes(r)) || (a.length >= 4 && r.includes(a));
+}
+function utcDateOffset(offset: number) {
+  return new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10);
+}
+async function pitchGet<T>(path: string): Promise<T> {
+  if (!env.PITCHAPI_API_KEY) throw new ApiError(503, 'FOOTBALL_PROVIDER_NOT_CONFIGURED', 'Add PITCHAPI_API_KEY to MAX Backend.');
+  let response: Response;
+  try {
+    response = await fetch('https://api.pitchapi.dev/v1' + path, { method: 'GET', headers: { 'X-API-KEY': env.PITCHAPI_API_KEY, Accept: 'application/json' }, cache: 'no-store', signal: AbortSignal.timeout(12000) });
+  } catch {
+    throw new ApiError(502, 'FOOTBALL_PROVIDER_UNAVAILABLE', 'PitchAPI could not be reached.');
+  }
+  const payload = await response.json().catch(() => ({})) as JsonRecord;
+  if (!response.ok || payload.error) {
+    if (response.status === 404) throw new ApiError(404, 'FOOTBALL_MATCH_NOT_FOUND', 'MAX could not find that fixture.');
+    if (response.status === 429) throw new ApiError(503, 'FOOTBALL_PROVIDER_RATE_LIMITED', 'PitchAPI request limit reached. Please retry shortly.');
+    if (response.status === 401) throw new ApiError(503, 'FOOTBALL_PROVIDER_AUTH_FAILED', 'PitchAPI rejected the configured API key.');
+    throw new ApiError(502, 'FOOTBALL_PROVIDER_ERROR', 'PitchAPI returned an error while retrieving match data.');
+  }
+  return payload.data as T;
+}
+async function pitchDateMatches(date: string) {
+  const key = 'pitch:date:' + date;
+  const existing = cached<PitchMatch[]>(key);
+  if (existing) return existing;
+  const result = await pitchGet<{ matches: PitchMatch[] }>('/date/' + date + '?status=all');
+  const matches = Array.isArray(result?.matches) ? result.matches : [];
+  store(key, matches, 10 * 60_000);
+  return matches;
+}
+function pitchStatus(status: string | null | undefined): 'live' | 'full_time' | 'upcoming' | 'postponed' | 'cancelled' | 'unknown' {
+  const value = String(status || '').toLowerCase();
+  if (value === 'started' || value === 'live') return 'live';
+  if (value === 'finished' || value === 'ft') return 'full_time';
+  if (value === 'not_started' || value === 'scheduled' || value === 'upcoming') return 'upcoming';
+  if (value.includes('postpon')) return 'postponed';
+  if (value.includes('cancel') || value.includes('abandon')) return 'cancelled';
+  return 'unknown';
+}
+function normalizePitchMatch(match: PitchMatch, live?: PitchLive) {
+  const home = live?.home_team || match.home_team || {};
+  const away = live?.away_team || match.away_team || {};
+  const status = pitchStatus(live?.status || match.status);
+  const events = (live?.events || []).filter(event => ['goal', 'own_goal', 'penalty'].includes(String(event.type || '').toLowerCase())).map(event => ({
+    type: 'goal', minute: Number(event.minute || 0), extraMinute: Number(event.added || 0) || null,
+    player: String(event.player?.name || 'Unknown scorer'), assist: String(event.assist?.name || ''),
+    teamId: String(event.team_id || ''), detail: String(event.type || 'goal')
+  })).sort((a, b) => a.minute - b.minute || (a.extraMinute || 0) - (b.extraMinute || 0));
+  const kickoffAt = match.time_utc ? Date.parse(match.time_utc) : 0;
+  return {
+    id: match.id, status, statusShort: String(live?.clock?.period || match.status || ''),
+    statusLong: String(match.status || ''), minute: Number(live?.clock?.minute || 0),
+    extraMinute: Number(live?.clock?.added || 0) || null, minuteDisplay: live?.clock?.display || '',
+    kickoffAt: Number.isFinite(kickoffAt) ? kickoffAt : 0,
+    observedAt: live?.fetched_at ? Date.parse(live.fetched_at) : Date.now(),
+    dataAgeSeconds: live?.age_seconds ?? null, dataStale: Boolean(live?.stale),
+    league: String(match.league?.name || ''), round: String(match.round_name || ''),
+    venue: String(match.stadium || ''),
+    home: { id: String(home.id || match.home_team?.id || ''), name: String(home.name || match.home_team?.name || 'Home'), logo: safeLogo(home.image_url || match.home_team?.image_url), score: live?.score_home ?? match.score_home ?? null },
+    away: { id: String(away.id || match.away_team?.id || ''), name: String(away.name || match.away_team?.name || 'Away'), logo: safeLogo(away.image_url || match.away_team?.image_url), score: live?.score_away ?? match.score_away ?? null },
+    goals: events, stats: (live?.stats || []).map(stat => ({ key: String(stat.key || ''), title: String(stat.title || ''), home: String(stat.home ?? ''), away: String(stat.away ?? ''), group: String(stat.group || '') })),
+    refreshAfterSeconds: status === 'live' ? 30 : 0, source: 'pitchapi'
+  };
+}
+async function getPitchApiMatch(homeName: string, awayName: string, fixtureId?: string | number) {
+  const cacheKey = fixtureId ? 'pitch:match:' + String(fixtureId) : 'pitch:query:' + pitchNormalize(homeName) + ':' + pitchNormalize(awayName);
+  const existing = cached<JsonRecord>(cacheKey);
+  if (existing) return existing;
+  let match: PitchMatch | undefined;
+  if (fixtureId) {
+    const id = String(fixtureId);
+    if (!/^m_[A-Za-z0-9]{6}$/.test(id)) throw new ApiError(400, 'FOOTBALL_FIXTURE_ID_INVALID', 'The PitchAPI fixture ID is invalid.');
+    match = await pitchGet<PitchMatch>('/matches/' + encodeURIComponent(id));
+  } else {
+    // PitchAPI has no team-name search endpoint; resolve a fixture from a bounded date catalogue.
+    const offsets = [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7];
+    const dateResults = await Promise.all(offsets.map(offset => pitchDateMatches(utcDateOffset(offset))));
+    const candidates = dateResults.flat();
+    const matching = candidates.filter(item => pitchTeamMatches(item.home_team?.name || '', homeName) && pitchTeamMatches(item.away_team?.name || '', awayName));
+    if (!matching.length) throw new ApiError(404, 'FOOTBALL_MATCH_NOT_FOUND', 'PitchAPI has no matching fixture in its recent/upcoming date window. Try full club names or retry closer to kickoff.');
+    const now = Date.now();
+    matching.sort((a, b) => {
+      const priority = (status: string) => status === 'live' ? 0 : status === 'upcoming' ? 1 : status === 'full_time' ? 2 : 3;
+      const p = priority(pitchStatus(a.status)) - priority(pitchStatus(b.status));
+      if (p) return p;
+      return Math.abs(Date.parse(a.time_utc || '') - now) - Math.abs(Date.parse(b.time_utc || '') - now);
+    });
+    match = matching[0];
+  }
+  if (!match?.id) throw new ApiError(404, 'FOOTBALL_MATCH_NOT_FOUND', 'PitchAPI did not return a matching fixture.');
+  let live: PitchLive | undefined;
+  if (pitchStatus(match.status) === 'live' || !fixtureId) {
+    try { live = await pitchGet<PitchLive>('/matches/' + encodeURIComponent(match.id) + '/live'); }
+    catch (error) { if (pitchStatus(match.status) === 'live') throw error; }
+  }
+  const normalized = normalizePitchMatch(match, live);
+  store(cacheKey, normalized, normalized.status === 'live' ? 25_000 : normalized.status === 'upcoming' ? 5 * 60_000 : 60 * 60_000);
+  return normalized;
+}
+export async function getFootballMatch(homeName: string, awayName: string, fixtureId?: string | number) {
+  const provider = env.FOOTBALL_DATA_PROVIDER || (env.PITCHAPI_API_KEY ? 'pitchapi' : 'api-football');
+  if (provider === 'pitchapi') return getPitchApiMatch(homeName, awayName, fixtureId);
+  const numericFixtureId = typeof fixtureId === 'number' ? fixtureId : fixtureId ? Number(fixtureId) : undefined;
+  return getApiFootballMatch(homeName, awayName, numericFixtureId);
 }
