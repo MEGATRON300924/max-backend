@@ -14,7 +14,7 @@ router.use(requireAuth);
 
 const idSchema = z.string().uuid();
 const defaultFields = [
-  { key: 'fullName', label: 'Full name', type: 'text', required: true, maxLength: 200 },
+  { key: 'fullName', label: 'Full name', type: 'text', required: true, maxLength: 200, matchAttribute: undefined },
   { key: 'schoolId', label: 'School ID', type: 'text', required: true, maxLength: 100, matchAttribute: 'schoolIdentifier' },
   { key: 'schoolEmail', label: 'School email', type: 'email', required: false, maxLength: 255, matchAttribute: 'schoolEmail' },
   { key: 'matriculationNumber', label: 'Matriculation number', type: 'text', required: false, maxLength: 100, matchAttribute: 'matriculationNumber' }
@@ -393,7 +393,8 @@ export function parseSchoolRosterCsv(csvText: string) {
   if (field.length || row.length) { row.push(field); rows.push(row); }
   const nonEmptyRows = rows.filter(values => values.some(value => value.trim() !== ''));
   if (nonEmptyRows.length < 2) throw new ApiError(400, 'ROSTER_CSV_EMPTY', 'Include a header row and at least one student row');
-  const headers = nonEmptyRows[0].map((value, index) => (index === 0 ? value.replace(/^\uFEFF/, '') : value).trim());
+  const headerRow = nonEmptyRows[0] ?? [];
+  const headers = headerRow.map((value, index) => (index === 0 ? value.replace(/^\uFEFF/, '') : value).trim());
   if (headers.some(header => !header) || new Set(headers).size !== headers.length) {
     throw new ApiError(400, 'ROSTER_HEADERS_INVALID', 'CSV headers must be non-empty and unique');
   }
@@ -412,8 +413,12 @@ function prepareRosterRows(csvText: string, mapping: z.infer<typeof rosterMappin
   const errors: Array<{ row: number; reason: string }> = [];
   const seen = new Set<string>();
   for (let i = 0; i < parsed.rows.length; i += 1) {
-    const values = parsed.rows[i];
-    const get = (header?: string) => header ? (values[indexes[header]] ?? '').trim() : '';
+    const values = parsed.rows[i] ?? [];
+    const get = (header?: string) => {
+      if (!header) return '';
+      const index = indexes[header];
+      return index === undefined ? '' : (values[index] ?? '').trim();
+    };
     const fullName = get(mapping.fullName);
     const schoolIdentifier = get(mapping.schoolIdentifier);
     const schoolEmail = get(mapping.schoolEmail) || null;
