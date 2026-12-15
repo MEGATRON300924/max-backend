@@ -41,6 +41,11 @@ The Android client also uses the authenticated `/api/v1/cloud/files` upload and 
 
 MAX Chat can request a structured live/upcoming/recent fixture from the public `/api/v1/football/match` endpoint. The provider key is optional at startup and must be configured server-side. PitchAPI is selected automatically when `PITCHAPI_API_KEY` is present (or explicitly with `FOOTBALL_DATA_PROVIDER=pitchapi`); otherwise the service uses API-Football with `API_FOOTBALL_KEY`. Both keys stay on MAX Backend and are never exposed to the browser. PitchAPI match summaries are resolved from a bounded UTC date window because its public API does not offer team-name search; date results are cached for ten minutes and live snapshots for 25 seconds. PitchAPI's free tier documents 15,000 requests/day and a 60 requests/minute live-snapshot limit, so MAX's client refresh cadence must remain conservative. The public endpoint applies a per-IP request limit. If the provider is not configured or a fixture cannot be verified, MAX Chat must not fabricate a score.
 
+
+### PitchAPI pass-network analytics
+
+For a match resolved by PitchAPI, MAX clients can request the starting-XI passing graph from `GET /api/v1/football/match/network?fixtureId=m_XXXXXX`. The opaque PitchAPI match ID comes from the `id` field returned by `/api/v1/football/match`. The backend calls PitchAPI's `/v1/matches/{id}/advanced/network` endpoint using the server-side key and caches the result for 15 minutes. This endpoint is optional and is not called during ordinary score lookups. The network describes each team's passing circulation up to its first substitution; if PitchAPI returns `ANALYTICS_UNAVAILABLE`, MAX reports that analytics are not yet available rather than treating the fixture as missing.
+
 - PitchAPI: https://pitchapi.dev/docs and https://pitchapi.dev/docs/live
 - API-Football: https://www.api-football.com/documentation-v3
 
