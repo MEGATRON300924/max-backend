@@ -35,3 +35,10 @@ The authenticated conversation stream accepts up to three previously signed and 
 
 
 The Android client also uses the authenticated `/api/v1/cloud/files` upload and download endpoints for PDF, text, Markdown, CSV, JSON and HTML documents. Chat messages may include bounded `documentContext` plus MAX Cloud file references; the stream route verifies every referenced Cloud file belongs to the authenticated user, stores the context in message metadata, and restores it for later turns. `POST /api/v1/cloud/files/:id/analyze` analyses a user's own PDF through Gemini after verifying ownership and file integrity. This endpoint does not expose storage credentials or accept arbitrary external file URLs.
+
+
+## Live football match cards
+
+MAX Chat can request a structured live/upcoming/recent fixture from the public `/api/v1/football/match` endpoint. The provider key is optional at startup and must be configured as `API_FOOTBALL_KEY` in the backend environment. The key is never exposed to the browser. Match and team lookups are cached to conserve API quota; live fixture data is refreshed about every two minutes and goal events are cached for five minutes. The public endpoint applies a per-IP request limit. If the provider is not configured or a fixture cannot be verified, MAX Chat must not fabricate a score.
+
+API-Football account and documentation: https://www.api-football.com/documentation-v3
