@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '../middleware/errors.js';
 import { defaultSchoolMembershipForm, validateSchoolMembershipAnswers } from './school-membership.js';
 
 describe('school self-service membership forms', () => {
