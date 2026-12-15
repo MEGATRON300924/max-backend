@@ -53,7 +53,7 @@ async function providerGet(path: string, params: Record<string, string | number>
     throw new ApiError(502, 'FOOTBALL_PROVIDER_UNAVAILABLE', 'The live football data provider could not be reached.');
   }
   const payload = await response.json().catch(() => ({})) as JsonRecord;
-  if (!response.ok || (Array.isArray(payload.errors) && payload.errors.length)) {
+  if (!response.ok || (payload.errors && typeof payload.errors === 'object' && Object.keys(payload.errors).length > 0)) {
     throw new ApiError(502, 'FOOTBALL_PROVIDER_ERROR', 'The live football data provider returned an error.');
   }
   return Array.isArray(payload.response) ? payload.response as JsonRecord[] : [];
