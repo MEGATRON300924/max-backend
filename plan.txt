@@ -1136,3 +1136,79 @@ MAX Backend Google Contacts expansion (2026-12-10): Added assistant tools for pa
 - Previously cached `connectedServices` signals are excluded from model context whenever consent is absent or revoked. MAX Auth's consent-revocation transaction clears those cached derived signals.
 - User-authored interests/preferences remain available; third-party derived signals are separately gated.
 - Added tests for explicit opt-in semantics. No schema migration, new provider scope, credential, production configuration or deployment.
+## MAX Multimodal Intelligence — Vision reliability foundation (2026-12-14)
+- Routed MAX Vision through the shared General model credential/failover sequence rather than requiring only the primary Gemini key.
+- Added retryable quota, rate-limit, provider-unavailable and network failover while preserving the exact image bytes, MIME type and system instruction.
+- Added strict base64 validation, a 10 MB decoded payload limit and image-signature checks for JPEG, PNG, WebP and GIF.
+- Added image-content prompt-injection guidance and rules against invented visual details, identity/sensitive-trait inference and medical diagnosis.
+- Added tests for fallback input preservation and non-retryable provider errors.
+- No new dependencies, storage, database changes or deployment.
+## MAX Student 2.0 — adaptive tutoring foundation (2026-12-14)
+- Added a reusable adaptive teaching loop: explain, demonstrate, guided attempt and optional independent check.
+- Added misconception-aware feedback and progressive hints, while still answering direct questions without forcing quizzes.
+- Added cautious mastery language, retrieval-practice/spaced-review guidance and explicit limits on claiming reminders or stored progress.
+- Guidance adapts to evidence in the conversation and stated accessibility/language preferences; it does not infer age, intelligence or curriculum.
+- No new learner data collection, persistent progress schema, reminder creation or deployment.
+## MAX Agent Intelligence — execution guardrails v1 (2026-12-14)
+- Added a per-user-turn budget of 12 unique model-issued tool calls across all tool rounds.
+- Identical tool name + canonicalised arguments are rejected for the remainder of that turn, preventing duplicate connector actions and duplicate confirmation cards.
+- Duplicate detection is independent of JSON object key order; array order remains significant.
+- Calls are reserved before connector execution or confirmation creation. Existing confirmation policies and sequential execution remain intact.
+- Added tests for budget bounds, unique calls, canonical duplicate detection, exhausted budgets and argument-array identity.
+- No parallel execution, autonomous background agents, permission changes, connector scopes or deployment.
+## MAX Document Intelligence v1 (2026-12-14)
+- Extended authenticated MAX Cloud analysis from PDF-only to PDF, DOCX, XLSX, CSV, JSON, HTML, Markdown, XML and plain text.
+- Added bounded extraction with stable source labels (line, CSV row, DOCX paragraph, XLSX sheet/row) so answers can cite originating material.
+- Office archive extraction validates ZIP paths, compression methods, entry count, expanded size and CRC32; rejects encrypted, corrupt, unsafe or expansion-bomb archives.
+- Text documents use the configured General model credential/failover path. PDF remains on the existing Gemini multimodal route and requests page citations when identifiable.
+- Document contents are explicitly untrusted reference material. The analysis prompt prohibits following embedded instructions and fabricated citations.
+- Limits: 10 MB source document, 25 MB expanded Office archive, 150,000 extracted characters and 200 ZIP entries. Scanned PDFs depend on the multimodal model's visual/OCR capability.
+- No new dependencies, database migrations, provider scopes or deployment.
+
+SCHOOL SELF-SERVICE MEMBERSHIP — APPROVED PRODUCT DESIGN (15 DECEMBER 2026)
+Status: design approved; implementation not yet started. This is an optional alternative to school-issued invitations, not a replacement for invitations or the existing school dashboard.
+
+Product intent:
+- Existing school-issued email/username invitations remain the primary membership path.
+- Add an optional "Join an organisation" discovery path for people who already belong to a school but were never invited, were not imported, missed an invitation, or did not notice an email invitation.
+- Users can search/select an already registered and active MAX AI Ecosystem school/organisation, submit its configured membership form, and await the organisation's review.
+- If the organisation is not listed, users can submit a school suggestion. They may provide an official school email/contact or explicitly ask MAX/the Tron Forge team to reach out. Suggestions are leads only; they do not create a school or membership automatically.
+- Schools can configure the fields shown on their membership application form. If no custom form is configured, use the safe default fields: full name (required), School ID (required), school email (optional where unavailable), matriculation number (optional where applicable). Each field must support label, type, required/optional, help text, and optional validation constraints; keep supported field types constrained (text, email, select, date) and do not permit arbitrary executable form logic.
+- A school administrator reviews applications and explicitly approves or rejects them. A submitted application never grants active membership or access to school records.
+- Organisation bulk roster import should accept a spreadsheet (CSV initially; XLSX only when a vetted parser is included), preview/map columns, validate rows, detect duplicates, report row-level errors, and support safe re-import/idempotency.
+- Imported roster records are matching evidence only, not MAX accounts and not active memberships. A person must authenticate with their own MAX account, match the school's roster identifiers, and pass the configured review/verification process before an active SchoolMembership is created. Never create accounts, send invitations, or activate another person's membership solely from a spreadsheet row.
+- Suggestions should capture school name, location/address, optional website and official email/contact, submitter's explanation, and whether they request MAX to contact the school. Keep suggestion workflow separate from registered School records and membership applications.
+
+Architecture/security decisions:
+- MAX Backend remains authoritative for organisation directory visibility, school forms, applications, roster records, approvals, and memberships.
+- Reuse existing School, SchoolMembership, SchoolInvitation, SchoolJoinLink, MAX Auth principal, and audit services. Do not replace the existing invitation acceptance or join-link contracts.
+- Do not treat a school identifier, school email, matric number, school ID, or selected school ID as an authentication credential. These are matching attributes only; prevent account enumeration and avoid revealing whether a submitted identifier belongs to another person.
+- School custom forms and roster data are tenant-scoped. Only OWNER/ADMIN (and explicitly permitted school staff) can configure forms or import/view roster records. Students can submit and view only their own application status.
+- Add rate limits, duplicate-application controls, audit events, strict input validation, and retention/deletion rules for rejected suggestions and imported roster PII.
+- Do not expose roster records or submitted form answers to other students or unrelated schools.
+- No MAX Auth repository changes are authorised; use the existing authenticated MAX Auth principal and token flow.
+- MAX AI for Schools is an additional teaching/learning/collaboration layer. It must not require schools to replace their existing SIS, LMS, website, online dashboard, or student portal. Support connected deployment/integration patterns and avoid describing MAX as a replacement school management system.
+
+Implementation sequence:
+1. Backend: additive Prisma models/migrations and APIs for public-to-authenticated school discovery, school membership form configuration, self-service applications, suggestion intake, roster import/preview/commit, and admin review; preserve existing invite flows.
+2. Frontend: optional "Join an organisation" entry point; searchable registered-school selection; dynamic form renderer with default fallback; suggestion flow; applicant status; admin form builder, application review and roster import screens.
+3. Integration: verify MAX Auth identity, organisation/school tenant isolation, existing invitation compatibility, spreadsheet import idempotency, audit events, and full user-to-approval-to-active-membership lifecycle.
+4. Deployment: only claim production readiness after migrations, CI, deployment and live end-to-end tests pass.
+
+Deferred/explicitly excluded:
+- Do not automatically create a registered school from a suggestion.
+- Do not automatically grant ACTIVE membership based on an email address, school ID, matric number, roster import, or public join form.
+- Do not replace or migrate an organisation's existing online dashboard or SIS/LMS.
+
+
+## MAX AI for Schools — self-service membership backend foundation (2026-12-15)
+- Merged approved product design PR #136 into main (merge commit dc2e4c4c04e412692d899fd2e10a38bc1ce17c1f).
+- Implementation branch: feat/school-self-service-membership-api.
+- Added additive Prisma models and a SQL migration for school membership applications and school suggestions. A partial unique index permits only one pending application per school and MAX account while preserving application history after review.
+- Added authenticated school directory search, default/custom membership form retrieval and configuration, applicant submission/status, school OWNER/ADMIN review, and school suggestion intake/status APIs.
+- Default form requires full name and school ID; school email and matriculation number are optional. Custom fields are limited to text, email, select and date; arbitrary executable form logic is not supported.
+- Membership applications remain pending until an OWNER/ADMIN approves. Approval creates/activates a STUDENT membership and student profile transactionally; rejection never creates membership. Existing school invitation and join-link handlers are unchanged.
+- Suggestions remain separate from School records and do not create schools or memberships. The requester may explicitly ask the MAX team to contact the school.
+- Added unit coverage for default fields, required identifiers, unknown-field rejection, optional fields, email and select validation.
+- Not implemented in this phase: XLSX import, school-side admin UI, member-facing join flow, MAX Auth changes, migration execution, deployment and live end-to-end verification.
+- Release gate: run Prisma validation/generation, TypeScript typecheck, tests and production build; inspect migration safety; merge only after CI passes; deploy only after explicit release approval.

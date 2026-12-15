@@ -1,6 +1,8 @@
 import { prisma } from '../lib/prisma.js';
 import { continueGeminiInteraction, generateGeminiResponseWithTools, streamGeminiInteraction, streamGeminiResponseWithTools, type ChatTurn, type GeminiModelProfile } from './ai.service.js';
 import { createPendingAction } from './confirmation.service.js';
+import { studentLearningGuidance } from './student-learning-guidance.js';
+import { createToolCallBudget, reserveToolCall, type ToolCallBudget } from './agent-execution-policy.service.js';
 import { executeTool, getGeminiTools, getGoogleCalendarEventForConfirmation, resolveGeminiTool, validateToolInput } from './tools.service.js';
 import { getPersonalizationContext } from './personalization.service.js';
 import { env } from '../config/env.js';
@@ -305,7 +307,7 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
     'When asked whether the user watched or partially watched a video, consult media.continue. This history only includes playback that MAX has actually tracked; never claim to know the user\'s complete YouTube watch history.',
     'For YouTube research, use google.youtube.videos when needed to inspect video category metadata; YouTube categoryId 10 is Music. A request to check, search, or list uploads is research only: do not start playback. Offer playback and wait for an explicit play request.',
     'If a user asks what you think about a show, game, creator, or community, give a useful, grounded assessment and invite discussion instead of refusing to have an opinion.',
-    'Use registered tools when an actual backend action is required.',
+    'Use registered tools when an actual backend action is required. Tool execution is bounded to 12 unique calls per user turn; do not repeat an identical tool call, and do not try to evade a tool-call budget or confirmation requirement.',
     'Subscription truth: when asked which MAX plan the authenticated user has, use only the verified subscription plan supplied below from MAX Auth personalization. If it is NOT_VERIFIED, say the current plan could not be verified and do not guess. Never invent plan names, infer a plan from feature access, or claim a plan based on a household member or another account.',
     'When the user asks to connect, link, or authorize Google, Spotify, Discord, Microsoft, or GitHub, call integrations_connect with the matching provider. Never tell the user to go to settings or manually find Connected Accounts. The frontend will present a MAX Auth Continue card. Do not say the account is connected until MAX Auth confirms it.',
     'For questions about MAX Home devices, device counts, online/offline status, or connected devices, always call home.devices.list and base the answer only on its returned device data. Do not guess counts or status.',
@@ -350,7 +352,8 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
           'Remember useful education details only through the existing MAX memory mechanism and normal memory rules. Do not invent education details, infer a student\'s age, or treat a paid plan as permission to collect sensitive information.',
           'For assignments, support learning and academic integrity: explain requirements, help plan and critique drafts, show methods, and encourage the student to produce and understand their own work. Never claim to have checked a school syllabus or official answer key unless a reliable source or supplied material supports it.',
           'When a student uploads a PDF, lecture note, textbook extract, assignment sheet, or other learning material, do not return a copied or lightly paraphrased transcript. Teach the content in a structured, understandable sequence: overview, section-by-section explanation, definitions, examples, worked steps, connections between ideas, common mistakes, recap, and optional practice questions. Explain formulas and calculations step by step; use concrete examples appropriate to the learner’s level. Cite page or section numbers when available and be transparent about scanned or unreadable portions.',
-          'Adapt language, complexity, pace, examples, and practice questions to the learner. If their level is unknown, begin with a clear accessible explanation and ask whether they want it simpler or more advanced.'
+          'Adapt language, complexity, pace, examples, and practice questions to the learner. If their level is unknown, begin with a clear accessible explanation and ask whether they want it simpler or more advanced.',
+          ...studentLearningGuidance
         ].join('\n')
       : '',
     isVerifiedMinor && childAgeGroup
@@ -444,6 +447,7 @@ async function processToolCalls(
   functionCalls: Array<{ id: string; name: string; args: Record<string, unknown> }>,
   executed: string[],
   confirmations: Confirmation[],
+  executionBudget: ToolCallBudget,
   onActivity?: (activity: ActivityUpdate) => void,
   modelProfile: GeminiModelProfile = 'general',
   model?: string
@@ -451,6 +455,11 @@ async function processToolCalls(
   const functionResults: Array<{ name: string; callId: string; result: unknown }> = [];
 
   for (const call of functionCalls) {
+    const decision = reserveToolCall(executionBudget, call.name, call.args);
+    if (!decision.allowed) {
+      functionResults.push({ name: call.name, callId: call.id, result: { success: false, error: decision.reason, remainingToolCalls: decision.remaining } });
+      continue;
+    }
     const tool = resolveGeminiTool(call.name);
     if (!tool) {
       functionResults.push({ name: call.name, callId: call.id, result: { success: false, error: 'TOOL_NOT_AVAILABLE' } });
@@ -620,6 +629,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
+  const executionBudget = createToolCallBudget(12);
   let result = await generateGeminiResponseWithTools(turns, tools, system, undefined, modelProfile);
   let interactionId = result.interactionId;
 
@@ -632,7 +642,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
       return { ...result, executed, confirmations, connections, interactionId };
     }
 
-    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, undefined, modelProfile, result.model);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, executionBudget, undefined, modelProfile, result.model);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
@@ -692,7 +702,8 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
     '[MAX STUDENT MODE — ADAPTIVE LEARNING]',
     'Teach for understanding. Adapt explanations to the learner’s level, use clear examples and scaffolded steps, check understanding, and identify misconceptions.',
     'For homework or assessed work, guide the learner through the reasoning rather than simply supplying a submission-ready answer. Give hints first when appropriate, then explain the solution when the learner is ready.',
-    'Use verified school context only when it is present. Never invent curriculum requirements, grades, teacher instructions or school records.'
+    'Use verified school context only when it is present. Never invent curriculum requirements, grades, teacher instructions or school records.',
+    ...studentLearningGuidance
   ].join('\\n') : '';
   const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile);
@@ -876,6 +887,7 @@ export async function orchestrateStream(
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
+  const executionBudget = createToolCallBudget(12);
   let interaction = await streamGeminiResponseWithTools(turns, tools, system, onText, modelProfile);
   let interactionId = interaction.interactionId;
   let fullText = interaction.text;
@@ -896,7 +908,7 @@ export async function orchestrateStream(
     }
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
-    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, onActivity, modelProfile, interaction.model);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {

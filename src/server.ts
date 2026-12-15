@@ -4,10 +4,12 @@ import { logger } from './config/logger.js';
 import { prisma } from './lib/prisma.js';
 import { flushDiagnosticsTelemetry } from './services/diagnostics-telemetry.service.js';
 import { registerDiscordCommands } from './routes/discord.js';
+import { removeExpiredCloudFiles } from './services/cloud.service.js';
 import { startDiscordGateway, stopDiscordGateway } from './services/discord.gateway.js';
 
 const PROJECT_WORKSPACE_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 const SIMULATOR_CONVERSATION_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+const CLOUD_FILE_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 
 async function removeExpiredProjectWorkspaces() {
   try {
@@ -15,6 +17,15 @@ async function removeExpiredProjectWorkspaces() {
     if (result.count) logger.info({ deletedWorkspaces: result.count }, 'Expired MAX project workspaces removed');
   } catch (error) {
     logger.warn({ errorType: error instanceof Error ? error.name : typeof error }, 'Expired project workspace cleanup failed');
+  }
+}
+
+async function removeExpiredCloudFilesFromStorage() {
+  try {
+    const deleted = await removeExpiredCloudFiles();
+    if (deleted) logger.info({ deletedCloudFiles: deleted }, 'Expired MAX Cloud files removed');
+  } catch (error) {
+    logger.warn({ errorType: error instanceof Error ? error.name : typeof error }, 'Expired MAX Cloud file cleanup failed');
   }
 }
 
@@ -29,10 +40,13 @@ async function removeExpiredSimulatorConversations() {
 
 void removeExpiredProjectWorkspaces();
 void removeExpiredSimulatorConversations();
+void removeExpiredCloudFilesFromStorage();
 const projectWorkspaceCleanup = setInterval(() => void removeExpiredProjectWorkspaces(), PROJECT_WORKSPACE_CLEANUP_INTERVAL_MS);
 projectWorkspaceCleanup.unref();
 const simulatorConversationCleanup = setInterval(() => void removeExpiredSimulatorConversations(), SIMULATOR_CONVERSATION_CLEANUP_INTERVAL_MS);
 simulatorConversationCleanup.unref();
+const cloudFileCleanup = setInterval(() => void removeExpiredCloudFilesFromStorage(), CLOUD_FILE_CLEANUP_INTERVAL_MS);
+cloudFileCleanup.unref();
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, environment: env.NODE_ENV }, 'MAX backend started');
@@ -58,6 +72,7 @@ const shutdown = async (signal: string) => {
   logger.info({ signal }, 'Shutdown requested');
   clearInterval(projectWorkspaceCleanup);
   clearInterval(simulatorConversationCleanup);
+  clearInterval(cloudFileCleanup);
   server.close(async () => {
     await stopDiscordGateway();
     await flushDiagnosticsTelemetry();
