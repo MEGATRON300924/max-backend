@@ -873,6 +873,7 @@ model School {
   updatedAt      DateTime              @updatedAt @map("updated_at")
   memberships    SchoolMembership[]
   membershipApplications SchoolMembershipApplication[]
+  rosterEntries SchoolRosterEntry[]
   invitations    SchoolInvitation[]
   joinLinks      SchoolJoinLink[]
   academicYears  AcademicYear[]
@@ -1648,6 +1649,9 @@ model SchoolMembershipApplication {
   requestedRole  SchoolMemberRole @default(STUDENT) @map("requested_role")
   status         SchoolMembershipApplicationStatus @default(PENDING)
   applicantName  String @map("applicant_name") @db.VarChar(200)
+  schoolIdentifier String? @map("school_identifier") @db.VarChar(100)
+  schoolEmail String? @map("school_email") @db.VarChar(255)
+  matriculationNumber String? @map("matriculation_number") @db.VarChar(100)
   answers        Json
   reviewNotes    String? @map("review_notes") @db.VarChar(2000)
   reviewedBySubject String? @map("reviewed_by_subject")
@@ -1684,5 +1688,28 @@ model SchoolSuggestion {
   @@index([status, createdAt])
   @@index([suggestedBySubject, createdAt])
   @@map("school_suggestions")
+  @@schema("max_backend")
+}
+
+
+model SchoolRosterEntry {
+  id                  String @id @default(uuid()) @db.Uuid
+  schoolId            String @map("school_id") @db.Uuid
+  importBatchId       String @map("import_batch_id") @db.Uuid
+  importKey           String @map("import_key") @db.VarChar(64)
+  fullName            String @map("full_name") @db.VarChar(200)
+  schoolIdentifier    String @map("school_identifier") @db.VarChar(100)
+  schoolEmail         String? @map("school_email") @db.VarChar(255)
+  matriculationNumber String? @map("matriculation_number") @db.VarChar(100)
+  importedBySubject   String @map("imported_by_subject")
+  createdAt           DateTime @default(now()) @map("created_at")
+  school              School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, importKey])
+  @@index([schoolId, schoolIdentifier])
+  @@index([schoolId, schoolEmail])
+  @@index([schoolId, matriculationNumber])
+  @@index([schoolId, importBatchId])
+  @@map("school_roster_entries")
   @@schema("max_backend")
 }
