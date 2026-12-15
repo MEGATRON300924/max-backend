@@ -2,6 +2,54 @@ import { maxAuthService } from './max-auth.service.js';
 import { maxAuthSpotifyRequest } from './max-auth-spotify.service.js';
 import { maxAuthGoogleRequest } from './max-auth-google.service.js';
 
+type TikTokRecord = Record<string, any>;
+
+function asRecord(value: unknown): TikTokRecord | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as TikTokRecord
+    : null;
+}
+
+/**
+ * Normalises only the TikTok account holder's own published content.
+ * These are creator signals, not evidence of watch history, likes or endorsements.
+ */
+export function normalizeTikTokCreatorContext(profilePayload: unknown, videosPayload: unknown) {
+  const profileData = asRecord(profilePayload);
+  const profile = profileData?.profile ?? asRecord(profileData?.data)?.user ?? profileData?.user ?? null;
+  const videoData = asRecord(videosPayload);
+  const nestedVideoData = asRecord(videoData?.data);
+  const rawVideos = Array.isArray(videoData?.videos)
+    ? videoData.videos
+    : Array.isArray(nestedVideoData?.videos)
+      ? nestedVideoData.videos
+      : [];
+  const ownVideos = rawVideos.slice(0, 20).map((rawVideo: unknown) => {
+    const video = asRecord(rawVideo) ?? {};
+    return {
+      title: typeof video.title === 'string' ? video.title.slice(0, 300) : null,
+      description: typeof video.video_description === 'string' ? video.video_description.slice(0, 800) : null,
+      createdAt: video.create_time ?? null,
+      durationSeconds: video.duration ?? null
+    };
+  });
+  const creatorVideoTitles = rawVideos.slice(0, 20)
+    .map((rawVideo: unknown) => asRecord(rawVideo)?.title)
+    .filter((title: unknown): title is string => typeof title === 'string')
+    .map((title: string) => title.slice(0, 300));
+
+  return {
+    profile,
+    ownVideos,
+    creatorVideoTitles,
+    dataScope: {
+      available: ['basic profile information', 'the account holder’s own videos'],
+      unavailable: ['liked videos', 'watch history', 'For You feed activity'],
+      interpretation: 'Own-video content is a creator signal, not proof that the account holder likes, watches, or endorses every topic shown.'
+    }
+  };
+}
+
 type PersonalizationSnapshot = {
   version?: number;
   childSafety?: {
@@ -141,27 +189,15 @@ export async function getPersonalizationContext(userId: string, intent: string) 
     ]);
     const profilePayload = profileResult.status === 'fulfilled' ? profileResult.value : null;
     const videosPayload = videosResult.status === 'fulfilled' ? videosResult.value : null;
-    const profile = profilePayload?.profile ?? profilePayload?.data?.user ?? profilePayload?.user ?? null;
-    const videos = Array.isArray(videosPayload?.videos) ? videosPayload.videos
-      : Array.isArray(videosPayload?.data?.videos) ? videosPayload.data.videos
-      : [];
+    const normalizedTikTok = normalizeTikTokCreatorContext(profilePayload, videosPayload);
     context.tiktok = {
-      profile,
-      ownVideos: videos.slice(0, 20).map((video: any) => ({
-        title: typeof video.title === 'string' ? video.title.slice(0, 300) : null,
-        description: typeof video.video_description === 'string' ? video.video_description.slice(0, 800) : null,
-        createdAt: video.create_time ?? null,
-        durationSeconds: video.duration ?? null
-      })),
-      dataScope: {
-        available: ['basic profile information', 'the account holder’s own videos'],
-        unavailable: ['liked videos', 'watch history', 'For You feed activity'],
-        interpretation: 'Own-video content is a creator signal, not proof that the account holder likes, watches, or endorses every topic shown.'
-      }
+      profile: normalizedTikTok.profile,
+      ownVideos: normalizedTikTok.ownVideos,
+      dataScope: normalizedTikTok.dataScope
     };
     if (videosResult.status === 'fulfilled') {
       void persistServiceSignals(userId, 'TIKTOK', {
-        creatorVideoTitles: videos.slice(0, 20).map((video: any) => video?.title).filter((title: unknown): title is string => typeof title === 'string').slice(0, 20),
+        creatorVideoTitles: normalizedTikTok.creatorVideoTitles,
         lastSyncedAt: new Date().toISOString()
       });
     }
