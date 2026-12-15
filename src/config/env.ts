@@ -10,6 +10,8 @@ const schema = z.object({
   DATABASE_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   API_FOOTBALL_KEY: z.string().optional(),
+  PITCHAPI_API_KEY: z.string().optional(),
+  FOOTBALL_DATA_PROVIDER: z.enum(['pitchapi', 'api-football']).optional(),
   GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
   GEMINI_GENERAL_SECONDARY_API_KEY: z.string().optional(),
   GEMINI_GENERAL_SECONDARY_MODEL: z.string().default(''),
