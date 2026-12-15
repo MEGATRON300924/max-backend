@@ -190,9 +190,9 @@ router.post('/:schoolId/membership-applications', async (req: AuthenticatedReque
       const application = await prisma.schoolMembershipApplication.create({
         data: {
           schoolId, authSubject: principal.subject, applicantName, answers,
-          schoolIdentifier: matching.schoolIdentifier ?? null,
-          schoolEmail: matching.schoolEmail ?? null,
-          matriculationNumber: matching.matriculationNumber ?? null
+          schoolIdentifier: matching.schoolIdentifier?.toLowerCase() ?? null,
+          schoolEmail: matching.schoolEmail?.toLowerCase() ?? null,
+          matriculationNumber: matching.matriculationNumber?.toLowerCase() ?? null
         },
         select: { id: true, schoolId: true, status: true, applicantName: true, createdAt: true }
       });
@@ -426,8 +426,11 @@ function prepareRosterRows(csvText: string, mapping: z.infer<typeof rosterMappin
       errors.push({ row: i + 2, reason: 'School email is invalid' });
       continue;
     }
-    const identity = [schoolIdentifier, schoolEmail ?? '', matriculationNumber ?? '']
-      .map(value => value.trim().toLowerCase()).join('|');
+    if (fullName.length > 200 || schoolIdentifier.length > 100 || (schoolEmail?.length ?? 0) > 255 || (matriculationNumber?.length ?? 0) > 100) {
+      errors.push({ row: i + 2, reason: 'A field exceeds the supported length for this school roster' });
+      continue;
+    }
+    const identity = schoolIdentifier.trim().toLowerCase();
     const importKey = createHash('sha256').update(identity).digest('hex');
     if (seen.has(importKey)) {
       errors.push({ row: i + 2, reason: 'Duplicate student record in this CSV' });
@@ -469,7 +472,9 @@ router.post('/:schoolId/roster/import', async (req: AuthenticatedRequest, res, n
     const created = await prisma.schoolRosterEntry.createMany({
       data: result.valid.map(entry => ({
         id: randomUUID(), schoolId, importBatchId, importedBySubject: principal.subject, ...entry,
-        schoolEmail: entry.schoolEmail?.toLowerCase() ?? null
+        schoolIdentifier: entry.schoolIdentifier.toLowerCase(),
+        schoolEmail: entry.schoolEmail?.toLowerCase() ?? null,
+        matriculationNumber: entry.matriculationNumber?.toLowerCase() ?? null
       })),
       skipDuplicates: true
     });
