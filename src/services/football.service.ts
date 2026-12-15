@@ -212,9 +212,16 @@ async function pitchGet<T>(path: string): Promise<T> {
   }
   const payload = await response.json().catch(() => ({})) as JsonRecord;
   if (!response.ok || payload.error) {
+    const providerCode = String(payload.error?.code || '');
+    if (response.status === 404 && providerCode === 'ANALYTICS_UNAVAILABLE') {
+      throw new ApiError(404, 'FOOTBALL_ANALYTICS_UNAVAILABLE', 'PitchAPI has this match, but its event feed has not been rated for advanced analytics yet.');
+    }
     if (response.status === 404) throw new ApiError(404, 'FOOTBALL_MATCH_NOT_FOUND', 'MAX could not find that fixture.');
     if (response.status === 429) throw new ApiError(503, 'FOOTBALL_PROVIDER_RATE_LIMITED', 'PitchAPI request limit reached. Please retry shortly.');
     if (response.status === 401) throw new ApiError(503, 'FOOTBALL_PROVIDER_AUTH_FAILED', 'PitchAPI rejected the configured API key.');
+    if (response.status === 403 && providerCode === 'PLAN_UPGRADE_REQUIRED') {
+      throw new ApiError(403, 'FOOTBALL_PROVIDER_PLAN_REQUIRED', 'PitchAPI requires a plan upgrade for this data.');
+    }
     throw new ApiError(502, 'FOOTBALL_PROVIDER_ERROR', 'PitchAPI returned an error while retrieving match data.');
   }
   return payload.data as T;
@@ -297,6 +304,22 @@ async function getPitchApiMatch(homeName: string, awayName: string, fixtureId?: 
   store(cacheKey, normalized, normalized.status === 'live' ? 25_000 : normalized.status === 'upcoming' ? 5 * 60_000 : 60 * 60_000);
   return normalized;
 }
+export async function getFootballPassNetwork(fixtureId: string) {
+  if (!/^m_[A-Za-z0-9]{6}$/.test(fixtureId)) {
+    throw new ApiError(400, 'FOOTBALL_FIXTURE_ID_INVALID', 'The PitchAPI fixture ID is invalid.');
+  }
+  const provider = env.FOOTBALL_DATA_PROVIDER || (env.PITCHAPI_API_KEY ? 'pitchapi' : 'api-football');
+  if (provider !== 'pitchapi') {
+    throw new ApiError(501, 'FOOTBALL_PASS_NETWORK_UNAVAILABLE', 'Pass-network analytics are currently available through the PitchAPI provider.');
+  }
+  const key = 'pitch:network:' + fixtureId;
+  const existing = cached<JsonRecord>(key);
+  if (existing) return existing;
+  const network = await pitchGet<JsonRecord>('/matches/' + encodeURIComponent(fixtureId) + '/advanced/network');
+  store(key, network, 15 * 60_000);
+  return network;
+}
+
 export async function getFootballMatch(homeName: string, awayName: string, fixtureId?: string | number) {
   const provider = env.FOOTBALL_DATA_PROVIDER || (env.PITCHAPI_API_KEY ? 'pitchapi' : 'api-football');
   if (provider === 'pitchapi') return getPitchApiMatch(homeName, awayName, fixtureId);
