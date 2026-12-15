@@ -7,7 +7,8 @@ export const footballRouter = Router();
 const requestWindows = new Map<string, { count: number; resetAt: number }>();
 const matchInput = z.object({
   home: z.string().trim().min(1).max(80),
-  away: z.string().trim().min(1).max(80)
+  away: z.string().trim().min(1).max(80),
+  fixtureId: z.coerce.number().int().positive().optional()
 }).strict();
 
 footballRouter.get('/match', async (req, res, next) => {
@@ -21,7 +22,7 @@ footballRouter.get('/match', async (req, res, next) => {
       window.count += 1;
     }
     const input = matchInput.parse(req.query);
-    const match = await getFootballMatch(input.home, input.away);
+    const match = await getFootballMatch(input.home, input.away, input.fixtureId);
     res.setHeader('Cache-Control', match.status === 'live' ? 'public, max-age=30, stale-while-revalidate=30' : 'public, max-age=120');
     res.json({ data: match });
   } catch (error) { next(error); }
