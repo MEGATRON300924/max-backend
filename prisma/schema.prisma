@@ -873,7 +873,6 @@ model School {
   updatedAt      DateTime              @updatedAt @map("updated_at")
   memberships    SchoolMembership[]
   membershipApplications SchoolMembershipApplication[]
-  suggestions    SchoolSuggestion[]
   invitations    SchoolInvitation[]
   joinLinks      SchoolJoinLink[]
   academicYears  AcademicYear[]
