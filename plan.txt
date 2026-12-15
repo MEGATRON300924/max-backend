@@ -1204,5 +1204,5 @@ Deferred/explicitly excluded:
 - Membership applications remain pending until an OWNER/ADMIN approves. Approval creates/activates a STUDENT membership and student profile transactionally; rejection never creates membership. Existing school invitation and join-link handlers are unchanged.
 - Suggestions remain separate from School records and do not create schools or memberships. The requester may explicitly ask the MAX team to contact the school.
 - Added unit coverage for default fields, required identifiers, unknown-field rejection, optional fields, email and select validation.
-- Not implemented in this phase: spreadsheet roster import/preview/commit, school-side admin UI, member-facing join flow, MAX Auth changes, migration execution, deployment and live end-to-end verification.
+- Not implemented in this phase: XLSX import, school-side admin UI, member-facing join flow, MAX Auth changes, migration execution, deployment and live end-to-end verification.
 - Release gate: run Prisma validation/generation, TypeScript typecheck, tests and production build; inspect migration safety; merge only after CI passes; deploy only after explicit release approval.
