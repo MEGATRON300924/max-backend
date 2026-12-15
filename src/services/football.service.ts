@@ -138,34 +138,40 @@ function selectFixture(fixtures: JsonRecord[]) {
   return fixtures.sort((a, b) => Math.abs(Number(a.fixture?.timestamp || 0) - now) - Math.abs(Number(b.fixture?.timestamp || 0) - now))[0];
 }
 
-export async function getFootballMatch(homeName: string, awayName: string) {
+export async function getFootballMatch(homeName: string, awayName: string, fixtureId?: number) {
   const homeQuery = providerTeamQuery(homeName);
   const awayQuery = providerTeamQuery(awayName);
-  const key = 'match:' + normalizeName(homeQuery) + ':' + normalizeName(awayQuery);
+  const key = fixtureId ? 'fixture:' + fixtureId : 'match:' + normalizeName(homeQuery) + ':' + normalizeName(awayQuery);
   const existing = cached<JsonRecord>(key);
   if (existing) return existing;
-  const [home, away] = await Promise.all([resolveTeam(homeQuery), resolveTeam(awayQuery)]);
-  const liveFixtures = await providerGet('fixtures', { live: 'all', team: home.id, timezone: 'UTC' });
-  let fixture = liveFixtures.find(item =>
-    Number(item.teams?.home?.id) === home.id && Number(item.teams?.away?.id) === away.id ||
-    Number(item.teams?.home?.id) === away.id && Number(item.teams?.away?.id) === home.id
-  );
-  if (!fixture) {
-    const fixtures = await providerGet('fixtures/headtohead', {
-      h2h: home.id + '-' + away.id, last: 1, next: 1, timezone: 'UTC'
-    });
-    fixture = selectFixture(fixtures);
+  let fixture: JsonRecord | undefined;
+  if (fixtureId) {
+    const exactFixture = await providerGet('fixtures', { id: fixtureId, timezone: 'UTC' });
+    fixture = exactFixture.find(item => Number(item.fixture?.id) === fixtureId);
+  } else {
+    const [home, away] = await Promise.all([resolveTeam(homeQuery), resolveTeam(awayQuery)]);
+    const liveFixtures = await providerGet('fixtures', { live: 'all', team: home.id, timezone: 'UTC' });
+    fixture = liveFixtures.find(item =>
+      (Number(item.teams?.home?.id) === home.id && Number(item.teams?.away?.id) === away.id) ||
+      (Number(item.teams?.home?.id) === away.id && Number(item.teams?.away?.id) === home.id)
+    );
+    if (!fixture) {
+      const fixtures = await providerGet('fixtures/headtohead', {
+        h2h: home.id + '-' + away.id, last: 1, next: 1, timezone: 'UTC'
+      });
+      fixture = selectFixture(fixtures);
+    }
   }
   if (!fixture) throw new ApiError(404, 'FOOTBALL_MATCH_NOT_FOUND', 'MAX could not find a recent, live or upcoming fixture between those teams.');
   const status = fixtureStatus(String(fixture.fixture?.status?.short || ''));
   let events: JsonRecord[] = [];
   if (status === 'live' || status === 'full_time') {
-    const fixtureId = Number(fixture.fixture?.id || 0);
-    const eventKey = 'events:' + fixtureId;
+    const resolvedFixtureId = Number(fixture.fixture?.id || 0);
+    const eventKey = 'events:' + resolvedFixtureId;
     events = cached<JsonRecord[]>(eventKey) || [];
     if (!events.length) {
       try {
-        events = await providerGet('fixtures/events', { fixture: fixtureId });
+        events = await providerGet('fixtures/events', { fixture: resolvedFixtureId });
         store(eventKey, events, status === 'live' ? 5 * 60_000 : 24 * 60 * 60 * 1000);
       } catch {
         // Keep the verified score card available if the optional event feed is temporarily unavailable.
