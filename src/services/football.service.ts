@@ -168,8 +168,9 @@ export async function getFootballMatch(homeName: string, awayName: string, fixtu
   if (status === 'live' || status === 'full_time') {
     const resolvedFixtureId = Number(fixture.fixture?.id || 0);
     const eventKey = 'events:' + resolvedFixtureId;
-    events = cached<JsonRecord[]>(eventKey) || [];
-    if (!events.length) {
+    const cachedEvents = status === 'full_time' ? undefined : cached<JsonRecord[]>(eventKey);
+    events = cachedEvents ?? [];
+    if (cachedEvents === undefined) {
       try {
         events = await providerGet('fixtures/events', { fixture: resolvedFixtureId });
         store(eventKey, events, status === 'live' ? 5 * 60_000 : 24 * 60 * 60 * 1000);
