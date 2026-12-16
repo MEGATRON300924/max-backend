@@ -18,7 +18,7 @@ import { resolveModelProfile } from '../services/model-routing.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
 const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100) });
-const messageSchema = z.object({ content: z.string().trim().min(1).max(20000), codingMode: z.boolean().optional().default(false), attachmentIds: z.array(z.string().uuid()).max(5).optional().default([]), imageContext: z.string().max(12000).optional().default(''), documentContext: z.string().max(30000).optional().default(''), cloudFiles: z.array(z.object({ id: z.string().uuid(), name: z.string().max(255), mimeType: z.string().max(255), sizeBytes: z.number().int().nonnegative() })).max(5).optional().default([]), footballContext: z.string().max(12000).optional().default(''), footballMatch: z.record(z.unknown()).optional() });
+const messageSchema = z.object({ content: z.string().max(20000).optional().default(''), codingMode: z.boolean().optional().default(false), attachmentIds: z.array(z.string().uuid()).max(5).optional().default([]), imageContext: z.string().max(12000).optional().default(''), documentContext: z.string().max(30000).optional().default(''), cloudFiles: z.array(z.object({ id: z.string().uuid(), name: z.string().max(255), mimeType: z.string().max(255), sizeBytes: z.number().int().nonnegative() })).max(5).optional().default([]), footballContext: z.string().max(12000).optional().default(''), footballMatch: z.record(z.unknown()).optional() }).refine(input => Boolean(input.content.trim() || input.attachmentIds.length || input.cloudFiles.length || input.documentContext.trim() || input.imageContext.trim()), { message: 'A message or attachment is required.', path: ['content'] });
 const quizRequestSchema = z.object({
   topic: z.string().trim().min(1).max(300),
   questionCount: z.number().int().min(3).max(30),
@@ -848,9 +848,12 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       });
     }
 
+    const modelPrompt = input.content.trim() || (input.cloudFiles.length || input.attachmentIds.length || input.documentContext
+      ? 'Please review the attached file and provide a helpful overview of its contents.'
+      : input.imageContext ? 'Please review the attached image and describe its relevant contents.' : '');
     const turns = turnsFromConversation([
       ...conversation.messages.filter((message) => message.role === 'USER' || message.role === 'ASSISTANT'),
-      { role: 'USER', content: input.content, metadata: messageMetadata }
+      { role: 'USER', content: modelPrompt, metadata: messageMetadata }
     ]);
 
     const schoolContext = await resolveSchoolChatContext(req);
@@ -869,7 +872,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       user,
       conversation.id,
       turns,
-      input.content,
+      modelPrompt,
       (text) => {
         res.write(`event: text_delta\ndata: ${JSON.stringify({ text })}\n\n`);
       },
