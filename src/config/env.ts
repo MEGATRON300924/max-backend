@@ -66,7 +66,7 @@ const schema = z.object({
   GITHUB_ALLOWED_OWNERS: z.string().default(''),
   GITHUB_ALLOWED_AUTH_SUBJECTS: z.string().default(''),
   MAX_PLATFORM_ADMIN_USERNAMES: z.string().default('zionopaaje'),
-  MAX_CODE_BUILD_WORKER_TOKEN: z.string().min(32).optional(),
+  MAX_CODE_BUILD_WORKER_TOKEN: z.string().min(32).optional().or(z.literal('')),
   MAX_CODE_BUILD_LEASE_SECONDS: z.coerce.number().int().positive().max(900).default(900),
   MAX_CODE_BUILD_MAX_ACTIVE_PER_USER: z.coerce.number().int().positive().max(5).default(1),
   MAX_CODE_BUILD_MAX_SOURCE_BYTES: z.coerce.number().int().positive().max(20 * 1024 * 1024).default(5 * 1024 * 1024),
