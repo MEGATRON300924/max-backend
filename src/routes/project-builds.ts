@@ -135,7 +135,13 @@ userRouter.get('/jobs/:jobId', async (req: AuthenticatedRequest, res, next) => {
     const user = await resolveEcosystemUser(req.auth!);
     const job = await getOwnedBuild(jobId, user.id);
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ data: { ...job, sourceSnapshot: undefined, artifactSizeBytes: job.artifactSizeBytes ? Number(job.artifactSizeBytes) : null } });
+    res.json({ data: {
+      id: job.id, status: job.status, format: job.format, progress: job.progress, stage: job.stage,
+      logs: job.logs, artifactName: job.artifactName,
+      artifactSizeBytes: job.artifactSizeBytes ? Number(job.artifactSizeBytes) : null,
+      errorCode: job.errorCode, errorMessage: job.errorMessage,
+      createdAt: job.createdAt, startedAt: job.startedAt, completedAt: job.completedAt
+    } });
   } catch (error) { next(error); }
 });
 
