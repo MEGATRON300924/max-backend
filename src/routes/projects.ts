@@ -66,9 +66,11 @@ async function getWorkspaceForUser(id: string, userId: string) {
 
 async function touchWorkspace(id: string) {
   const now = new Date();
+  const hasBuildHistory = await prisma.projectBuildJob.count({ where: { workspaceId: id } });
+  const retentionMs = hasBuildHistory ? 30 * 24 * 60 * 60 * 1000 : RETENTION_HOURS * 60 * 60 * 1000;
   return prisma.projectWorkspace.update({
     where: { id },
-    data: { lastActivityAt: now, expiresAt: expiryFromNow() }
+    data: { lastActivityAt: now, expiresAt: new Date(now.getTime() + retentionMs) }
   });
 }
 
