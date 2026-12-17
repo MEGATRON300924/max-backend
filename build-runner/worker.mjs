@@ -121,6 +121,7 @@ async function findArtifact(workspace, format) {
 async function processJob(job) {
   await mkdir(root, { recursive: true });
   const directory = await mkdtemp(path.join(root, 'job-'));
+  let heartbeat;
   let stage = 'Preparing source';
   let progress = 4;
   try {
@@ -136,7 +137,7 @@ async function processJob(job) {
     let bufferedLines = [];
     let lastLogAt = 0;
     let pendingLogWrite = Promise.resolve();
-    const heartbeat = setInterval(() => {
+    heartbeat = setInterval(() => {
       void update(job.id, stage, progress, 'info', 'Android build is still running…').catch(() => undefined);
     }, 45000);
     await runDocker(directory, job.format, line => {
