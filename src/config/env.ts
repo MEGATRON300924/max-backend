@@ -22,6 +22,7 @@ const schema = z.object({
   GEMINI_FALLBACK_MODEL: z.string().default('gemini-flash-latest'),
   GEMINI_TERTIARY_API_KEY: z.string().optional(),
   GEMINI_TERTIARY_MODEL: z.string().default('gemini-3.8-flash'),
+  AI_PROVIDER_TIMEOUT_MS: z.coerce.number().int().positive().max(180000).default(120000),
   GEMINI_IMAGE_API_KEY: z.string().optional(),
   GEMINI_IMAGE_MODEL: z.string().default('gemini-3.1-flash-image'),
   OPENAI_API_KEY: z.string().optional(),
