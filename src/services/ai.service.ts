@@ -152,7 +152,7 @@ async function postGeminiInteraction(body: Record<string, unknown>, profile: Gem
       response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-goog-api-key': credential.apiKey },
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(env.AI_PROVIDER_TIMEOUT_MS),
         body: JSON.stringify(withModel(body, credential.model))
       });
     } catch (error) {
@@ -194,7 +194,7 @@ export async function generateGeminiDocumentContent(
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': credential.apiKey },
-          signal: AbortSignal.timeout(55000),
+          signal: AbortSignal.timeout(env.AI_PROVIDER_TIMEOUT_MS),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents: [{ role: 'user', parts: [{ text: prompt }] }],
@@ -259,7 +259,7 @@ export async function generateGeminiMultimodalContent(
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': credential.apiKey },
-          signal: AbortSignal.timeout(55000),
+          signal: AbortSignal.timeout(env.AI_PROVIDER_TIMEOUT_MS),
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemInstruction }] },
             contents: [{ role: 'user', parts: [
@@ -369,7 +369,7 @@ async function streamGemini(
       candidate = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
         method: 'POST',
         headers: { 'content-type': 'application/json', accept: 'text/event-stream', 'x-goog-api-key': credential.apiKey },
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(env.AI_PROVIDER_TIMEOUT_MS),
         body: JSON.stringify({ ...withModel(body, credential.model), stream: true })
       });
     } catch (error) {
