@@ -136,6 +136,9 @@ async function processJob(job) {
     let bufferedLines = [];
     let lastLogAt = 0;
     let pendingLogWrite = Promise.resolve();
+    const heartbeat = setInterval(() => {
+      void update(job.id, stage, progress, 'info', 'Android build is still running…').catch(() => undefined);
+    }, 45000);
     await runDocker(directory, job.format, line => {
       bufferedLines.push(line);
       const lower = line.toLowerCase();
