@@ -98,6 +98,10 @@ userRouter.post('/:projectId', async (req: AuthenticatedRequest, res, next) => {
       },
       select: { id: true, status: true, format: true, progress: true, stage: true, createdAt: true }
     });
+    await prisma.projectWorkspace.update({
+      where: { id: projectId },
+      data: { lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
+    });
     res.status(202).json({ data: job, message: 'Your Android build has been queued.' });
   } catch (error) {
     if (reservation) await releaseMaxCodeUsage(reservation);
