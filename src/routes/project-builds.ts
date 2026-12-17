@@ -85,6 +85,10 @@ userRouter.post('/:projectId', async (req: AuthenticatedRequest, res, next) => {
       throw new ApiError(429, 'BUILD_QUEUE_LIMIT', 'You already have an Android build queued or running. Wait for it to finish before starting another.');
     }
 
+    await prisma.projectWorkspace.update({
+      where: { id: projectId },
+      data: { lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
+    });
     reservation = await reserveMaxCodeUsage(req.auth?.subject);
     const job = await prisma.projectBuildJob.create({
       data: {
@@ -97,10 +101,6 @@ userRouter.post('/:projectId', async (req: AuthenticatedRequest, res, next) => {
         usageIdempotencyKey: reservation.idempotencyKey
       },
       select: { id: true, status: true, format: true, progress: true, stage: true, createdAt: true }
-    });
-    await prisma.projectWorkspace.update({
-      where: { id: projectId },
-      data: { lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
     });
     res.status(202).json({ data: job, message: 'Your Android build has been queued.' });
   } catch (error) {
