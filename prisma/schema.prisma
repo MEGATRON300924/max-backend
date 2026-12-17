@@ -69,6 +69,7 @@ model EcosystemUser {
   homeMemberships  HomeMember[]
 
   projectWorkspaces ProjectWorkspace[]
+  projectBuildJobs ProjectBuildJob[]
   schoolMemberships SchoolMembership[]
   schoolMembershipApplications SchoolMembershipApplication[]
   schoolSuggestions SchoolSuggestion[]
@@ -768,6 +769,22 @@ model DiscordChannelConfig {
 }
 
 
+enum ProjectBuildStatus {
+  QUEUED
+  CLAIMED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  @@schema("max_backend")
+}
+
+enum ProjectBuildFormat {
+  APK
+  AAB
+  @@schema("max_backend")
+}
+
 model ProjectWorkspace {
   id             String        @id @default(uuid()) @db.Uuid
   userId         String        @map("user_id") @db.Uuid
@@ -780,6 +797,7 @@ model ProjectWorkspace {
   user           EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   files          ProjectFile[]
+  builds         ProjectBuildJob[]
 
   @@index([userId, lastActivityAt])
   @@index([expiresAt])
@@ -802,6 +820,43 @@ model ProjectFile {
   @@unique([workspaceId, path])
   @@index([workspaceId, updatedAt])
   @@map("project_files")
+  @@schema("max_backend")
+}
+
+model ProjectBuildJob {
+  id                  String             @id @default(uuid()) @db.Uuid
+  workspaceId         String             @map("workspace_id") @db.Uuid
+  userId              String             @map("user_id") @db.Uuid
+  authSubject         String             @map("auth_subject")
+  status              ProjectBuildStatus @default(QUEUED)
+  format              ProjectBuildFormat
+  platform            String             @default("ANDROID")
+  sourceSnapshot      Json               @map("source_snapshot")
+  progress            Int                @default(0)
+  stage               String             @default("Queued") @db.VarChar(120)
+  logs                Json?
+  workerId            String?            @map("worker_id") @db.VarChar(120)
+  leaseExpiresAt      DateTime?          @map("lease_expires_at")
+  artifactCloudFileId String?            @map("artifact_cloud_file_id") @db.Uuid
+  artifactName        String?            @map("artifact_name") @db.VarChar(240)
+  artifactMimeType    String?            @map("artifact_mime_type") @db.VarChar(120)
+  artifactSizeBytes   BigInt?            @map("artifact_size_bytes")
+  artifactSha256      String?            @map("artifact_sha256") @db.VarChar(64)
+  errorCode           String?            @map("error_code") @db.VarChar(80)
+  errorMessage        String?            @map("error_message") @db.VarChar(500)
+  usageIdempotencyKey String             @map("usage_idempotency_key") @db.VarChar(160)
+  startedAt           DateTime?          @map("started_at")
+  completedAt         DateTime?          @map("completed_at")
+  createdAt           DateTime           @default(now()) @map("created_at")
+  updatedAt           DateTime           @updatedAt @map("updated_at")
+  workspace           ProjectWorkspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user                EcosystemUser      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([workerId, status])
+  @@map("project_build_jobs")
   @@schema("max_backend")
 }
 
