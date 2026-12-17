@@ -84,4 +84,4 @@ function runDocker(workspace, format, onLine) {
     '    exit 43',
     '  fi',
     'fi'
-  ].join('\\n');
+  ].join(String.fromCharCode(10));
