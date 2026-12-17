@@ -20,6 +20,8 @@ jobs:
         run: npm install
       - name: Generate Prisma client
         run: npx prisma generate
+      - name: Validate MAX Code Android worker syntax
+        run: node --check build-runner/worker.mjs
       - name: Typecheck
         run: npm run typecheck
       - name: Test
