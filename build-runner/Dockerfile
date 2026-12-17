@@ -3,4 +3,4 @@ RUN apk add --no-cache docker-cli
 WORKDIR /opt/max-build-runner
 COPY package.json ./
 COPY worker.mjs ./
-CMD ["npm", "start"]
+CMD ["node", "worker.mjs"]
