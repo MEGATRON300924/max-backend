@@ -1,0 +1,8 @@
+{
+  "name": "max-code-android-build-runner",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node worker.mjs" }
+}

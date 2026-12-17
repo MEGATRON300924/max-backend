@@ -1,0 +1,29 @@
+services:
+  max-code-build-runner:
+    build: .
+    container_name: max-code-build-runner
+    restart: unless-stopped
+    environment:
+      MAX_BUILD_API_URL: ${MAX_BUILD_API_URL}
+      MAX_BUILD_WORKER_TOKEN: ${MAX_BUILD_WORKER_TOKEN}
+      MAX_BUILD_WORKER_ID: ${MAX_BUILD_WORKER_ID:-vertex-android-01}
+      MAX_BUILD_POLL_INTERVAL_MS: ${MAX_BUILD_POLL_INTERVAL_MS:-4000}
+      MAX_BUILD_WORK_ROOT: /var/lib/max-code-builds
+      MAX_BUILD_IMAGE: ${MAX_BUILD_IMAGE:-max-code-android-builder:local}
+      MAX_BUILD_MEMORY: ${MAX_BUILD_MEMORY:-7g}
+      MAX_BUILD_CPUS: ${MAX_BUILD_CPUS:-2}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - max-code-build-work:/var/lib/max-code-builds
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
+volumes:
+  max-code-build-work:
