@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -119,11 +119,11 @@ async function findArtifact(workspace, format) {
 }
 
 async function processJob(job) {
+  await mkdir(root, { recursive: true });
   const directory = await mkdtemp(path.join(root, 'job-'));
   let stage = 'Preparing source';
   let progress = 4;
   try {
-    await mkdir(root, { recursive: true });
     const payload = await api(`/${encodeURIComponent(job.id)}/source`);
     await writeSource(directory, payload.source);
     await update(job.id, stage, progress, 'info', 'Project source snapshot prepared in an isolated workspace.');
@@ -133,67 +133,27 @@ async function processJob(job) {
     progress = 12;
     await update(job.id, stage, progress, 'info', stage + '…');
 
+    let bufferedLines = [];
+    let lastLogAt = 0;
+    let pendingLogWrite = Promise.resolve();
     await runDocker(directory, job.format, line => {
+      bufferedLines.push(line);
       const lower = line.toLowerCase();
       let nextStage = stage;
       let nextProgress = progress;
       if (lower.includes('running gradle task') || lower.includes('gradle')) { nextStage = 'Compiling Android project'; nextProgress = Math.max(progress, 35); }
       if (lower.includes('built ') || lower.includes('build successful')) { nextStage = 'Finalising Android artifact'; nextProgress = 88; }
-      if (nextStage !== stage || nextProgress !== progress) {
-        stage = nextStage; progress = nextProgress;
-        void update(job.id, stage, progress, 'info', line).catch(() => undefined);
-      } else {
-        void update(job.id, stage, progress, 'info', line).catch(() => undefined);
+      const now = Date.now();
+      if (nextStage !== stage || now - lastLogAt >= 1200 || bufferedLines.length >= 20) {
+        stage = nextStage;
+        progress = nextProgress;
+        lastLogAt = now;
+        const batch = bufferedLines.splice(0, 12);
+        pendingLogWrite = pendingLogWrite.then(() => update(job.id, stage, progress, 'info', batch.join('\\n'))).catch(() => undefined);
       }
     });
-
-    stage = 'Uploading build artifact';
-    progress = 94;
-    await update(job.id, stage, progress, 'info', 'Android compilation succeeded. Uploading the release artifact.');
-    const artifact = await findArtifact(directory, job.format);
-    await api(`/${encodeURIComponent(job.id)}/artifact`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/octet-stream',
-        'X-MAX-Build-Artifact-Name': artifact.name
-      },
-      body: artifact.bytes
-    });
-    await api(`/${encodeURIComponent(job.id)}/complete`, { method: 'POST', body: JSON.stringify({ success: true }) });
-    process.stdout.write(`Build ${job.id} completed. SHA256 ${createHash('sha256').update(artifact.bytes).digest('hex')}\n`);
-  } catch (error) {
-    const message = String(error?.message || 'Build failed.').slice(0, 500);
-    const infra = /docker daemon|cannot connect to the docker|no space left|network is unreachable|fetch failed|timed out/i.test(message);
-    await update(job.id, 'Build failed', progress, 'error', message).catch(() => undefined);
-    await api(`/${encodeURIComponent(job.id)}/complete`, {
-      method: 'POST',
-      body: JSON.stringify({
-        success: false,
-        errorCode: infra ? 'BUILD_WORKER_INFRASTRUCTURE_ERROR' : 'ANDROID_BUILD_FAILED',
-        errorMessage: message
-      })
-    }).catch(() => undefined);
-    process.stderr.write(`Build ${job.id} failed: ${message}\n`);
-  } finally {
-    await rm(directory, { recursive: true, force: true }).catch(() => undefined);
-  }
-}
-
-async function main() {
-  process.stdout.write(`MAX Code Android worker ${workerId} started.\n`);
-  while (true) {
-    try {
-      const job = await api('/claim', { method: 'POST', body: JSON.stringify({ workerId }) });
-      if (job?.id) {
-        await processJob(job);
-      } else {
-        await new Promise(resolve => setTimeout(resolve, pollMs));
-      }
-    } catch (error) {
-      process.stderr.write(`Worker poll failed: ${String(error?.message || error)}\n`);
-      await new Promise(resolve => setTimeout(resolve, Math.max(pollMs, 8000)));
+    if (bufferedLines.length) {
+      const batch = bufferedLines.splice(0, 12);
+      pendingLogWrite = pendingLogWrite.then(() => update(job.id, stage, Math.max(progress, 86), 'info', batch.join('\\n'))).catch(() => undefined);
     }
-  }
-}
-
-await main();
+    await pendingLogWrite;
