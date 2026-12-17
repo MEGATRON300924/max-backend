@@ -261,6 +261,9 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
     const job = await prisma.projectBuildJob.findFirst({ where: { id: jobId, workerId, status: 'RUNNING' } });
     if (!job) throw new ApiError(404, 'BUILD_JOB_LEASE_INVALID', 'The build job is not assigned to this worker.');
     if (input.success && !job.artifactCloudFileId) throw new ApiError(409, 'BUILD_ARTIFACT_MISSING', 'Upload the APK or AAB before completing the build.');
+    if (!input.success && input.errorCode === 'BUILD_WORKER_INFRASTRUCTURE_ERROR') {
+      await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
+    }
     await prisma.projectBuildJob.update({
       where: { id: job.id },
       data: {
