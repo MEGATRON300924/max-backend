@@ -69,7 +69,7 @@ function runDocker(workspace, format, onLine) {
     'set -e',
     'cd /workspace',
     'if [ -f pubspec.yaml ]; then',
-    '  if [ ! -d android ]; then flutter create --platforms=android .; fi',
+    '  if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then flutter create --platforms=android .; fi',
     '  flutter pub get',
     `  ${flutterBuild}`,
     'else',
