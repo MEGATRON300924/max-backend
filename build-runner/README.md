@@ -17,10 +17,10 @@ This runner is intended for the dedicated Vertex VPS. It polls MAX Backend over 
 2. Copy this directory to the VPS.
 3. Copy `.env.example` to `.env` and set the backend URL and worker token.
 4. Set the same token as `MAX_CODE_BUILD_WORKER_TOKEN` in the MAX Backend production environment.
-5. Pull the build image and start the runner:
+5. Build the Android SDK image, then start the runner:
 
 ```sh
-docker pull ghcr.io/cirruslabs/flutter:stable
+docker build -f AndroidBuilder.Dockerfile -t max-code-android-builder:local .
 docker compose up -d --build
 docker compose logs -f max-code-build-runner
 ```
