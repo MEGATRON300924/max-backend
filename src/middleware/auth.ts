@@ -1,5 +1,5 @@
 import type { NextFunction, Response } from 'express';
-import { env } from '../config/env.js';
+import { corsOrigins, env } from '../config/env.js';
 import { ApiError } from './errors.js';
 import type { AuthenticatedRequest, AuthPrincipal } from '../types/auth.js';
 
@@ -22,6 +22,16 @@ interface IntrospectionResponse {
   exp?: number;
 }
 
+function readCookie(header: string | undefined, name: string): string {
+  if (!header) return '';
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0 || part.slice(0, separator).trim() !== name) continue;
+    try { return decodeURIComponent(part.slice(separator + 1).trim()); } catch { return ''; }
+  }
+  return '';
+}
+
 function principalFromIntrospection(result: IntrospectionResponse): AuthPrincipal {
   const user = result.user;
 
@@ -42,13 +52,30 @@ function principalFromIntrospection(result: IntrospectionResponse): AuthPrincipa
 export async function requireAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
   try {
     const authorization = req.header('authorization');
-    if (!authorization || !/^Bearer\s+/i.test(authorization)) {
-      throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth access token is required');
+    const bearerToken = authorization && /^Bearer\s+/i.test(authorization)
+      ? authorization.replace(/^Bearer\s+/i, '').trim()
+      : '';
+    const origin = req.header('origin') || '';
+    const cookieName = origin === 'https://chat.max-ai.name.ng'
+      ? '__Secure-max_chat_access'
+      : origin === 'https://schools.max-ai.name.ng' || origin === 'https://teachers.max-ai.name.ng'
+        ? '__Secure-max_schools_access'
+        : '';
+    const cookieToken = cookieName ? readCookie(req.header('cookie'), cookieName) : '';
+    const usingCookieSession = !bearerToken && Boolean(cookieToken);
+    const token = bearerToken || cookieToken;
+    if (!token) {
+      throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth browser session or access token is required');
     }
 
-    const token = authorization.replace(/^Bearer\s+/i, '').trim();
-    if (!token) {
-      throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth access token is required');
+    // SameSite cookies reduce cross-site delivery, but same-site sibling
+    // origins can still initiate requests. Require an explicitly trusted
+    // ecosystem Origin for every state-changing cookie-authenticated request.
+    if (usingCookieSession && !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
+      const origin = req.header('origin') || '';
+      if (!origin || !corsOrigins.includes(origin)) {
+        throw new ApiError(403, 'CSRF_ORIGIN_REJECTED', 'This browser request did not originate from an approved MAX application');
+      }
     }
 
     if (!env.MAX_AUTH_SERVICE_TOKEN) {
@@ -84,6 +111,9 @@ export async function requireAuth(req: AuthenticatedRequest, _res: Response, nex
 
     if (result.active !== true) {
       throw new ApiError(401, 'INVALID_AUTH_TOKEN', 'Authentication token is invalid, revoked, or expired');
+    }
+    if (usingCookieSession && !['max_client_OHnbfpb_bEfwe1z9', 'max_client_vA5p1zFbyNHuilFx'].includes(result.client_id || '')) {
+      throw new ApiError(401, 'INVALID_BROWSER_SESSION', 'This OAuth application is not approved for MAX browser-session access');
     }
 
     req.auth = principalFromIntrospection(result);
