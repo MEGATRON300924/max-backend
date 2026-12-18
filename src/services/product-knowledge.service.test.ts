@@ -24,4 +24,16 @@ describe('MAX Code product guidance', () => {
     expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('open MAX Chat, turn on MAX Code');
     expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('VS Code');
   });
+
+  it('provides verified TTFL founder and CEO context', () => {
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('Zion Opaaje is its founder and CEO');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('The Tron Forge Limited (TTFL)');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('Do not say the company leadership is unknown');
+  });
+
+  it('requires honest web research when company facts are not in trusted context', () => {
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('search the public web with browser_search');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('never claim or imply that a web search was performed');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('Do not browse unnecessarily');
+  });
 });
