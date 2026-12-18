@@ -34,6 +34,9 @@ describe('MAX_REASONING_GUIDANCE', () => {
 
 describe('progressive task update guidance', () => {
   it('requires timely, evidence-based updates during multi-step tool work', () => {
+    expect(MAX_REASONING_GUIDANCE).toContain('PUBLIC PERSON LOOKUPS');
+    expect(MAX_REASONING_GUIDANCE).toContain('Google Knowledge Graph: Person Name');
+    expect(MAX_REASONING_GUIDANCE).toContain('independent public websites');
     expect(MAX_REASONING_GUIDANCE).toContain('PROGRESSIVE TASK UPDATES');
     expect(MAX_REASONING_GUIDANCE).toContain('specific verified finding');
     expect(MAX_REASONING_GUIDANCE).toContain('Do not narrate every trivial tool call');
