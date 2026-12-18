@@ -10,6 +10,7 @@ import { env } from '../config/env.js';
 import { maxAuthGoogleRequest, resolveMaxAuthGoogleUserId } from './max-auth-google.service.js';
 import { maxAuthSpotifyRequest, maxAuthSpotifySavedTracks, maxAuthSpotifyPlaylists } from './max-auth-spotify.service.js';
 import { searchWeb, openWeb } from './browser.service.js';
+import { searchKnowledgeGraph } from './knowledge-graph.service.js';
 import { cloudUsage, listCloudFiles, saveCloudFile, deleteCloudFile } from './cloud.service.js';
 import { storeService } from './store.service.js';
 import { generateStudioAsset } from './studio.service.js';
