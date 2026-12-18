@@ -1002,6 +1002,7 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'tv.assistant') return tvAssistantInput.parse(input);
   if (name === 'studio.generate') return studioInput.parse(input);
   if (name === 'browser.search') return browserSearchInput.parse(input);
+  if (name === 'knowledge-graph.search') return knowledgeGraphSearchInput.parse(input);
   if (name === 'browser.open') return browserOpenInput.parse(input);
   if (name === 'cloud.upload') return cloudUploadInput.parse(input);
   if (name === 'cloud.delete') return cloudFileInput.parse(input);
