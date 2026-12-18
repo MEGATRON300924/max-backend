@@ -726,6 +726,10 @@ const tools: MaxTool[] = [
     declaration: { name: 'studio_generate', description: 'Generate content, code, or a reusable prompt with MAX Studio.', parameters: { type: 'object', properties: { prompt: { type: 'string' }, type: { type: 'string', enum: ['text','code','prompt'] }, context: { type: 'string' } }, required: ['prompt'] } }
   },
   {
+    name: 'knowledge-graph.search', capability: 'browser.search', description: 'Resolve a person or public entity using Google Knowledge Graph and return its official entity description, image, and source metadata.', enabled: Boolean(env.GOOGLE_KNOWLEDGE_GRAPH_API_KEY), requiresConfirmation: false,
+    declaration: { name: 'knowledge_graph_search', description: 'Search Google Knowledge Graph for a public person or entity. Use this for questions such as “Who is [person]?” before composing a profile. Return the matched entity, description, image URL, image attribution/licence metadata, official URL, and confidence score. Do not treat a weak or ambiguous match as the correct person.', parameters: { type: 'object', properties: { query: { type: 'string' }, maxResults: { type: 'number' } }, required: ['query'] } }
+  },
+  {
     name: 'browser.search', capability: 'browser.search', description: 'Search the public web using Gemini grounding.', enabled: Boolean(env.GEMINI_API_KEY), requiresConfirmation: false,
     declaration: { name: 'browser_search', description: 'Search the public web for current information and return grounded sources.', parameters: { type: 'object', properties: { query: { type: 'string' }, maxResults: { type: 'number' } }, required: ['query'] } }
   },
