@@ -89,4 +89,4 @@ if (config.NODE_ENV === 'production' && !config.MAX_AUTH_SERVICE_TOKEN) {
 }
 
 export const env = config;
-export const corsOrigins = [...new Set([...env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean), 'https://teachers.max-ai.name.ng', 'https://schools.max-ai.name.ng'])];
+export const corsOrigins = [...new Set([...env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean), 'https://chat.max-ai.name.ng', 'https://teachers.max-ai.name.ng', 'https://schools.max-ai.name.ng'])];
