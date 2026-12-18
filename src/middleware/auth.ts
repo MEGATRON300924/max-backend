@@ -55,7 +55,13 @@ export async function requireAuth(req: AuthenticatedRequest, _res: Response, nex
     const bearerToken = authorization && /^Bearer\s+/i.test(authorization)
       ? authorization.replace(/^Bearer\s+/i, '').trim()
       : '';
-    const cookieToken = readCookie(req.header('cookie'), '__Secure-max_oauth_access');
+    const origin = req.header('origin') || '';
+    const cookieName = origin === 'https://chat.max-ai.name.ng'
+      ? '__Secure-max_chat_access'
+      : origin === 'https://schools.max-ai.name.ng' || origin === 'https://teachers.max-ai.name.ng'
+        ? '__Secure-max_schools_access'
+        : '';
+    const cookieToken = cookieName ? readCookie(req.header('cookie'), cookieName) : '';
     const usingCookieSession = !bearerToken && Boolean(cookieToken);
     const token = bearerToken || cookieToken;
     if (!token) {
