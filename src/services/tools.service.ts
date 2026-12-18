@@ -10,6 +10,7 @@ import { env } from '../config/env.js';
 import { maxAuthGoogleRequest, resolveMaxAuthGoogleUserId } from './max-auth-google.service.js';
 import { maxAuthSpotifyRequest, maxAuthSpotifySavedTracks, maxAuthSpotifyPlaylists } from './max-auth-spotify.service.js';
 import { searchWeb, openWeb } from './browser.service.js';
+import { searchKnowledgeGraph } from './knowledge-graph.service.js';
 import { cloudUsage, listCloudFiles, saveCloudFile, deleteCloudFile } from './cloud.service.js';
 import { storeService } from './store.service.js';
 import { generateStudioAsset } from './studio.service.js';
@@ -321,6 +322,7 @@ const spotifySearchInput = z.object({ q: z.string().trim().min(1).max(300), limi
 const spotifyRecentlyPlayedInput = z.object({ limit: z.number().int().min(1).max(50).optional() });
 const spotifyPageInput = z.object({ limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).max(10000).optional() });
 const browserSearchInput = z.object({ query: z.string().trim().min(1).max(1000), maxResults: z.number().int().min(1).max(10).optional() });
+const knowledgeGraphSearchInput = z.object({ query: z.string().trim().min(1).max(300), maxResults: z.number().int().min(1).max(10).optional() });
 const browserOpenInput = z.object({ url: z.string().url(), prompt: z.string().trim().max(4000).optional() });
 const cloudUploadInput = z.object({ filename: z.string().min(1).max(255), mimeType: z.string().max(255).default('application/octet-stream'), contentBase64: z.string().min(1).max(40_000_000) });
 const cloudFileInput = z.object({ id: z.string().uuid() });
@@ -724,6 +726,10 @@ const tools: MaxTool[] = [
     declaration: { name: 'studio_generate', description: 'Generate content, code, or a reusable prompt with MAX Studio.', parameters: { type: 'object', properties: { prompt: { type: 'string' }, type: { type: 'string', enum: ['text','code','prompt'] }, context: { type: 'string' } }, required: ['prompt'] } }
   },
   {
+    name: 'knowledge-graph.search', capability: 'browser.search', description: 'Resolve a person or public entity using Google Knowledge Graph and return its official entity description, image, and source metadata.', enabled: Boolean(env.GOOGLE_KNOWLEDGE_GRAPH_API_KEY), requiresConfirmation: false,
+    declaration: { name: 'knowledge_graph_search', description: 'Search Google Knowledge Graph for a public person or entity. Use this for questions such as “Who is [person]?” before composing a profile. Return the matched entity, description, image URL, image attribution/licence metadata, official URL, and confidence score. Do not treat a weak or ambiguous match as the correct person.', parameters: { type: 'object', properties: { query: { type: 'string' }, maxResults: { type: 'number' } }, required: ['query'] } }
+  },
+  {
     name: 'browser.search', capability: 'browser.search', description: 'Search the public web using Gemini grounding.', enabled: Boolean(env.GEMINI_API_KEY), requiresConfirmation: false,
     declaration: { name: 'browser_search', description: 'Search the public web for current information and return grounded sources.', parameters: { type: 'object', properties: { query: { type: 'string' }, maxResults: { type: 'number' } }, required: ['query'] } }
   },
@@ -996,6 +1002,7 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'tv.assistant') return tvAssistantInput.parse(input);
   if (name === 'studio.generate') return studioInput.parse(input);
   if (name === 'browser.search') return browserSearchInput.parse(input);
+  if (name === 'knowledge-graph.search') return knowledgeGraphSearchInput.parse(input);
   if (name === 'browser.open') return browserOpenInput.parse(input);
   if (name === 'cloud.upload') return cloudUploadInput.parse(input);
   if (name === 'cloud.delete') return cloudFileInput.parse(input);
@@ -1151,6 +1158,9 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'studio.generate') {
       const data = validateToolInput(name, input) as z.infer<typeof studioInput>;
       result = { success: true, tool: name, ...(await generateStudioAsset(data)) };
+    } else if (name === 'knowledge-graph.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof knowledgeGraphSearchInput>;
+      result = { success: true, tool: name, ...(await searchKnowledgeGraph(data.query, data)) };
     } else if (name === 'browser.search') {
       const data = validateToolInput(name, input) as z.infer<typeof browserSearchInput>;
       result = { success: true, tool: name, ...(await searchWeb(data.query, data)) };
