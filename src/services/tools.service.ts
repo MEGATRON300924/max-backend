@@ -1158,6 +1158,9 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'studio.generate') {
       const data = validateToolInput(name, input) as z.infer<typeof studioInput>;
       result = { success: true, tool: name, ...(await generateStudioAsset(data)) };
+    } else if (name === 'knowledge-graph.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof knowledgeGraphSearchInput>;
+      result = { success: true, tool: name, ...(await searchKnowledgeGraph(data.query, data)) };
     } else if (name === 'browser.search') {
       const data = validateToolInput(name, input) as z.infer<typeof browserSearchInput>;
       result = { success: true, tool: name, ...(await searchWeb(data.query, data)) };
