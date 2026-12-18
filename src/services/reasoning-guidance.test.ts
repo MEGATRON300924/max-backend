@@ -31,3 +31,13 @@ describe('MAX_REASONING_GUIDANCE', () => {
     expect(MAX_REASONING_GUIDANCE).toContain('act as a patient, rigorous tutor');
   });
 });
+
+describe('progressive task update guidance', () => {
+  it('requires timely, evidence-based updates during multi-step tool work', () => {
+    expect(MAX_REASONING_GUIDANCE).toContain('PROGRESSIVE TASK UPDATES');
+    expect(MAX_REASONING_GUIDANCE).toContain('specific verified finding');
+    expect(MAX_REASONING_GUIDANCE).toContain('Do not narrate every trivial tool call');
+    expect(MAX_REASONING_GUIDANCE).toContain('same assistant response');
+    expect(MAX_REASONING_GUIDANCE).toContain('Do not expose hidden chain-of-thought');
+  });
+});
