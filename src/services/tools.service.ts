@@ -322,6 +322,7 @@ const spotifySearchInput = z.object({ q: z.string().trim().min(1).max(300), limi
 const spotifyRecentlyPlayedInput = z.object({ limit: z.number().int().min(1).max(50).optional() });
 const spotifyPageInput = z.object({ limit: z.number().int().min(1).max(50).optional(), offset: z.number().int().min(0).max(10000).optional() });
 const browserSearchInput = z.object({ query: z.string().trim().min(1).max(1000), maxResults: z.number().int().min(1).max(10).optional() });
+const knowledgeGraphSearchInput = z.object({ query: z.string().trim().min(1).max(300), maxResults: z.number().int().min(1).max(10).optional() });
 const browserOpenInput = z.object({ url: z.string().url(), prompt: z.string().trim().max(4000).optional() });
 const cloudUploadInput = z.object({ filename: z.string().min(1).max(255), mimeType: z.string().max(255).default('application/octet-stream'), contentBase64: z.string().min(1).max(40_000_000) });
 const cloudFileInput = z.object({ id: z.string().uuid() });
