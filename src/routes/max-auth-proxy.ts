@@ -10,6 +10,7 @@ const passthroughGroups = new Set([
   'security',
   'mfa',
   'connected-accounts',
+  'integrations',
   'oauth',
   'webhooks',
   'admin',
