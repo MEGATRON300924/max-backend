@@ -106,6 +106,9 @@ export async function requireAuth(req: AuthenticatedRequest, _res: Response, nex
     if (result.active !== true) {
       throw new ApiError(401, 'INVALID_AUTH_TOKEN', 'Authentication token is invalid, revoked, or expired');
     }
+    if (usingCookieSession && !['max_client_OHnbfpb_bEfwe1z9', 'max_client_vA5p1zFbyNHuilFx'].includes(result.client_id || '')) {
+      throw new ApiError(401, 'INVALID_BROWSER_SESSION', 'This OAuth application is not approved for MAX browser-session access');
+    }
 
     req.auth = principalFromIntrospection(result);
     next();
