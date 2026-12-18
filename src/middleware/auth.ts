@@ -1,5 +1,5 @@
 import type { NextFunction, Response } from 'express';
-import { env } from '../config/env.js';
+import { corsOrigins, env } from '../config/env.js';
 import { ApiError } from './errors.js';
 import type { AuthenticatedRequest, AuthPrincipal } from '../types/auth.js';
 
@@ -42,13 +42,26 @@ function principalFromIntrospection(result: IntrospectionResponse): AuthPrincipa
 export async function requireAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
   try {
     const authorization = req.header('authorization');
-    if (!authorization || !/^Bearer\s+/i.test(authorization)) {
-      throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth access token is required');
+    const bearerToken = authorization && /^Bearer\s+/i.test(authorization)
+      ? authorization.replace(/^Bearer\s+/i, '').trim()
+      : '';
+    const cookieToken = typeof req.cookies?.['__Secure-max_oauth_access'] === 'string'
+      ? req.cookies['__Secure-max_oauth_access']
+      : '';
+    const usingCookieSession = !bearerToken && Boolean(cookieToken);
+    const token = bearerToken || cookieToken;
+    if (!token) {
+      throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth browser session or access token is required');
     }
 
-    const token = authorization.replace(/^Bearer\s+/i, '').trim();
-    if (!token) {
-      throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth access token is required');
+    // SameSite cookies reduce cross-site delivery, but same-site sibling
+    // origins can still initiate requests. Require an explicitly trusted
+    // ecosystem Origin for every state-changing cookie-authenticated request.
+    if (usingCookieSession && !['GET', 'HEAD', 'OPTIONS'].includes(req.method.toUpperCase())) {
+      const origin = req.header('origin') || '';
+      if (!origin || !corsOrigins.includes(origin)) {
+        throw new ApiError(403, 'CSRF_ORIGIN_REJECTED', 'This browser request did not originate from an approved MAX application');
+      }
     }
 
     if (!env.MAX_AUTH_SERVICE_TOKEN) {
