@@ -32,8 +32,11 @@ describe('MAX Code product guidance', () => {
   });
 
   it('requires honest web research when company facts are not in trusted context', () => {
-    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('search the public web with browser_search');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('MUST invoke browser_search');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('MAX Browser Google Search grounding');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('not only company or people questions');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('could not find a reliable source that answers the question');
+    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('do not fill gaps with guesses');
     expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('never claim or imply that a web search was performed');
-    expect(MAX_CODE_PRODUCT_GUIDANCE).toContain('Do not browse unnecessarily');
   });
 });
