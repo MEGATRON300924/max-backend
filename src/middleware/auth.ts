@@ -22,6 +22,16 @@ interface IntrospectionResponse {
   exp?: number;
 }
 
+function readCookie(header: string | undefined, name: string): string {
+  if (!header) return '';
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0 || part.slice(0, separator).trim() !== name) continue;
+    try { return decodeURIComponent(part.slice(separator + 1).trim()); } catch { return ''; }
+  }
+  return '';
+}
+
 function principalFromIntrospection(result: IntrospectionResponse): AuthPrincipal {
   const user = result.user;
 
@@ -45,9 +55,7 @@ export async function requireAuth(req: AuthenticatedRequest, _res: Response, nex
     const bearerToken = authorization && /^Bearer\s+/i.test(authorization)
       ? authorization.replace(/^Bearer\s+/i, '').trim()
       : '';
-    const cookieToken = typeof req.cookies?.['__Secure-max_oauth_access'] === 'string'
-      ? req.cookies['__Secure-max_oauth_access']
-      : '';
+    const cookieToken = readCookie(req.header('cookie'), '__Secure-max_oauth_access');
     const usingCookieSession = !bearerToken && Boolean(cookieToken);
     const token = bearerToken || cookieToken;
     if (!token) {
