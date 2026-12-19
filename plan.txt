@@ -1212,3 +1212,166 @@ Deferred/explicitly excluded:
 - Added unit coverage for default fields, required identifiers, unknown-field rejection, optional fields, email and select validation.
 - Not implemented in this phase: XLSX import, school-side admin UI, member-facing join flow, MAX Auth changes, migration execution, deployment and live end-to-end verification.
 - Release gate: run Prisma validation/generation, TypeScript typecheck, tests and production build; inspect migration safety; merge only after CI passes; deploy only after explicit release approval.
+
+# MAX CODE — PUBLIC-LAUNCH READINESS ROADMAP
+Last reviewed: 2026-12-19
+Status: CONTROLLED BETA ONLY — NOT CLEARED FOR UNRESTRICTED PUBLIC LAUNCH
+
+Purpose: Shared source-of-truth checklist for bringing MAX Code to production readiness. Keep this section updated. Source implementation is not complete until tests pass; production-dependent work is not complete until live verification succeeds.
+
+## Current verified baseline
+
+DONE / IMPLEMENTED IN SOURCE (not a blanket production-readiness claim)
+- [x] MAX Chat has a Max Code mode control and sends the coding-mode flag to MAX Backend.
+- [x] MAX Chat checks access through the server-side entitlement flow; the client toggle is not the authority for granting access.
+- [x] MAX Auth has separate Max Code standalone/add-on entitlement and billing logic, usage-period accounting, idempotent reservations and failure-release/refund handling.
+- [x] MAX Backend has a dedicated coding profile/model-routing configuration and project-generation provider.
+- [x] MAX Backend has project/workspace and GitHub integration foundations.
+- [x] A dedicated build-runner codebase exists with Flutter/Android and Gradle build paths, disposable-container intent, resource-limit settings, progress reporting and artifact handling.
+- [x] Main-branch CI runs were observed passing for MAX Auth, MAX Backend and MAX Chat during the 2026-12-19 audit. This is a snapshot, not a substitute for future checks.
+
+PARTIAL / NOT YET PROVEN
+- [ ] Reliable general-purpose execution for arbitrary project languages/frameworks has not been established end-to-end.
+- [ ] Autonomous install → run → inspect errors → edit → rerun → test → deliver has not been proven on representative real projects.
+- [ ] Production build-worker connectivity, authentication and job lifecycle have not been verified end-to-end.
+- [ ] MAX_CODE_BUILD_WORKER_TOKEN was not present in MAX Backend's direct Render environment-variable listing during the audit. Render may omit linked environment-group variables; actual presence is UNVERIFIED and must be checked before worker integration.
+- [ ] Build-runner README identifies host-level outbound-network/egress restrictions as required before running untrusted public jobs. Deployment of this control is NOT verified.
+- [ ] Android build queue is documented as one queued build at a time; concurrency and capacity are not demonstrated.
+- [ ] Dedicated coding-model availability, actual configured model values, fallback behaviour and coding quality need live verification.
+- [ ] Payment-provider products, webhooks, subscription lifecycle and usage reconciliation require end-to-end tests.
+- [ ] Render services were observed on Free plans with one instance during the audit. Capacity, cold starts, timeouts and sustained availability are not demonstrated for a paid public coding service.
+
+## Priority 1 — Build a secure general-purpose code execution engine
+Status: IN PROGRESS — design/infrastructure preparation. VPS acquisition is being handled by the user. No VPS is connected or verified yet.
+
+Goal: MAX Code must execute and validate real projects, not merely generate source files or compile Android projects.
+
+Backend implementation:
+- [ ] Define a versioned worker API/job contract: create, enqueue, claim/lease, heartbeat, stream logs/events, cancel, complete/fail, fetch artifact and report resource usage.
+- [ ] Add durable job states: QUEUED, CLAIMED, RUNNING, SUCCEEDED, FAILED, CANCEL_REQUESTED, CANCELLED, TIMED_OUT. Make transitions idempotent and recoverable.
+- [ ] Add queue semantics, bounded concurrency, per-user limits, fair scheduling, retry rules and dead-letter handling. Never blindly retry non-idempotent execution.
+- [ ] Create language/runtime adapters. Initial targets: Node.js/JavaScript/TypeScript, Python, and existing Flutter/Android/Gradle support. Add other runtimes only with maintained, pinned images and tests.
+- [ ] Support safe dependency installation, build, test, lint, typecheck and development-server commands. Capture exit code, stdout, stderr, duration and structured diagnostics.
+- [ ] Add a controlled agent loop: inspect workspace → plan → edit → run command → interpret output → patch → rerun → verify → summarize. Enforce iteration, time, token and tool budgets.
+- [ ] Support workspace snapshots, patch/diff review, checkpoint/rollback and artifact collection. Preserve user changes and never overwrite unrelated files.
+- [ ] Stream meaningful progress and terminal output to MAX Chat without leaking secrets or worker credentials.
+- [ ] Add cancellation and cleanup for abandoned jobs, expired leases, timed-out processes and orphaned containers.
+- [ ] Keep execution separate from the public API process. The API must not run untrusted build commands in its own process/container.
+
+Worker/VPS deployment (blocked on VPS acquisition and access details):
+- [ ] Once VPS is ready, record OS/version, CPU, RAM, disk, region, network/firewall model and provider limits. Do not put SSH private keys or credentials in this file.
+- [ ] Provision a dedicated non-root worker account and minimal service permissions.
+- [ ] Install and harden the container runtime; use disposable per-job containers with pinned base images, read-only host mounts, non-root users, dropped Linux capabilities, seccomp/AppArmor or equivalent, PID/memory/CPU/disk/time limits, and no Docker socket exposure to jobs.
+- [ ] Implement network egress controls. Default-deny access to private, loopback, link-local, cloud metadata and internal MAX/Supabase/Render networks; allow only explicit dependency/artifact endpoints where required. Prevent SSRF and network pivoting.
+- [ ] Configure TLS between MAX Backend and worker, strong worker authentication, key rotation, replay protection and authenticated transport.
+- [ ] Store worker secrets only in deployment secret storage; never commit, return to clients, print in logs or include in generated project files.
+- [ ] Add health checks, heartbeat monitoring, disk-pressure alerts, queue-depth metrics, structured logs and graceful shutdown.
+- [ ] Test worker restart, host reboot, lost heartbeat, duplicate delivery, partial upload and interrupted build recovery.
+- [ ] Verify one job cannot read another user's workspace, artifacts, environment variables, tokens or host files.
+- [ ] Configure backups/retention for required metadata and artifacts; define cleanup windows and deletion semantics.
+- [ ] Connect worker to MAX Backend only after contract, isolation controls and authentication tests pass.
+
+MAX Auth responsibilities for Priority 1:
+- [ ] Authenticate MAX account and issue/validate trusted identity used by MAX Backend.
+- [ ] Check entitlement and reserve usage server-side before a paid execution job is accepted.
+- [ ] Bind job ownership to authenticated account; never trust a client-supplied user ID.
+- [ ] Keep reservation, completion, failure release/refund and idempotency consistent when jobs queue, retry, cancel, time out or worker becomes unreachable.
+- [ ] Provide only minimum internal service authentication needed by MAX Backend; never expose internal service tokens to user projects.
+- [ ] Add/change MAX Auth contracts only where required; do not duplicate execution logic or make MAX Auth run build commands.
+
+Priority 1 acceptance tests:
+- [ ] Create, claim, execute, stream, cancel and retrieve artifacts for Node.js/TypeScript, Python and Flutter/Android sample projects.
+- [ ] Build a deliberately broken project, return useful compiler/test output, allow MAX to fix it, rerun and demonstrate a passing result.
+- [ ] Verify failed/timed-out/cancelled jobs release or reconcile usage exactly once.
+- [ ] Verify duplicate requests, worker restarts and lost heartbeats do not create duplicate charges or orphaned jobs.
+- [ ] Verify malicious projects cannot access host files, other jobs, internal services, cloud metadata or worker secrets.
+- [ ] Run concurrent jobs and establish measured limits before increasing public quotas.
+- [ ] Run live MAX Chat → MAX Backend → worker → artifact retrieval tests using a non-production test account.
+- [ ] Document supported runtimes, resource ceilings, network policy and known limitations.
+
+## Priority 2 — Make coding-model routing dependable
+- [ ] Verify exact production coding model/provider and availability; do not rely only on source defaults.
+- [ ] Use a coding-capable model for coding-mode requests; define explicit fallback tiers and safe failure behaviour.
+- [ ] Avoid silent fallback to a materially weaker/general model for complex tasks; disclose or record fallback in job metadata.
+- [ ] Tune context assembly for repository structure, relevant files, dependency manifests, test output and prior edits.
+- [ ] Add context compaction/retrieval so large repositories do not exceed model context limits.
+- [ ] Add prompt-injection boundaries for repository files, READMEs, issues, comments and tool output; treat repository content as untrusted.
+- [ ] Add model/provider timeout, rate-limit, retry and outage tests; expose actionable errors without leaking secrets.
+
+## Priority 3 — Make the coding agent a reliable engineering workflow
+- [ ] Formalize task classification: explain, edit existing project, create project, debug, refactor, test, build, deploy and GitHub operation.
+- [ ] Require a plan for multi-step changes and maintain explicit task state/checkpoints.
+- [ ] Inspect repository instructions and project conventions before edits; respect user constraints and architecture.
+- [ ] Use minimal targeted diffs; do not rewrite unrelated files or silently change dependencies/configuration.
+- [ ] Add static analysis, formatting, type checking, tests and build verification appropriate to each project.
+- [ ] Parse compiler/test failures into actionable diagnostics and allow bounded repair iterations.
+- [ ] Verify generated artifacts and provide truthful completion reports with tests actually run and results.
+- [ ] Require explicit confirmation for destructive actions, production deployments, secret changes, paid external resources and irreversible Git operations.
+- [ ] Preserve Git branch/commit/PR workflow and never discard uncommitted user changes.
+
+## Priority 4 — Security, isolation and abuse prevention
+- [ ] Threat-model untrusted source code, package install scripts, build tools, archives, symlinks, path traversal, malicious dependencies and prompt injection.
+- [ ] Enforce per-job/account CPU, RAM, disk, process, wall-clock, output-size and network budgets.
+- [ ] Prevent container escape and host control; no privileged containers or host Docker socket mounted into job containers.
+- [ ] Protect internal services and metadata endpoints with default-deny egress and destination validation.
+- [ ] Scan/validate uploaded archives and artifact paths; prevent ZIP bombs and symlink/path traversal.
+- [ ] Redact credentials and secrets from logs, model context, diffs and artifacts where feasible.
+- [ ] Add rate limits, abuse detection, account-level quotas and emergency kill switches.
+- [ ] Define artifact access control, expiry, deletion and audit logging.
+
+## Priority 5 — Usage, subscriptions and billing integrity
+- [ ] Test standalone Max Code, add-on and included-plan entitlements against MAX Auth.
+- [ ] Verify configured plan allowances against approved pricing decisions; do not change prices/limits without approval.
+- [ ] Verify Paystack Nigeria and AgentaOS international checkout, webhook signatures, duplicate/out-of-order webhooks, renewals, cancellations, refunds and failed payments.
+- [ ] Test reservation → queued job → execution → success/failure/cancel/timeout accounting under retries and worker outages.
+- [ ] Ensure one logical request cannot be charged twice due to network retries or worker redelivery.
+- [ ] Reconcile usage records against provider subscription state and expose remaining usage in MAX Chat.
+- [ ] Verify plan changes, expiry, grace periods and revoked entitlements take effect server-side.
+
+## Priority 6 — MAX Chat integration and user experience
+- [ ] Verify toggle/attachment entry points, entitlement checks and usage display on desktop/mobile.
+- [ ] Show truthful stages: queued, preparing environment, installing dependencies, running checks, fixing errors and completed/failed.
+- [ ] Stream useful logs while filtering secrets and excessive noise.
+- [ ] Make cancel/retry/resume behaviour clear and safe.
+- [ ] Support artifact preview/download and distinguish generated files from verified build outputs.
+- [ ] Handle reconnects/page refreshes without losing job state or creating duplicate jobs.
+- [ ] Explain unsupported runtimes, limits and failed verification clearly.
+
+## Priority 7 — Quality evaluation and release gates
+- [ ] Build repeatable coding benchmarks covering new projects, repository changes, bugs, tests, refactors, multi-file changes and framework-specific builds.
+- [ ] Score task success, test/build pass rates, regression rate, security violations, latency, model/tool cost and user-visible failure rate.
+- [ ] Run clean-room evaluations on representative real repositories; retain fixtures and expected outcomes.
+- [ ] Add unit, integration, contract, security and end-to-end tests across MAX Auth, MAX Backend, worker and MAX Chat.
+- [ ] Require passing CI, reviewed changes, successful staging deployment and live smoke tests before production release.
+- [ ] Define launch thresholds and rollback criteria; compilation or mocked tests alone do not establish completion.
+
+## Priority 8 — Production operations and capacity
+- [ ] Move API and worker workloads to hosting plans with adequate CPU/RAM, uptime and execution limits before public paid launch.
+- [ ] Measure queue throughput, concurrent build capacity, cold-start time, average/95th-percentile job duration and failure rate.
+- [ ] Add dashboards/alerts for queue depth, stuck jobs, worker health, provider errors, failed builds, resource exhaustion and billing mismatches.
+- [ ] Define runbooks for worker/provider outage, queue backlog, disk exhaustion, secret rotation and incident response.
+- [ ] Establish support diagnostics using job IDs and redacted logs.
+- [ ] Load-test expected launch traffic and set conservative initial concurrency/usage limits.
+
+## Priority 9 — Public launch approval
+- [ ] All critical security controls and Priority 1 acceptance tests pass.
+- [ ] Supported-runtime claims match tested capabilities.
+- [ ] Billing and usage reconciliation pass test-mode and production-safe verification.
+- [ ] CI and end-to-end tests pass across all affected repositories.
+- [ ] Production services and worker have adequate capacity and monitoring.
+- [ ] Privacy, retention, acceptable-use, support and incident procedures are documented.
+- [ ] Run a limited invite-only beta, review failures and resolve launch blockers.
+- [ ] Approve public launch explicitly only after all gates are met.
+
+## Working rules
+- Keep this roadmap in both max-backend/plan.txt and max-auth/plan.txt in sync.
+- Update checkboxes only when evidence exists. Distinguish source implementation, CI validation, deployment and live end-to-end verification.
+- Never store API keys, passwords, SSH keys, worker tokens, database URLs or other secrets in plan.txt.
+- The user is currently acquiring a VPS for the worker. Until details are supplied and security setup is verified, mark VPS deployment WAITING FOR VPS; do not invent host details or claim the worker is connected.
+
+## Repository ownership — MAX Backend
+- Owns execution API, durable job orchestration, worker client/authentication, workspace management, runtime adapters, command execution policy, log/event streaming, artifact handling, retries, cancellation, cleanup, observability and coding-agent execution loop.
+- MAX Auth remains identity, entitlement and usage authority. MAX Backend must verify trusted MAX Auth identity and must not accept client-supplied identity or plan claims.
+- Audit baseline: project-generation provider and coding profile exist; Android/Gradle build-runner implementation exists; a general-purpose secure multi-language execution lifecycle is not yet proven.
+- Immediate next implementation after this roadmap entry: inspect the existing build-runner contract and backend project-build routes together, document exact request/response/state mismatches, then implement the smallest vertical slice for one isolated Node.js/TypeScript job before adding runtimes. Do not deploy untrusted execution before sandbox and egress controls are in place.
+- Worker VPS: WAITING FOR USER TO ACQUIRE VPS. No worker host, address, credentials or live connectivity has been supplied or verified.
