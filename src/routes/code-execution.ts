@@ -285,7 +285,7 @@ workerRouter.post('/:jobId/events', async (req, res, next) => {
       metadata: z.record(z.unknown()).optional()
     }).parse(req.body);
     const valid = await prisma.codeExecutionJob.count({
-      where: { id: jobId, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } }
+      where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } }
     });
     if (!valid) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
     await prisma.codeExecutionEvent.create({
@@ -306,7 +306,7 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
       result: z.record(z.unknown()).optional()
     }).parse(req.body);
     const job = await prisma.codeExecutionJob.findFirst({
-      where: { id: jobId, workerId, leaseToken, status: { in: ['RUNNING', 'CANCEL_REQUESTED', 'TIMED_OUT'] }, OR: [{ status: 'TIMED_OUT' }, { leaseExpiresAt: { gt: new Date() } }] }
+      where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING', 'CANCEL_REQUESTED', 'TIMED_OUT'] }, OR: [{ status: 'TIMED_OUT' }, { leaseExpiresAt: { gt: new Date() } }] }
     });
     if (!job) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
     if (job.status === 'CANCEL_REQUESTED' || job.status === 'TIMED_OUT') {
@@ -320,7 +320,7 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
     }
     const success = input.exitCode === 0;
     const updated = await prisma.codeExecutionJob.updateMany({
-      where: { id: jobId, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } },
+      where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } },
       data: {
         status: success ? 'SUCCEEDED' : 'FAILED', exitCode: input.exitCode,
         progress: success ? 100 : job.progress,
