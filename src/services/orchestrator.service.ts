@@ -131,7 +131,7 @@ async function appendPublicImages(
   const identityRequest = isIdentityImageRequest(userPrompt);
   let responseWithProfileImage = responseText;
   if (identityRequest && images.length) {
-    responseWithProfileImage = responseText.replace(/\\[\\[MAX_PUBLIC_PROFILE:([^\\]]+)\\]\\]/, (_marker, encoded: string) => {
+    responseWithProfileImage = responseText.replace(/\[\[MAX_PUBLIC_PROFILE:([^\]]+)\]\]/, (_marker, encoded: string) => {
       try {
         const profile = JSON.parse(decodeURIComponent(encoded)) as Record<string, unknown>;
         const firstImage = images[0];
