@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -68,8 +68,10 @@ async function writeSource(directory, source) {
     if (totalBytes > 5 * 1024 * 1024) throw new Error('Source snapshot exceeds the worker limit.');
     const target = path.resolve(directory, relative);
     if (!target.startsWith(path.resolve(directory) + path.sep)) throw new Error('Source path escaped the workspace.');
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, content, { flag: 'wx' });
+    await mkdir(path.dirname(target), { recursive: true, mode: 0o777 });
+    await chmod(path.dirname(target), 0o777);
+    await writeFile(target, content, { flag: 'wx', mode: 0o666 });
+    await chmod(target, 0o666);
   }
 }
 
@@ -103,8 +105,8 @@ function runContainer(directory, job, onLine, containerName) {
       'run', '--rm', '--init', '--name', containerName,
       '--network', dockerNetwork,
       '--cpus', cpus, '--memory', memory, '--pids-limit', '256',
-      '--read-only', '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL',
-      '--tmpfs', '/tmp:rw,nosuid,nodev,size=512m',
+      '--read-only', '--user', '1000:1000', '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL',
+      '--tmpfs', '/tmp:rw,nosuid,nodev,size=512m,uid=1000,gid=1000',
       '-e', 'HOME=/tmp', '-e', 'npm_config_cache=/tmp/npm-cache',
       '-v', directory + ':/workspace:rw', '-w', '/workspace',
       image, 'sh', '-lc', 'set -eu; ' + command
@@ -130,6 +132,7 @@ async function processJob(job) {
   if (typeof leaseToken !== 'string' || leaseToken.length < 64) throw new Error('Invalid worker lease token.');
   await mkdir(root, { recursive: true });
   const directory = await mkdtemp(path.join(root, 'execution-'));
+  await chmod(directory, 0o777);
   const containerName = 'max-code-node-' + randomUUID();
   let control = 'ACTIVE';
   let heartbeat;
