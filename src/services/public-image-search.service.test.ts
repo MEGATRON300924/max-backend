@@ -28,7 +28,7 @@ describe('public image search formatting', () => {
       licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
       artist: 'Example creator',
       description: 'A logo'
-    }]);
+    }], 'Google');
     expect(markdown).toContain('![Google logo.png](https://upload.wikimedia.org/example-thumb.png)');
     expect(markdown).toContain('[Download original image](https://upload.wikimedia.org/example.png)');
     expect(markdown).toContain('[View source and licence](https://commons.wikimedia.org/wiki/File:Google_logo.png)');
