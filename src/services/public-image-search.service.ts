@@ -115,6 +115,71 @@ export async function searchPublicImages(query: string, maxResults = 3, requireN
   }
 }
 
+/**
+ * Openverse is a second, anonymous image provider. Anonymous requests are
+ * supported by the official API with lower rate limits; the provider is
+ * optional and failures never block chat responses.
+ */
+async function searchOpenverseImages(query: string, maxResults: number, requireNameMatch: boolean): Promise<PublicImageResult[]> {
+  const params = new URLSearchParams({ q: query, page_size: String(Math.max(1, Math.min(maxResults, 5))), mature: 'false' });
+  try {
+    const response = await fetch('https://api.openverse.org/v1/images/?' + params.toString(), {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) return [];
+    const payload = await response.json() as {
+      results?: Array<{
+        title?: string; url?: string; thumbnail?: string; foreign_landing_url?: string;
+        license?: string; license_version?: string; license_url?: string;
+        creator?: string; creator_url?: string; attribution?: string; tags?: Array<{ name?: string }>;
+      }>
+    };
+    return (payload.results ?? []).flatMap((item) => {
+      const originalUrl = item.url;
+      const thumbnailUrl = item.thumbnail;
+      const sourceUrl = item.foreign_landing_url;
+      const license = [item.license, item.license_version].filter(Boolean).join(' ').trim();
+      if (!originalUrl || !thumbnailUrl || !sourceUrl || !license || !item.license_url) return [];
+      if (![originalUrl, thumbnailUrl, sourceUrl, item.license_url].every((url) => {
+        try { return new URL(url).protocol === 'https:'; } catch { return false; }
+      })) return [];
+      const title = plainText(item.title) || 'Openly licensed image';
+      const creator = plainText(item.creator || item.attribution);
+      const description = (item.tags ?? []).map((tag) => plainText(tag.name)).filter(Boolean).join(', ').slice(0, 280);
+      if (requireNameMatch) {
+        const tokens = query.toLowerCase().split(/\\s+/).filter((token) => token.length > 1);
+        const evidence = (title + ' ' + description).toLowerCase();
+        if (!tokens.length || !tokens.every((token) => evidence.includes(token))) return [];
+      }
+      return [{
+        title,
+        thumbnailUrl,
+        originalUrl,
+        sourceUrl,
+        license: license + ' (' + item.license_url + ')',
+        artist: creator,
+        description
+      }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+export async function searchAllPublicImages(query: string, maxResults = 3, requireNameMatch = false): Promise<PublicImageResult[]> {
+  const [commons, openverse] = await Promise.all([
+    searchPublicImages(query, maxResults, requireNameMatch),
+    searchOpenverseImages(query, maxResults, requireNameMatch)
+  ]);
+  const seen = new Set<string>();
+  return [...commons, ...openverse].filter((image) => {
+    if (seen.has(image.originalUrl)) return false;
+    seen.add(image.originalUrl);
+    return true;
+  }).slice(0, Math.max(1, Math.min(maxResults, 5)));
+}
+
 export function formatPublicImagesForChat(images: PublicImageResult[], query = ''): string {
   if (!images.length) return '';
   const cards = images.map((image) => {
