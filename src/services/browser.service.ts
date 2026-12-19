@@ -49,10 +49,10 @@ async function geminiInteract(input: string, tools: Array<{ type: string }>) {
   return result;
 }
 
-export async function searchWeb(query: string, options?: { maxResults?: number }) {
+export async function searchWeb(query: string, options?: { maxResults?: number; responseInstruction?: string }) {
   assertConfigured();
   const limit = Math.min(options?.maxResults ?? 8, 10);
-  const instruction = `Search the public web for: ${query}. Return up to ${limit} distinct useful results. For each result provide its exact title, canonical URL, publication date when available, and a concise factual summary. Prefer primary and authoritative sources. Separate confirmed findings from uncertainty.`;
+  const instruction = options?.responseInstruction\n    ? `Search the public web for: ${query}. ${options.responseInstruction} Prefer primary and authoritative sources. Separate confirmed findings from uncertainty.`\n    : `Search the public web for: ${query}. Return up to ${limit} distinct useful results. For each result provide its exact title, canonical URL, publication date when available, and a concise factual summary. Prefer primary and authoritative sources. Separate confirmed findings from uncertainty.`;
   const result = await geminiInteract(instruction, [{ type: 'google_search' }]);
   return { query, ...result };
 }
