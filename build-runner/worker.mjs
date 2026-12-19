@@ -62,7 +62,7 @@ async function writeSource(directory, source) {
   }
 }
 
-function runDocker(workspace, format, onLine) {
+function runDocker(workspace, format, onLine, containerName) {
   const flutterBuild = format === 'APK' ? 'flutter build apk --release' : 'flutter build appbundle --release';
   const gradleTask = format === 'APK' ? ':app:assembleRelease' : ':app:bundleRelease';
   const script = [
@@ -88,7 +88,7 @@ function runDocker(workspace, format, onLine) {
 
   return new Promise((resolve, reject) => {
     const args = [
-      'run', '--rm', '--init',
+      'run', '--rm', '--init', '--name', containerName,
       '--cpus', cpus, '--memory', memory, '--pids-limit', '512',
       '--security-opt', 'no-new-privileges', '--cap-drop', 'ALL',
       '--tmpfs', '/tmp:rw,nosuid,size=2g',
@@ -129,6 +129,8 @@ async function processJob(job) {
   await mkdir(root, { recursive: true });
   const directory = await mkdtemp(path.join(root, 'job-'));
   let heartbeat;
+  const containerName = 'max-code-' + String(job.id).replace(/[^a-zA-Z0-9_.-]/g, '-');
+  let controlState = 'ACTIVE';
   let stage = 'Preparing source';
   let progress = 4;
   try {
@@ -147,8 +149,31 @@ async function processJob(job) {
     let lastLogAt = 0;
     let pendingLogWrite = Promise.resolve();
     heartbeat = setInterval(() => {
-      void update(job.id, stage, progress, 'info', 'Android build is still running…', leaseToken).catch(() => undefined);
-    }, 45000);
+      void (async () => {
+        try {
+          const control = await api(`/${encodeURIComponent(job.id)}/control`, {}, leaseToken);
+          if (control?.cancelRequested || control?.timedOut) {
+            controlState = control.timedOut ? 'TIMED_OUT' : 'CANCELLED';
+            await new Promise(resolve => {
+              const stop = spawn('docker', ['stop', '--time', '5', containerName], { stdio: 'ignore' });
+              stop.on('close', resolve);
+              stop.on('error', resolve);
+            });
+            return;
+          }
+          await update(job.id, stage, progress, 'info', 'Android build is still running…', leaseToken);
+        } catch (error) {
+          if (/lease|worker/i.test(String(error?.message || error))) {
+            controlState = 'LEASE_LOST';
+            await new Promise(resolve => {
+              const stop = spawn('docker', ['stop', '--time', '5', containerName], { stdio: 'ignore' });
+              stop.on('close', resolve);
+              stop.on('error', resolve);
+            });
+          }
+        }
+      })();
+    }, 5000);
 
     await runDocker(directory, job.format, line => {
       bufferedLines.push(line);
@@ -173,7 +198,7 @@ async function processJob(job) {
           update(job.id, stage, progress, 'info', batch.join(String.fromCharCode(10)), leaseToken)
         ).catch(() => undefined);
       }
-    });
+    }, containerName);
 
     if (bufferedLines.length) {
       const batch = bufferedLines.splice(0, 12);
@@ -198,6 +223,18 @@ async function processJob(job) {
     await api(`/${encodeURIComponent(job.id)}/complete`, { method: 'POST', body: JSON.stringify({ success: true }) }, leaseToken);
     process.stdout.write(`Build ${job.id} completed. SHA256 ${createHash('sha256').update(artifact.bytes).digest('hex')}\n`);
   } catch (error) {
+    if (controlState === 'LEASE_LOST') {
+      process.stderr.write(`Build ${job.id} stopped because its lease is no longer valid.\\n`);
+      return;
+    }
+    if (controlState === 'CANCELLED' || controlState === 'TIMED_OUT') {
+      await api(`/${encodeURIComponent(job.id)}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ success: false, errorCode: controlState === 'TIMED_OUT' ? 'BUILD_TIMEOUT' : 'BUILD_CANCELLED', errorMessage: controlState === 'TIMED_OUT' ? 'The build exceeded the maximum execution time.' : 'The build was cancelled by the user.' })
+      }, typeof job.leaseToken === 'string' ? job.leaseToken : undefined).catch(() => undefined);
+      process.stdout.write(`Build ${job.id} stopped: ${controlState}.\\n`);
+      return;
+    }
     const message = String(error?.message || 'Build failed.').slice(0, 500);
     const infra = [125, 126, 127].includes(Number(error?.code)) ||
       /docker daemon|cannot connect to the docker|no space left|network is unreachable|fetch failed|timed out|unable to find image|pull access denied|error response from daemon/i.test(message);
