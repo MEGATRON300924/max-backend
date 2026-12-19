@@ -848,7 +848,8 @@ export async function orchestrateWebGuest(
     healthSafetyInstructions
   ].join('\n');
   const generated = await generateGeminiResponseWithTools(guestTurns, [], system);
-  const responseText = await appendPublicImages(generated.text, latestContent);
+  const identityText = await appendIdentityResearch(generated.text, latestContent);
+  const responseText = await appendPublicImages(identityText, latestContent);
   if (!generated.text) throw new Error('AI returned no response');
   return {
     text: responseText,
