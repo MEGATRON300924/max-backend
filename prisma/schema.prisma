@@ -773,9 +773,11 @@ enum ProjectBuildStatus {
   QUEUED
   CLAIMED
   RUNNING
+  CANCEL_REQUESTED
   SUCCEEDED
   FAILED
   CANCELLED
+  TIMED_OUT
   @@schema("max_backend")
 }
 
