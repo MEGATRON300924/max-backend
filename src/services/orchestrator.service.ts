@@ -112,7 +112,7 @@ async function appendIdentityResearch(responseText: string, userPrompt: string):
   if (!subject) return responseText;
   try {
     const research = await researchPublicIdentity(subject);
-    return responseText + formatIdentityResearchForChat(research);
+    return formatIdentityResearchForChat(research);
   } catch (error) {
     logger.warn({ error, subject }, 'Public identity research was unavailable');
     const link = '[Open Google Search results for this subject](https://www.google.com/search?q=' + encodeURIComponent(subject) + ')';
@@ -135,7 +135,7 @@ async function appendPublicImages(
       try {
         const profile = JSON.parse(decodeURIComponent(encoded)) as Record<string, unknown>;
         const firstImage = images[0];
-        profile.image = { url: firstImage.thumbnailUrl, sourceUrl: firstImage.sourceUrl, title: firstImage.title, license: firstImage.license };
+        profile.image = { url: firstImage.thumbnailUrl, originalUrl: firstImage.originalUrl, sourceUrl: firstImage.sourceUrl, title: firstImage.title, license: firstImage.license };
         return '[[MAX_PUBLIC_PROFILE:' + encodeURIComponent(JSON.stringify(profile)) + ']]';
       } catch {
         return _marker;
