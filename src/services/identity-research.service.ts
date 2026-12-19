@@ -73,11 +73,19 @@ export async function researchPublicIdentity(subject: string): Promise<IdentityR
     responseInstruction: 'Return one valid JSON object only, following the requested schema. Do not wrap it in Markdown. Use only facts supported by search results. Do not include sources in JSON; source URLs will be attached separately from retrieved citations.'
   });
   const profile = parseProfile(result.text, subject);
-  const sources = result.citations.flatMap(citation => {
+  const sources = [...new Map(result.citations.flatMap(citation => {
     const safe = safeSource(citation.url);
     return safe ? [{ title: cleanString(citation.title || safe.host, 180), ...safe }] : [];
-  });
-  return { subject, ...profile, sources: [...new Map(sources.map(item => [item.url, item])).values()].slice(0, 10) };
+  }).map(item => [item.url, item])).values()].slice(0, 10);
+  const sourceUrls = new Set(sources.map(source => source.url));
+  const profiles = profile.profiles.filter(item => sourceUrls.has(item.url));
+  return {
+    subject,
+    ...profile,
+    profiles,
+    confidence: sources.length && profile.summary ? 'supported' : 'limited',
+    sources
+  };
 }
 export function formatIdentityResearchForChat(result: IdentityResearchResult): string {
   return '\n\n[[MAX_PUBLIC_PROFILE:' + encodeURIComponent(JSON.stringify(result)) + ']]';
