@@ -7,7 +7,7 @@ export type IdentityProfile = {
   facts: string[];
   profiles: Array<{ platform: string; title: string; url: string }>;
   sources: Array<{ title: string; url: string; host: string }>;
-  image?: { url: string; sourceUrl: string; title: string; license: string };
+  image?: { url: string; originalUrl: string; sourceUrl: string; title: string; license: string };
   confidence: 'supported' | 'limited';
 };
 export type IdentityResearchResult = IdentityProfile & { subject: string };
