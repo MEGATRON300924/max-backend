@@ -1414,3 +1414,16 @@ Next Priority 1 tasks after PR #162 validation: complete cancellation/timeout te
 
 - Review readiness: backend PR #162 and Chat PR #161 have passed their respective CI workflows and were marked Ready for review, not merged. PR #161 is mergeable and depends on backend PR #162 being merged/deployed. PR #162's current mergeability is still reported false by GitHub, so investigate that state before attempting a merge.
 - Generic execution contract spec is in draft PR #163; implementation of the generic execution queue and Node.js/TypeScript adapter remains the next substantive Priority 1 engineering task.
+
+
+MAX CODE GENERAL-PURPOSE EXECUTION VERTICAL SLICE — 2026-12-19
+- Continued Priority 1 after merging MAX Backend PRs #162 (build cancellation/timeout) and #163 (generic execution contract), plus MAX Chat PR #161.
+- Added Prisma enums and durable CodeExecutionJob / CodeExecutionEvent models, plus migration 20261219160000_max_code_generic_execution_jobs. This queue is separate from the existing Android ProjectBuildJob queue.
+- Added authenticated user API to enqueue an operation against an owned project workspace, read status/events, and cancel. Requests require an Idempotency-Key. MAX Auth remains the usage authority through the existing reserve/release service; user identity, ownership, source snapshot and usage amount are server-derived.
+- Initial runtime is NODE. Initial operations are INSTALL, BUILD, TEST, LINT and TYPECHECK. The API accepts only the operation enum, validates root package.json, verifies package-manager/lockfile consistency, and requires the corresponding named script for build/test/lint/typecheck. It does not accept client-supplied shell commands.
+- Added worker claim/source/control/heartbeat/events/complete endpoints with per-claim random lease tokens and worker-ID/lease-expiry fencing.
+- Added build-runner/node-worker.mjs and a separate Node worker Compose service. Job containers use a digest-pinned Node image, read-only root filesystem, isolated writable project mount, dropped capabilities, no-new-privileges and CPU/RAM/PID limits. Worker process requires Docker socket access and must remain trusted infrastructure.
+- FAIL-CLOSED: generic execution is disabled by default. Backend requires MAX_CODE_EXECUTION_ENABLED=true AND MAX_CODE_EXECUTION_EGRESS_RESTRICTED=true. Worker also requires restricted egress assertion, a dedicated Docker network and an immutable image digest. These are operator assertions, not proof that the network policy is correct. Do not enable until VPS default-deny egress and dependency-proxy allowlisting have been independently tested.
+- CI now syntax-checks both Android and generic Node workers; added unit tests for deterministic package-manager and operation-script policy.
+- NOT VERIFIED YET: Prisma migration against a real database, full CI on this branch, live Chat-to-job-to-worker flow, actual Docker execution/cancellation/timeout/lease-loss, network isolation, artifact/source patch return, and VPS deployment. VPS is not yet available.
+- Remaining: wait for CI, fix any findings, add end-to-end worker tests, implement source patch/artifact return and Python adapter, test host egress policy, then controlled internal beta. Do not mark Priority 1 complete or enable public execution.
