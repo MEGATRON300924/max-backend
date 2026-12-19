@@ -279,9 +279,6 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
     const job = await prisma.projectBuildJob.findFirst({ where: { id: jobId, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } } });
     if (!job) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease is expired or no longer belongs to this worker.');
     if (input.success && !job.artifactCloudFileId) throw new ApiError(409, 'BUILD_ARTIFACT_MISSING', 'Upload the APK or AAB before completing the build.');
-    if (!input.success && input.errorCode === 'BUILD_WORKER_INFRASTRUCTURE_ERROR') {
-      await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
-    }
     const completed = await prisma.projectBuildJob.updateMany({
       where: { id: job.id, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } },
       data: {
@@ -294,6 +291,9 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
       }
     });
     if (completed.count !== 1) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease expired before completion was recorded.');
+    if (!input.success && input.errorCode === 'BUILD_WORKER_INFRASTRUCTURE_ERROR') {
+      await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
+    }
     res.json({ success: true });
   } catch (error) { next(error); }
 });
