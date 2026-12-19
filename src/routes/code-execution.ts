@@ -268,15 +268,18 @@ workerRouter.post('/:jobId/heartbeat', async (req, res, next) => {
       select: { startedAt: true }
     });
     if (!current) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
-    const updated = await prisma.codeExecutionJob.updateMany({
-      where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: now } },
-      data: { status: 'RUNNING', stage: input.stage, progress: input.progress, startedAt: current.startedAt || now, leaseExpiresAt: new Date(now.getTime() + env.MAX_CODE_BUILD_LEASE_SECONDS * 1000) }
+    const leaseExpiresAt = new Date(now.getTime() + env.MAX_CODE_BUILD_LEASE_SECONDS * 1000);
+    await prisma.$transaction(async tx => {
+      const updated = await tx.codeExecutionJob.updateMany({
+        where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: now } },
+        data: { status: 'RUNNING', stage: input.stage, progress: input.progress, startedAt: current.startedAt || now, leaseExpiresAt }
+      });
+      if (updated.count !== 1) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
+      await tx.codeExecutionEvent.create({
+        data: { jobId, type: 'STAGE', stage: input.stage, progress: input.progress, message: input.message }
+      });
     });
-    if (updated.count !== 1) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
-    await prisma.codeExecutionEvent.create({
-      data: { jobId, type: 'STAGE', stage: input.stage, progress: input.progress, message: input.message }
-    });
-    res.json({ success: true, data: { leaseExpiresAt: new Date(now.getTime() + env.MAX_CODE_BUILD_LEASE_SECONDS * 1000) } });
+    res.json({ success: true, data: { leaseExpiresAt } });
   } catch (error) { next(error); }
 });
 
@@ -292,12 +295,15 @@ workerRouter.post('/:jobId/events', async (req, res, next) => {
       message: z.string().trim().min(1).max(2000),
       metadata: z.record(z.unknown()).optional()
     }).parse(req.body);
-    const valid = await prisma.codeExecutionJob.count({
-      where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } }
-    });
-    if (!valid) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
-    await prisma.codeExecutionEvent.create({
-      data: { jobId, type: input.type, stage: input.stage, progress: input.progress, message: input.message, metadata: input.metadata as object | undefined }
+    await prisma.$transaction(async tx => {
+      const valid = await tx.codeExecutionJob.updateMany({
+        where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } },
+        data: { updatedAt: new Date() }
+      });
+      if (!valid.count) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
+      await tx.codeExecutionEvent.create({
+        data: { jobId, type: input.type, stage: input.stage, progress: input.progress, message: input.message, metadata: input.metadata as object | undefined }
+      });
     });
     res.status(201).json({ success: true });
   } catch (error) { next(error); }
