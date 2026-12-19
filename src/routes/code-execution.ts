@@ -128,10 +128,18 @@ userRouter.get('/jobs/:jobId', async (req: AuthenticatedRequest, res, next) => {
     const user = await resolveEcosystemUser(req.auth!);
     const job = await getOwnedJob(jobId, user.id);
     const events = await prisma.codeExecutionEvent.findMany({
-      where: { jobId }, orderBy: { createdAt: 'asc' }, take: 300
+      where: { jobId }, orderBy: { createdAt: 'desc' }, take: 300
     });
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ data: { ...job, sourceSnapshot: undefined, leaseToken: undefined, events } });
+    res.json({ data: {
+      id: job.id, runtime: job.runtime, operation: job.operation, status: job.status,
+      packageManager: job.packageManager, attempt: job.attempt, progress: job.progress,
+      stage: job.stage, exitCode: job.exitCode, result: job.result,
+      errorCode: job.errorCode, errorMessage: job.errorMessage,
+      startedAt: job.startedAt, completedAt: job.completedAt,
+      createdAt: job.createdAt, updatedAt: job.updatedAt,
+      events: events.reverse()
+    } });
   } catch (error) { next(error); }
 });
 
