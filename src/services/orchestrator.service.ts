@@ -8,6 +8,7 @@ import { getPersonalizationContext } from './personalization.service.js';
 import { env } from '../config/env.js';
 import { searchWeb } from './browser.service.js';
 import { formatPublicImagesForChat, getImageSearchQuery, isIdentityImageRequest, searchPublicImages } from './public-image-search.service.js';
+import { formatIdentityResearchForChat, getIdentityResearchSubject, researchPublicIdentity } from './identity-research.service.js';
 import { logger } from '../config/logger.js';
 import { MAX_REASONING_GUIDANCE, isHealthRelatedRequest } from './reasoning-guidance.js';
 import { MAX_CODE_PRODUCT_GUIDANCE } from './product-knowledge.service.js';
@@ -105,6 +106,19 @@ const MAX_MENTION_INTENTS: Record<string, string> = {
   tiktok: 'tiktok'
 };
 
+
+async function appendIdentityResearch(responseText: string, userPrompt: string): Promise<string> {
+  const subject = getIdentityResearchSubject(userPrompt);
+  if (!subject) return responseText;
+  try {
+    const research = await researchPublicIdentity(subject);
+    return responseText + formatIdentityResearchForChat(research);
+  } catch (error) {
+    logger.warn({ error, subject }, 'Public identity research was unavailable');
+    const link = '[Open Google Search results for this subject](https://www.google.com/search?q=' + encodeURIComponent(subject) + ')';
+    return responseText + '\\n\\n' + link + '\\n\\n_I could not retrieve reliable public identity sources right now._';
+  }
+}
 
 async function appendPublicImages(
   responseText: string,
@@ -741,7 +755,8 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   ].join('\\n') : '';
   const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile);
-  const responseText = await appendPublicImages(generated.text, latestContent);
+  const identityText = await appendIdentityResearch(generated.text, latestContent);
+  const responseText = await appendPublicImages(identityText, latestContent);
   return {
     text: responseText,
     provider: generated.provider,
@@ -952,7 +967,7 @@ export async function orchestrateStream(
     if (!interaction.functionCalls.length) {
       if (!fullText.trim()) throw new Error('AI returned neither text nor a tool call');
       return {
-        text: await appendPublicImages(fullText, latestContent, onText),
+        text: await appendPublicImages(await appendIdentityResearch(fullText, latestContent), latestContent, onText),
         provider: interaction.provider,
         model: interaction.model,
         intent,
@@ -983,7 +998,7 @@ export async function orchestrateStream(
       ? fullText
       : 'The requested actions finished, but MAX did not receive a final response. Please ask me to verify the result.';
     return {
-      text: await appendPublicImages(finalText, latestContent, onText),
+      text: await appendPublicImages(await appendIdentityResearch(finalText, latestContent), latestContent, onText),
       provider: interaction.provider,
       model: interaction.model,
       intent,
