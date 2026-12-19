@@ -220,14 +220,15 @@ workerRouter.post('/:jobId/progress', async (req, res, next) => {
     if (!job) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease is expired or no longer belongs to this worker.');
     const previous = Array.isArray(job.logs) ? job.logs as Array<{ at: string; level: string; message: string }> : [];
     const logs = [...previous, { at: new Date().toISOString(), level: input.level, message: input.message }].slice(-MAX_LOG_ENTRIES);
-    await prisma.projectBuildJob.update({
-      where: { id: job.id },
+    const updated = await prisma.projectBuildJob.updateMany({
+      where: { id: job.id, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } },
       data: {
         status: 'RUNNING', stage: input.stage, progress: input.progress, logs,
         startedAt: new Date(),
         leaseExpiresAt: new Date(Date.now() + env.MAX_CODE_BUILD_LEASE_SECONDS * 1000)
       }
     });
+    if (updated.count !== 1) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease expired before the progress update was accepted.');
     res.json({ success: true });
   } catch (error) { next(error); }
 });
@@ -253,13 +254,14 @@ workerRouter.put('/:jobId/artifact', express.raw({ type: 'application/octet-stre
         sha256, expiresAt: new Date(Date.now() + ARTIFACT_RETENTION_DAYS * 24 * 60 * 60 * 1000)
       }
     });
-    await prisma.projectBuildJob.update({
-      where: { id: job.id },
+    const attached = await prisma.projectBuildJob.updateMany({
+      where: { id: job.id, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } },
       data: {
         artifactCloudFileId: file.id, artifactName: file.originalName, artifactMimeType: mimeType,
         artifactSizeBytes: BigInt(req.body.length), artifactSha256: sha256
       }
     });
+    if (attached.count !== 1) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease expired before the artifact could be attached.');
     res.status(201).json({ success: true, data: { artifactName: file.originalName, sizeBytes: req.body.length } });
   } catch (error) { next(error); }
 });
@@ -280,8 +282,8 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
     if (!input.success && input.errorCode === 'BUILD_WORKER_INFRASTRUCTURE_ERROR') {
       await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
     }
-    await prisma.projectBuildJob.update({
-      where: { id: job.id },
+    const completed = await prisma.projectBuildJob.updateMany({
+      where: { id: job.id, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } },
       data: {
         status: input.success ? 'SUCCEEDED' : 'FAILED',
         progress: input.success ? 100 : job.progress,
@@ -291,6 +293,7 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
         completedAt: new Date(), leaseExpiresAt: null
       }
     });
+    if (completed.count !== 1) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease expired before completion was recorded.');
     res.json({ success: true });
   } catch (error) { next(error); }
 });
