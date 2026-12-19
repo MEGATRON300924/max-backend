@@ -70,6 +70,7 @@ model EcosystemUser {
 
   projectWorkspaces ProjectWorkspace[]
   projectBuildJobs ProjectBuildJob[]
+  codeExecutionJobs CodeExecutionJob[]
   schoolMemberships SchoolMembership[]
   schoolMembershipApplications SchoolMembershipApplication[]
   schoolSuggestions SchoolSuggestion[]
@@ -800,6 +801,7 @@ model ProjectWorkspace {
   conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   files          ProjectFile[]
   builds         ProjectBuildJob[]
+  codeExecutionJobs CodeExecutionJob[]
 
   @@index([userId, lastActivityAt])
   @@index([expiresAt])
@@ -860,6 +862,93 @@ model ProjectBuildJob {
   @@index([workspaceId, createdAt])
   @@index([workerId, status])
   @@map("project_build_jobs")
+  @@schema("max_backend")
+}
+
+enum CodeExecutionRuntime {
+  NODE
+  @@schema("max_backend")
+}
+
+enum CodeExecutionOperation {
+  INSTALL
+  BUILD
+  TEST
+  LINT
+  TYPECHECK
+  @@schema("max_backend")
+}
+
+enum CodeExecutionStatus {
+  QUEUED
+  CLAIMED
+  RUNNING
+  CANCEL_REQUESTED
+  SUCCEEDED
+  FAILED
+  CANCELLED
+  TIMED_OUT
+  @@schema("max_backend")
+}
+
+enum CodeExecutionEventType {
+  STAGE
+  LOG
+  DIAGNOSTIC
+  @@schema("max_backend")
+}
+
+model CodeExecutionJob {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  workspaceId         String                  @map("workspace_id") @db.Uuid
+  userId              String                  @map("user_id") @db.Uuid
+  authSubject         String                  @map("auth_subject")
+  runtime             CodeExecutionRuntime
+  operation           CodeExecutionOperation
+  status              CodeExecutionStatus     @default(QUEUED)
+  packageManager      String                  @map("package_manager") @db.VarChar(20)
+  sourceSnapshot      Json                    @map("source_snapshot")
+  idempotencyKey      String                  @unique @map("idempotency_key") @db.VarChar(160)
+  usageIdempotencyKey String                  @map("usage_idempotency_key") @db.VarChar(160)
+  workerId            String?                 @map("worker_id") @db.VarChar(120)
+  leaseToken          String?                 @map("lease_token") @db.VarChar(128)
+  leaseExpiresAt      DateTime?               @map("lease_expires_at")
+  attempt             Int                     @default(0)
+  progress            Int                     @default(0)
+  stage               String                  @default("Queued") @db.VarChar(120)
+  exitCode            Int?                    @map("exit_code")
+  result              Json?
+  errorCode           String?                 @map("error_code") @db.VarChar(80)
+  errorMessage        String?                 @map("error_message") @db.VarChar(500)
+  startedAt           DateTime?               @map("started_at")
+  completedAt         DateTime?               @map("completed_at")
+  createdAt           DateTime                @default(now()) @map("created_at")
+  updatedAt           DateTime                @updatedAt @map("updated_at")
+  workspace           ProjectWorkspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user                EcosystemUser           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events              CodeExecutionEvent[]
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([workerId, status])
+  @@map("code_execution_jobs")
+  @@schema("max_backend")
+}
+
+model CodeExecutionEvent {
+  id        String                 @id @default(uuid()) @db.Uuid
+  jobId     String                 @map("job_id") @db.Uuid
+  type      CodeExecutionEventType
+  stage     String?                @db.VarChar(120)
+  progress  Int?
+  message   String                 @db.VarChar(2000)
+  metadata  Json?
+  createdAt DateTime               @default(now()) @map("created_at")
+  job       CodeExecutionJob       @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+  @@map("code_execution_events")
   @@schema("max_backend")
 }
 
