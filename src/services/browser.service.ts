@@ -6,20 +6,34 @@ type BrowserCitation = { title?: string; url: string };
 function extractGemini(payload: any) {
   const citations: BrowserCitation[] = [];
   const textParts: string[] = [];
-  for (const step of payload?.steps ?? []) {
-    if (step?.type !== 'model_output') continue;
-    for (const block of step?.content ?? []) {
-      if (block?.type !== 'text') continue;
-      if (typeof block.text === 'string') textParts.push(block.text);
-      for (const annotation of block.annotations ?? []) {
-        if (annotation?.type === 'url_citation' && typeof annotation.url === 'string') {
-          citations.push({ title: annotation.title, url: annotation.url });
-        }
+  const collectBlock = (block: any) => {
+    if (!block || typeof block !== 'object') return;
+    if (typeof block.text === 'string') textParts.push(block.text);
+    for (const annotation of block.annotations ?? []) {
+      const url = typeof annotation?.url === 'string'
+        ? annotation.url
+        : typeof annotation?.uri === 'string' ? annotation.uri : '';
+      if (annotation?.type === 'url_citation' && url) {
+        citations.push({ title: annotation.title, url });
       }
     }
+  };
+
+  // Interactions responses expose model output in outputs; retain support
+  // for steps because older provider responses used that envelope.
+  for (const output of payload?.outputs ?? []) {
+    if (output?.type === 'text' || typeof output?.text === 'string') collectBlock(output);
+    for (const block of output?.content ?? []) collectBlock(block);
   }
+  for (const step of payload?.steps ?? []) {
+    if (step?.type !== 'model_output') continue;
+    for (const block of step?.content ?? []) collectBlock(block);
+  }
+
+  const outputText = typeof payload?.output_text === 'string' ? payload.output_text.trim() : '';
+  const text = outputText || textParts.join('').trim();
   return {
-    text: payload?.output_text?.trim() || textParts.join('').trim(),
+    text,
     citations: [...new Map(citations.map((item) => [item.url, item])).values()]
   };
 }
