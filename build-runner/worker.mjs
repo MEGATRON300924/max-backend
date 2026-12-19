@@ -147,7 +147,7 @@ async function processJob(job) {
     let lastLogAt = 0;
     let pendingLogWrite = Promise.resolve();
     heartbeat = setInterval(() => {
-      void update(job.id, stage, progress, 'info', 'Android build is still running…').catch(() => undefined);
+      void update(job.id, stage, progress, 'info', 'Android build is still running…', leaseToken).catch(() => undefined);
     }, 45000);
 
     await runDocker(directory, job.format, line => {
