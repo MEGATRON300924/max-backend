@@ -150,7 +150,7 @@ async function searchOpenverseImages(query: string, maxResults: number, requireN
       const creator = plainText(item.creator || item.attribution);
       const description = (item.tags ?? []).map((tag) => plainText(tag.name)).filter(Boolean).join(', ').slice(0, 280);
       if (requireNameMatch) {
-        const tokens = query.toLowerCase().split(/\\s+/).filter((token) => token.length > 1);
+        const tokens = query.toLowerCase().split(/\s+/).filter((token) => token.length > 1);
         const evidence = (title + ' ' + description).toLowerCase();
         if (!tokens.length || !tokens.every((token) => evidence.includes(token))) return [];
       }
