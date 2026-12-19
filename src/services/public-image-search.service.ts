@@ -13,6 +13,7 @@ export type PublicImageResult = {
   originalUrl: string;
   sourceUrl: string;
   license: string;
+  licenseUrl?: string;
   artist: string;
   description: string;
 };
@@ -105,6 +106,7 @@ export async function searchPublicImages(query: string, maxResults = 3, requireN
         originalUrl,
         sourceUrl,
         license,
+        licenseUrl: metadata.LicenseUrl?.value,
         artist: plainText(metadata.Artist?.value),
         description
       }];
@@ -157,7 +159,8 @@ async function searchOpenverseImages(query: string, maxResults: number, requireN
         thumbnailUrl,
         originalUrl,
         sourceUrl,
-        license: license + ' (' + item.license_url + ')',
+        license,
+        licenseUrl: item.license_url,
         artist: creator,
         description
       }];
@@ -186,12 +189,12 @@ export function formatPublicImagesForChat(images: PublicImageResult[], query = '
     const alt = image.title.replace(/[\[\]\\]/g, '').slice(0, 120);
     const details = [
       image.artist ? 'Creator: ' + image.artist : '',
-      'Licence: ' + image.license,
+      image.licenseUrl ? 'Licence: [' + image.license + '](' + image.licenseUrl + ')' : 'Licence: ' + image.license,
       '[Download original image](' + image.originalUrl + ')',
       '[View source and licence](' + image.sourceUrl + ')'
     ].filter(Boolean).join(' · ');
     return '![' + alt + '](' + image.thumbnailUrl + ')\n\n' + details;
   });
-  const searchLink = query ? '[Search Google for this subject](https://www.google.com/search?q=' + encodeURIComponent(query) + ')' : '';
+  const searchLink = query ? '[Search Google for this subject](https://www.google.com/search?q=' + encodeURIComponent(query) + ') · [See Google Images](https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query) + ')' : '';
   return '\n\n---\n\n**Images from Wikimedia Commons**\n\n' + (searchLink ? searchLink + '\n\n' : '') + cards.join('\n\n');
 }
