@@ -114,7 +114,7 @@ async function appendPublicImages(
   const query = getImageSearchQuery(userPrompt);
   if (!query) return responseText;
   const images = await searchPublicImages(query, 3);
-  const imageMarkdown = formatPublicImagesForChat(images);
+  const imageMarkdown = formatPublicImagesForChat(images, query);
   if (!imageMarkdown) return responseText;
   onText?.(imageMarkdown);
   return responseText + imageMarkdown;
