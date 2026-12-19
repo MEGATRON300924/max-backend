@@ -1375,3 +1375,18 @@ Priority 1 acceptance tests:
 - Audit baseline: project-generation provider and coding profile exist; Android/Gradle build-runner implementation exists; a general-purpose secure multi-language execution lifecycle is not yet proven.
 - Immediate next implementation after this roadmap entry: inspect the existing build-runner contract and backend project-build routes together, document exact request/response/state mismatches, then implement the smallest vertical slice for one isolated Node.js/TypeScript job before adding runtimes. Do not deploy untrusted execution before sandbox and egress controls are in place.
 - Worker VPS: WAITING FOR USER TO ACQUIRE VPS. No worker host, address, credentials or live connectivity has been supplied or verified.
+
+
+## Priority 1 progress log — 2026-12-19
+
+- [x] Audited the existing MAX Backend Android build queue, Prisma job model, worker routes, Docker runner and MAX Auth usage reservation/release contract.
+- [x] Confirmed the current runner supports Flutter and native Android/Gradle APK/AAB builds only; Node.js/TypeScript and Python execution are not implemented in the worker.
+- [x] Confirmed the existing queue has QUEUED/CLAIMED/RUNNING/SUCCEEDED/FAILED/CANCELLED states, expiring leases, source snapshots, bounded logs and artifact storage. Dedicated cancellation, timeout state and general-purpose runtime adapters remain incomplete.
+- [x] Confirmed MAX Auth already provides idempotent usage consumption and system-error release. Keep entitlement and billing authority there; do not duplicate it in the worker.
+- [x] Identified missing per-claim lease fencing: worker ID alone was used to authenticate job ownership. A stale worker could not be reliably distinguished after a lease expired and the job was reclaimed.
+- [ ] First implementation slice prepared on MAX Backend branch feat/max-code-worker-lease-fencing and draft PR #158: add a random lease token per claim, clear it on requeue, require it for all job-scoped worker requests, and condition progress/artifact/completion writes on the active lease. Worker now sends the token and renews the lease during its heartbeat.
+- [ ] PR #158 CI has not yet reported any workflow/check runs. Do not merge until CI runs and passes, code review is complete, and migration compatibility is checked.
+- [ ] The existing Docker runner still has host-level egress restrictions outstanding. The README explicitly warns not to accept untrusted public jobs until host egress filtering is in place.
+- VPS status: WAITING FOR USER TO ACQUIRE VPS. No worker deployment or live end-to-end test has been performed.
+
+Next implementation sequence after PR #158 validation: add explicit heartbeat/cancellation/timeout lifecycle and stale-job recovery tests; then define the versioned generic execution-job contract and add the first Node.js/TypeScript runtime adapter, followed by Python. Do not expose generic execution to public users until isolation and egress controls are tested.
