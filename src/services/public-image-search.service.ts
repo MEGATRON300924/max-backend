@@ -104,7 +104,7 @@ export async function searchPublicImages(query: string, maxResults = 3): Promise
   }
 }
 
-export function formatPublicImagesForChat(images: PublicImageResult[]): string {
+export function formatPublicImagesForChat(images: PublicImageResult[], query = ''): string {
   if (!images.length) return '';
   const cards = images.map((image) => {
     const alt = image.title.replace(/[\[\]\\]/g, '').slice(0, 120);
