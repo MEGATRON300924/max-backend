@@ -260,9 +260,14 @@ workerRouter.post('/:jobId/heartbeat', async (req, res, next) => {
     const leaseToken = leaseTokenSchema.parse(req.header('x-max-code-execution-lease-token'));
     const input = z.object({ stage: z.string().trim().min(1).max(120), progress: z.number().int().min(0).max(99), message: z.string().max(2000) }).parse(req.body);
     const now = new Date();
+    const current = await prisma.codeExecutionJob.findFirst({
+      where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: now } },
+      select: { startedAt: true }
+    });
+    if (!current) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
     const updated = await prisma.codeExecutionJob.updateMany({
       where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: now } },
-      data: { status: 'RUNNING', stage: input.stage, progress: input.progress, startedAt: { set: now }, leaseExpiresAt: new Date(now.getTime() + env.MAX_CODE_BUILD_LEASE_SECONDS * 1000) }
+      data: { status: 'RUNNING', stage: input.stage, progress: input.progress, startedAt: current.startedAt || now, leaseExpiresAt: new Date(now.getTime() + env.MAX_CODE_BUILD_LEASE_SECONDS * 1000) }
     });
     if (updated.count !== 1) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired or was replaced.');
     await prisma.codeExecutionEvent.create({
