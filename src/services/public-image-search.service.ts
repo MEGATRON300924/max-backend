@@ -196,5 +196,5 @@ export function formatPublicImagesForChat(images: PublicImageResult[], query = '
     return '![' + alt + '](' + image.thumbnailUrl + ')\n\n' + details;
   });
   const searchLink = query ? '[Search Google for this subject](https://www.google.com/search?q=' + encodeURIComponent(query) + ') · [See Google Images](https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query) + ')' : '';
-  return '\n\n---\n\n**Images from Wikimedia Commons**\n\n' + (searchLink ? searchLink + '\n\n' : '') + cards.join('\n\n');
+  return '\n\n---\n\n**Public image results**\n\n' + (searchLink ? searchLink + '\n\n' : '') + cards.join('\n\n');
 }
