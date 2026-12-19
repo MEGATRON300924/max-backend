@@ -17,7 +17,6 @@ const uuid = z.string().uuid();
 const workerIdSchema = z.string().trim().min(3).max(120).regex(/^[A-Za-z0-9._-]+$/);
 const leaseTokenSchema = z.string().min(64).max(128).regex(/^[a-f0-9]+$/i);
 const operations = ['INSTALL', 'BUILD', 'TEST', 'LINT', 'TYPECHECK'] as const;
-const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
 
 function workerAuthorized(req: express.Request) {
   const expected = env.MAX_CODE_EXECUTION_WORKER_TOKEN || '';
@@ -76,7 +75,7 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
     });
     if (!files.length) throw new ApiError(400, 'PROJECT_EMPTY', 'Add project files before starting an execution job.');
     const sourceBytes = files.reduce((sum, file) => sum + file.sizeBytes, 0);
-    if (sourceBytes > MAX_SOURCE_BYTES) throw new ApiError(413, 'CODE_EXECUTION_SOURCE_TOO_LARGE', 'This project exceeds the 5 MB execution source limit.');
+    if (sourceBytes > env.MAX_CODE_BUILD_MAX_SOURCE_BYTES) throw new ApiError(413, 'CODE_EXECUTION_SOURCE_TOO_LARGE', 'This project exceeds the 5 MB execution source limit.');
     const packageFile = files.find(file => file.path === 'package.json');
     if (!packageFile) throw new ApiError(422, 'NODE_PROJECT_NOT_DETECTED', 'A root package.json is required for Node.js/TypeScript execution.');
     let packageJson: Record<string, unknown>;
@@ -101,7 +100,7 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
     const activeCount = await prisma.codeExecutionJob.count({
       where: { userId: user.id, status: { in: ['QUEUED', 'CLAIMED', 'RUNNING', 'CANCEL_REQUESTED'] } }
     });
-    if (activeCount >= 1) throw new ApiError(429, 'CODE_EXECUTION_QUEUE_LIMIT', 'You already have a MAX Code execution job queued or running.');
+    if (activeCount >= env.MAX_CODE_BUILD_MAX_ACTIVE_PER_USER) throw new ApiError(429, 'CODE_EXECUTION_QUEUE_LIMIT', 'You already have a MAX Code execution job queued or running.');
     reservation = await reserveMaxCodeUsage(req.auth?.subject);
     const job = await prisma.codeExecutionJob.create({
       data: {
@@ -180,6 +179,10 @@ workerRouter.post('/claim', async (req, res, next) => {
     await prisma.codeExecutionJob.updateMany({
       where: { status: 'CANCEL_REQUESTED', leaseExpiresAt: { lt: now } },
       data: { status: 'CANCELLED', stage: 'Cancelled after worker lease expiry', completedAt: now, workerId: null, leaseToken: null, leaseExpiresAt: null }
+    });
+    await prisma.codeExecutionJob.updateMany({
+      where: { status: 'TIMED_OUT', leaseExpiresAt: { lt: now } },
+      data: { workerId: null, leaseToken: null, leaseExpiresAt: null }
     });
     const candidate = await prisma.codeExecutionJob.findFirst({
       where: { runtime: { in: input.runtimes }, status: 'QUEUED' },
@@ -323,7 +326,7 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
         progress: success ? 100 : job.progress,
         stage: success ? 'Execution completed' : 'Execution failed',
         result: input.result as object | undefined,
-        errorCode: success ? null : 'CODE_EXECUTION_COMMAND_FAILED',
+        errorCode: success ? null : (input.exitCode === -1 ? 'CODE_EXECUTION_WORKER_FAILURE' : 'CODE_EXECUTION_COMMAND_FAILED'),
         errorMessage: success ? null : (input.summary || 'The requested project operation failed.'),
         completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null
       }
