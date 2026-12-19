@@ -130,11 +130,11 @@ async function appendPublicImages(
   const images = await searchAllPublicImages(query, 5, isIdentityImageRequest(userPrompt));
   const identityRequest = isIdentityImageRequest(userPrompt);
   let responseWithProfileImage = responseText;
-  if (identityRequest && images.length) {
+  const firstImage = images[0];
+  if (identityRequest && firstImage) {
     responseWithProfileImage = responseText.replace(/\[\[MAX_PUBLIC_PROFILE:([^\]]+)\]\]/, (_marker, encoded: string) => {
       try {
         const profile = JSON.parse(decodeURIComponent(encoded)) as Record<string, unknown>;
-        const firstImage = images[0];
         profile.image = { url: firstImage.thumbnailUrl, originalUrl: firstImage.originalUrl, sourceUrl: firstImage.sourceUrl, title: firstImage.title, license: firstImage.license };
         return '[[MAX_PUBLIC_PROFILE:' + encodeURIComponent(JSON.stringify(profile)) + ']]';
       } catch {
