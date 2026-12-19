@@ -25,11 +25,14 @@ describe('public image search formatting', () => {
       originalUrl: 'https://upload.wikimedia.org/example.png',
       sourceUrl: 'https://commons.wikimedia.org/wiki/File:Google_logo.png',
       license: 'CC BY-SA 4.0',
+      licenseUrl: 'https://creativecommons.org/licenses/by-sa/4.0/',
       artist: 'Example creator',
       description: 'A logo'
-    }]);
+    }], 'Google');
     expect(markdown).toContain('![Google logo.png](https://upload.wikimedia.org/example-thumb.png)');
     expect(markdown).toContain('[Download original image](https://upload.wikimedia.org/example.png)');
     expect(markdown).toContain('[View source and licence](https://commons.wikimedia.org/wiki/File:Google_logo.png)');
+    expect(markdown).toContain('[See Google Images](https://www.google.com/search?tbm=isch&q=Google)');
+    expect(markdown).toContain('[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)');
   });
 });
