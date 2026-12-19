@@ -49,7 +49,11 @@ export function getImageSearchQuery(prompt: string): string | null {
   return query;
 }
 
-export function isIdentityImageRequest(prompt: string): boolean {\n  return /\\b(?:who\\s+is|who's|tell\\s+me\\s+about)\\b/i.test(String(prompt ?? ''));\n}\n\nexport async function searchPublicImages(query: string, maxResults = 3, requireNameMatch = false): Promise<PublicImageResult[]> {
+export function isIdentityImageRequest(prompt: string): boolean {
+  return /\b(?:who\s+is|who's|tell\s+me\s+about)\b/i.test(String(prompt ?? ''));
+}
+
+export async function searchPublicImages(query: string, maxResults = 3, requireNameMatch = false): Promise<PublicImageResult[]> {
   const search = String(query ?? '').trim().slice(0, 120);
   if (!search) return [];
 
@@ -88,8 +92,15 @@ export function isIdentityImageRequest(prompt: string): boolean {\n  return /\\b
         try { return new URL(url).protocol === 'https:'; } catch { return false; }
       })) return [];
 
+      const title = plainText(page.title).replace(/^File:/, '') || 'Wikimedia Commons image';
+      const description = plainText(metadata.ImageDescription?.value).slice(0, 280);
+      if (requireNameMatch) {
+        const nameTokens = search.toLowerCase().split(/\s+/).filter((token) => token.length > 1);
+        const evidence = (title + ' ' + description).toLowerCase();
+        if (!nameTokens.length || !nameTokens.every((token) => evidence.includes(token))) return [];
+      }
       return [{
-        title: plainText(page.title).replace(/^File:/, '') || 'Wikimedia Commons image',
+        title,
         thumbnailUrl,
         originalUrl,
         sourceUrl,
