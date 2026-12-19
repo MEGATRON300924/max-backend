@@ -7,6 +7,7 @@ import { executeTool, getGeminiTools, getGoogleCalendarEventForConfirmation, res
 import { getPersonalizationContext } from './personalization.service.js';
 import { env } from '../config/env.js';
 import { searchWeb } from './browser.service.js';
+import { formatPublicImagesForChat, getImageSearchQuery, searchPublicImages } from './public-image-search.service.js';
 import { logger } from '../config/logger.js';
 import { MAX_REASONING_GUIDANCE, isHealthRelatedRequest } from './reasoning-guidance.js';
 import { MAX_CODE_PRODUCT_GUIDANCE } from './product-knowledge.service.js';
@@ -103,6 +104,21 @@ const MAX_MENTION_INTENTS: Record<string, string> = {
   google: 'google',
   tiktok: 'tiktok'
 };
+
+
+async function appendPublicImages(
+  responseText: string,
+  userPrompt: string,
+  onText?: (text: string) => void
+): Promise<string> {
+  const query = getImageSearchQuery(userPrompt);
+  if (!query) return responseText;
+  const images = await searchPublicImages(query, 3);
+  const imageMarkdown = formatPublicImagesForChat(images);
+  if (!imageMarkdown) return responseText;
+  onText?.(imageMarkdown);
+  return responseText + imageMarkdown;
+}
 
 function getExplicitMaxTargets(content: string): string[] {
   const targets = new Set<string>();
@@ -724,8 +740,9 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   ].join('\\n') : '';
   const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\\n\\n');
   const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile);
+  const responseText = await appendPublicImages(generated.text, latestContent);
   return {
-    text: generated.text,
+    text: responseText,
     provider: generated.provider,
     model: generated.model,
     intent,
@@ -815,9 +832,10 @@ export async function orchestrateWebGuest(
     healthSafetyInstructions
   ].join('\n');
   const generated = await generateGeminiResponseWithTools(guestTurns, [], system);
+  const responseText = await appendPublicImages(generated.text, latestContent);
   if (!generated.text) throw new Error('AI returned no response');
   return {
-    text: generated.text,
+    text: responseText,
     provider: generated.provider,
     model: generated.model,
     intent: classifyIntent(latestContent),
@@ -933,7 +951,7 @@ export async function orchestrateStream(
     if (!interaction.functionCalls.length) {
       if (!fullText.trim()) throw new Error('AI returned neither text nor a tool call');
       return {
-        text: fullText,
+        text: await appendPublicImages(fullText, latestContent, onText),
         provider: interaction.provider,
         model: interaction.model,
         intent,
@@ -964,7 +982,7 @@ export async function orchestrateStream(
       ? fullText
       : 'The requested actions finished, but MAX did not receive a final response. Please ask me to verify the result.';
     return {
-      text: finalText,
+      text: await appendPublicImages(finalText, latestContent, onText),
       provider: interaction.provider,
       model: interaction.model,
       intent,
