@@ -80,7 +80,7 @@ userRouter.post('/:projectId', async (req: AuthenticatedRequest, res, next) => {
       throw new ApiError(422, 'ANDROID_PROJECT_NOT_DETECTED', 'This workspace does not contain a Flutter or native Android Gradle project yet. Ask MAX to create an Android app project first.');
     }
     const active = await prisma.projectBuildJob.count({
-      where: { userId: user.id, status: { in: ['QUEUED', 'CLAIMED', 'RUNNING'] } }
+      where: { userId: user.id, status: { in: ['QUEUED', 'CLAIMED', 'RUNNING', 'CANCEL_REQUESTED'] } }
     });
     if (active >= env.MAX_CODE_BUILD_MAX_ACTIVE_PER_USER) {
       throw new ApiError(429, 'BUILD_QUEUE_LIMIT', 'You already have an Android build queued or running. Wait for it to finish before starting another.');
@@ -130,6 +130,35 @@ userRouter.get('/:projectId/history', async (req: AuthenticatedRequest, res, nex
   } catch (error) { next(error); }
 });
 
+userRouter.post('/jobs/:jobId/cancel', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const jobId = uuid.parse(req.params.jobId);
+    const user = await resolveEcosystemUser(req.auth!);
+    const job = await getOwnedBuild(jobId, user.id);
+    if (job.status === 'QUEUED') {
+      const cancelled = await prisma.projectBuildJob.updateMany({
+        where: { id: job.id, userId: user.id, status: 'QUEUED' },
+        data: { status: 'CANCELLED', stage: 'Cancelled before execution', completedAt: new Date(), leaseToken: null, leaseExpiresAt: null }
+      });
+      if (cancelled.count === 1) {
+        await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
+        res.json({ data: { id: job.id, status: 'CANCELLED' } });
+        return;
+      }
+    }
+    const requested = await prisma.projectBuildJob.updateMany({
+      where: { id: job.id, userId: user.id, status: { in: ['CLAIMED', 'RUNNING'] } },
+      data: { status: 'CANCEL_REQUESTED', stage: 'Cancellation requested' }
+    });
+    if (requested.count === 1 || job.status === 'CANCEL_REQUESTED') {
+      res.status(202).json({ data: { id: job.id, status: 'CANCEL_REQUESTED' }, message: 'Cancellation requested. The worker will stop the build and clean up its workspace.' });
+      return;
+    }
+    const latest = await getOwnedBuild(job.id, user.id);
+    res.json({ data: { id: latest.id, status: latest.status }, message: 'The build is already in a terminal state.' });
+  } catch (error) { next(error); }
+});
+
 userRouter.get('/jobs/:jobId', async (req: AuthenticatedRequest, res, next) => {
   try {
     const jobId = uuid.parse(req.params.jobId);
@@ -173,6 +202,8 @@ workerRouter.post('/claim', async (req, res, next) => {
   try {
     const input = z.object({ workerId: workerIdSchema }).parse(req.body);
     const now = new Date();
+    const timedOutBefore = new Date(now.getTime() - env.MAX_CODE_BUILD_TIMEOUT_SECONDS * 1000);
+    await prisma.projectBuildJob.updateMany({ where: { status: 'RUNNING', startedAt: { lt: timedOutBefore } }, data: { status: 'TIMED_OUT', stage: 'Build timed out', errorCode: 'BUILD_TIMEOUT', errorMessage: 'The build exceeded the maximum execution time.', completedAt: now } });
     await prisma.projectBuildJob.updateMany({
       where: { status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { lt: now } },
       data: { status: 'QUEUED', workerId: null, leaseToken: null, leaseExpiresAt: null, stage: 'Requeued after worker lease expired' }
@@ -202,6 +233,27 @@ workerRouter.get('/:jobId/source', async (req, res, next) => {
     const job = await prisma.projectBuildJob.findFirst({ where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } } });
     if (!job) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease is expired or no longer belongs to this worker.');
     res.json({ data: { id: job.id, format: job.format, source: job.sourceSnapshot } });
+  } catch (error) { next(error); }
+});
+
+workerRouter.get('/:jobId/control', async (req, res, next) => {
+  try {
+    const jobId = uuid.parse(req.params.jobId);
+    const workerId = workerIdSchema.parse(req.header('x-max-build-worker-id'));
+    const leaseToken = leaseTokenSchema.parse(req.header('x-max-build-lease-token'));
+    const now = new Date();
+    const timedOutBefore = new Date(now.getTime() - env.MAX_CODE_BUILD_TIMEOUT_SECONDS * 1000);
+    await prisma.projectBuildJob.updateMany({
+      where: { id: jobId, workerId, leaseToken, status: 'RUNNING', startedAt: { lt: timedOutBefore } },
+      data: { status: 'TIMED_OUT', stage: 'Build timed out', errorCode: 'BUILD_TIMEOUT', errorMessage: 'The build exceeded the maximum execution time.', completedAt: now }
+    });
+    const job = await prisma.projectBuildJob.findFirst({
+      where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING', 'CANCEL_REQUESTED', 'TIMED_OUT'] }, OR: [{ status: 'TIMED_OUT' }, { leaseExpiresAt: { gt: now } }] },
+      select: { status: true }
+    });
+    if (!job) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease is expired or no longer belongs to this worker.');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { cancelRequested: job.status === 'CANCEL_REQUESTED', timedOut: job.status === 'TIMED_OUT' } });
   } catch (error) { next(error); }
 });
 
@@ -276,8 +328,18 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
       errorCode: z.string().max(80).optional(),
       errorMessage: z.string().max(500).optional()
     }).parse(req.body);
-    const job = await prisma.projectBuildJob.findFirst({ where: { id: jobId, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } } });
+    const job = await prisma.projectBuildJob.findFirst({ where: { id: jobId, workerId, leaseToken, status: { in: ['RUNNING', 'CANCEL_REQUESTED', 'TIMED_OUT'] } } });
     if (!job) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease is expired or no longer belongs to this worker.');
+    if (job.status === 'TIMED_OUT') {
+      await prisma.projectBuildJob.updateMany({ where: { id: job.id, workerId, leaseToken, status: 'TIMED_OUT' }, data: { workerId: null, leaseToken: null, leaseExpiresAt: null } });
+      res.json({ success: true, data: { status: 'TIMED_OUT' } });
+      return;
+    }
+    if (job.status === 'CANCEL_REQUESTED') {
+      await prisma.projectBuildJob.updateMany({ where: { id: job.id, workerId, leaseToken, status: 'CANCEL_REQUESTED' }, data: { status: 'CANCELLED', stage: 'Build cancelled', completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null } });
+      res.json({ success: true, data: { status: 'CANCELLED' } });
+      return;
+    }
     if (input.success && !job.artifactCloudFileId) throw new ApiError(409, 'BUILD_ARTIFACT_MISSING', 'Upload the APK or AAB before completing the build.');
     const completed = await prisma.projectBuildJob.updateMany({
       where: { id: job.id, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } },
