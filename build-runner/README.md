@@ -50,7 +50,7 @@ Generic execution is disabled by default. The backend requires BOTH:
 
 The worker independently requires `MAX_CODE_EXECUTION_EGRESS_RESTRICTED=true`, a dedicated Docker network name, and an immutable Node image pinned by digest. These flags are operator assertions, not an automated firewall audit. Do not set them until the VPS has a tested default-deny egress policy and a dependency proxy/allowlist that prevents access to loopback, private networks, link-local addresses, cloud metadata and internal MAX services.
 
-The worker launches a disposable container with no credentials, no Docker socket, no host filesystem mount, read-only root filesystem, dropped Linux capabilities, no-new-privileges, and CPU/RAM/PID limits. The worker process itself requires Docker socket access and must remain trusted infrastructure. Never expose the Docker socket or worker service publicly.
+The worker launches a disposable container with no credentials or Docker socket. Its only host bind mount is the isolated per-job source directory; it uses a read-only root filesystem, UID/GID 1000, dropped Linux capabilities, no-new-privileges, and CPU/RAM/PID limits. The worker process itself requires Docker socket access and must remain trusted infrastructure. Never expose the Docker socket or worker service publicly.
 
 ### Configure after the VPS is ready
 
