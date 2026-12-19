@@ -1390,3 +1390,5 @@ Priority 1 acceptance tests:
 - VPS status: WAITING FOR USER TO ACQUIRE VPS. No worker deployment or live end-to-end test has been performed.
 
 Next implementation sequence after PR #158 validation: add explicit heartbeat/cancellation/timeout lifecycle and stale-job recovery tests; then define the versioned generic execution-job contract and add the first Node.js/TypeScript runtime adapter, followed by Python. Do not expose generic execution to public users until isolation and egress controls are tested.
+
+- CI follow-up: GitHub Actions has now created PR workflow run 50481638201 for the latest PR #158 head feef026bff93e17763ac689dbb1fb92e529d795b. At the last check it was QUEUED; no passing result is claimed. An earlier run was still running against the previous head and is not sufficient validation.
