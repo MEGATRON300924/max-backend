@@ -115,8 +115,16 @@ async function appendIdentityResearch(responseText: string, userPrompt: string):
     return formatIdentityResearchForChat(research);
   } catch (error) {
     logger.warn({ error, subject }, 'Public identity research was unavailable');
-    const link = '[Open Google Search results for this subject](https://www.google.com/search?q=' + encodeURIComponent(subject) + ')';
-    return responseText + '\n\n' + link + '\n\n_I could not retrieve reliable public identity sources right now._';
+    return formatIdentityResearchForChat({
+      subject,
+      displayName: subject,
+      headline: 'Public information unavailable',
+      summary: 'MAX could not retrieve reliable public sources for this identity request. Please try again later.',
+      facts: [],
+      profiles: [],
+      sources: [],
+      confidence: 'limited'
+    });
   }
 }
 
@@ -145,12 +153,7 @@ async function appendPublicImages(
   const imageMarkdown = identityRequest ? '' : formatPublicImagesForChat(images, query);
   const fallbackSearchLink = identityRequest ? '' : '[See image search results](https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query) + ')';
   const supplementalContent = imageMarkdown || (fallbackSearchLink ? '\n\n' + fallbackSearchLink : '');
-  if (identityRequest) {
-    const profileMarker = responseWithProfileImage.match(/\[\[MAX_PUBLIC_PROFILE:[^\]]+\]\]/)?.[0];
-    if (profileMarker) onText?.('\n\n' + profileMarker);
-  } else {
-    onText?.(supplementalContent);
-  }
+  if (!identityRequest) onText?.(supplementalContent);
   return responseWithProfileImage + supplementalContent;
 }
 
@@ -986,8 +989,12 @@ export async function orchestrateStream(
   for (let iteration = 0; iteration < 4; iteration += 1) {
     if (!interaction.functionCalls.length) {
       if (!fullText.trim()) throw new Error('AI returned neither text nor a tool call');
+      const identityText = await appendIdentityResearch(fullText, latestContent);
+      const responseText = await appendPublicImages(identityText, latestContent, onText);
+      const profileMarker = identityText.match(/\[\[MAX_PUBLIC_PROFILE:[^\]]+\]\]/)?.[0];
+      if (profileMarker) onText('\n\n' + profileMarker);
       return {
-        text: await appendPublicImages(await appendIdentityResearch(fullText, latestContent), latestContent, onText),
+        text: responseText,
         provider: interaction.provider,
         model: interaction.model,
         intent,
@@ -1017,8 +1024,12 @@ export async function orchestrateStream(
     const finalText = fullText.trim()
       ? fullText
       : 'The requested actions finished, but MAX did not receive a final response. Please ask me to verify the result.';
+    const identityText = await appendIdentityResearch(finalText, latestContent);
+    const responseText = await appendPublicImages(identityText, latestContent, onText);
+    const profileMarker = identityText.match(/\[\[MAX_PUBLIC_PROFILE:[^\]]+\]\]/)?.[0];
+    if (profileMarker) onText('\n\n' + profileMarker);
     return {
-      text: await appendPublicImages(await appendIdentityResearch(finalText, latestContent), latestContent, onText),
+      text: responseText,
       provider: interaction.provider,
       model: interaction.model,
       intent,
