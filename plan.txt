@@ -1392,3 +1392,15 @@ Priority 1 acceptance tests:
 Next implementation sequence after PR #158 validation: add explicit heartbeat/cancellation/timeout lifecycle and stale-job recovery tests; then define the versioned generic execution-job contract and add the first Node.js/TypeScript runtime adapter, followed by Python. Do not expose generic execution to public users until isolation and egress controls are tested.
 
 - CI follow-up: GitHub Actions has now created PR workflow run 50481638201 for the latest PR #158 head feef026bff93e17763ac689dbb1fb92e529d795b. At the last check it was QUEUED; no passing result is claimed. An earlier run was still running against the previous head and is not sufficient validation.
+
+
+## MAX Code Priority 1 checkpoint — 2026-12-19 (after worker lease PR)
+
+- [x] Merged MAX Backend PR #158, "Add fenced leases to MAX Code build worker", into main. Merge commit: 9a60aa9da12314fcf90d8ccee28f76af302d8c4d. PR CI passed on head feef026bff93e17763ac689dbb1fb92e529d795b: Prisma Client generation, Android worker syntax validation, TypeScript typecheck, tests and build.
+- [x] The worker now receives a cryptographically random per-claim lease token; source/progress/artifact/completion requests are fenced by worker ID, token, job state and lease expiry.
+- [ ] Priority 1 remains IN PROGRESS. The existing worker is still Android-only; Node.js/TypeScript and Python runtime adapters, a versioned generic job contract, tested isolation/egress controls, and end-to-end Chat-to-worker execution are still outstanding.
+- [ ] Follow-up PR #162 is open as a draft on branch feat/max-code-build-cancel-timeout. It adds CANCEL_REQUESTED/TIMED_OUT states, authenticated user cancellation, worker control polling, container stop handling and configurable execution timeout. Latest CI run 50545879711 was queued at the last check; no passing result or merge is claimed.
+- [ ] MAX Chat cancellation UI is not implemented by PR #162; the backend cancellation endpoint is being added first.
+- [ ] VPS deployment and real Docker cancellation/timeout verification remain BLOCKED until the user acquires the VPS. Do not expose builds to untrusted public users before host-level egress filtering and isolation verification.
+
+Next Priority 1 tasks after PR #162 validation: complete cancellation/timeout tests and frontend control integration; then implement the versioned generic worker job contract and Node.js/TypeScript vertical slice, followed by Python. Only after those are verified should Priority 2 begin.
