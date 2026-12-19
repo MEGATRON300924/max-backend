@@ -24,10 +24,10 @@ const headers = {
   'X-MAX-Build-Worker-Id': workerId
 };
 
-async function api(pathname, options = {}) {
+async function api(pathname, options = {}, leaseToken) {
   const response = await fetch(apiBase + pathname, {
     ...options,
-    headers: { ...headers, ...(options.headers || {}) },
+    headers: { ...headers, ...(leaseToken ? { 'X-MAX-Build-Lease-Token': leaseToken } : {}), ...(options.headers || {}) },
     signal: AbortSignal.timeout(60000)
   });
   if (response.status === 204) return null;
@@ -36,11 +36,11 @@ async function api(pathname, options = {}) {
   return payload?.data ?? payload;
 }
 
-async function update(jobId, stage, progress, level, message) {
+async function update(jobId, stage, progress, level, message, leaseToken) {
   await api(`/${encodeURIComponent(jobId)}/progress`, {
     method: 'POST',
     body: JSON.stringify({ stage, progress, level, message: String(message).slice(0, maxLogChars) })
-  });
+  }, leaseToken);
 }
 
 function safeRelativePath(value) {
@@ -132,14 +132,16 @@ async function processJob(job) {
   let stage = 'Preparing source';
   let progress = 4;
   try {
-    const payload = await api(`/${encodeURIComponent(job.id)}/source`);
+    if (typeof job.leaseToken !== 'string' || job.leaseToken.length < 64) throw new Error('MAX Backend did not provide a valid job lease token.');
+    const leaseToken = job.leaseToken;
+    const payload = await api(`/${encodeURIComponent(job.id)}/source`, {}, leaseToken);
     await writeSource(directory, payload.source);
-    await update(job.id, stage, progress, 'info', 'Project source snapshot prepared in an isolated workspace.');
+    await update(job.id, stage, progress, 'info', 'Project source snapshot prepared in an isolated workspace.', leaseToken);
 
     const isFlutter = payload.source.some(file => file.path === 'pubspec.yaml');
     stage = isFlutter ? 'Resolving Flutter dependencies' : 'Preparing Android Gradle build';
     progress = 12;
-    await update(job.id, stage, progress, 'info', stage + '…');
+    await update(job.id, stage, progress, 'info', stage + '…', leaseToken);
 
     let bufferedLines = [];
     let lastLogAt = 0;
@@ -168,7 +170,7 @@ async function processJob(job) {
         lastLogAt = now;
         const batch = bufferedLines.splice(0, 12);
         pendingLogWrite = pendingLogWrite.then(() =>
-          update(job.id, stage, progress, 'info', batch.join(String.fromCharCode(10)))
+          update(job.id, stage, progress, 'info', batch.join(String.fromCharCode(10)), leaseToken)
         ).catch(() => undefined);
       }
     });
@@ -176,14 +178,14 @@ async function processJob(job) {
     if (bufferedLines.length) {
       const batch = bufferedLines.splice(0, 12);
       pendingLogWrite = pendingLogWrite.then(() =>
-        update(job.id, stage, Math.max(progress, 86), 'info', batch.join(String.fromCharCode(10)))
+        update(job.id, stage, Math.max(progress, 86), 'info', batch.join(String.fromCharCode(10)), leaseToken)
       ).catch(() => undefined);
     }
     await pendingLogWrite;
 
     stage = 'Uploading build artifact';
     progress = 94;
-    await update(job.id, stage, progress, 'info', 'Android compilation succeeded. Uploading the release artifact.');
+    await update(job.id, stage, progress, 'info', 'Android compilation succeeded. Uploading the release artifact.', leaseToken);
     const artifact = await findArtifact(directory, job.format);
     await api(`/${encodeURIComponent(job.id)}/artifact`, {
       method: 'PUT',
@@ -192,14 +194,14 @@ async function processJob(job) {
         'X-MAX-Build-Artifact-Name': artifact.name
       },
       body: artifact.bytes
-    });
-    await api(`/${encodeURIComponent(job.id)}/complete`, { method: 'POST', body: JSON.stringify({ success: true }) });
+    }, leaseToken);
+    await api(`/${encodeURIComponent(job.id)}/complete`, { method: 'POST', body: JSON.stringify({ success: true }) }, leaseToken);
     process.stdout.write(`Build ${job.id} completed. SHA256 ${createHash('sha256').update(artifact.bytes).digest('hex')}\n`);
   } catch (error) {
     const message = String(error?.message || 'Build failed.').slice(0, 500);
     const infra = [125, 126, 127].includes(Number(error?.code)) ||
       /docker daemon|cannot connect to the docker|no space left|network is unreachable|fetch failed|timed out|unable to find image|pull access denied|error response from daemon/i.test(message);
-    await update(job.id, 'Build failed', progress, 'error', message).catch(() => undefined);
+    await update(job.id, 'Build failed', progress, 'error', message, typeof job.leaseToken === 'string' ? job.leaseToken : undefined).catch(() => undefined);
     await api(`/${encodeURIComponent(job.id)}/complete`, {
       method: 'POST',
       body: JSON.stringify({
@@ -207,7 +209,7 @@ async function processJob(job) {
         errorCode: infra ? 'BUILD_WORKER_INFRASTRUCTURE_ERROR' : 'ANDROID_BUILD_FAILED',
         errorMessage: message
       })
-    }).catch(() => undefined);
+    }, typeof job.leaseToken === 'string' ? job.leaseToken : undefined).catch(() => undefined);
     process.stderr.write(`Build ${job.id} failed: ${message}\n`);
   } finally {
     if (heartbeat) clearInterval(heartbeat);
