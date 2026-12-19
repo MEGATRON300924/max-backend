@@ -116,7 +116,7 @@ async function appendIdentityResearch(responseText: string, userPrompt: string):
   } catch (error) {
     logger.warn({ error, subject }, 'Public identity research was unavailable');
     const link = '[Open Google Search results for this subject](https://www.google.com/search?q=' + encodeURIComponent(subject) + ')';
-    return responseText + '\\n\\n' + link + '\\n\\n_I could not retrieve reliable public identity sources right now._';
+    return responseText + '\n\n' + link + '\n\n_I could not retrieve reliable public identity sources right now._';
   }
 }
 
