@@ -176,13 +176,31 @@ workerRouter.post('/claim', async (req, res, next) => {
     const now = new Date();
     const expired = await prisma.codeExecutionJob.findMany({
       where: { status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { lt: now } },
-      select: { id: true, attempt: true }
+      select: { id: true, attempt: true, authSubject: true, usageIdempotencyKey: true }
     });
     for (const item of expired) {
-      await prisma.codeExecutionJob.updateMany({
-        where: { id: item.id, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { lt: now } },
-        data: { status: 'QUEUED', workerId: null, leaseToken: null, leaseExpiresAt: null, stage: 'Requeued after worker lease expiry', attempt: { increment: 1 } }
-      });
+      if (item.attempt >= 3) {
+        const failed = await prisma.codeExecutionJob.updateMany({
+          where: { id: item.id, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { lt: now } },
+          data: {
+            status: 'FAILED', stage: 'Worker lease attempts exhausted',
+            errorCode: 'CODE_EXECUTION_WORKER_LEASE_EXHAUSTED',
+            errorMessage: 'The execution worker repeatedly lost its lease. No further automatic retry will be attempted.',
+            completedAt: now, workerId: null, leaseToken: null, leaseExpiresAt: null
+          }
+        });
+        if (failed.count === 1) {
+          await releaseMaxCodeUsage({ authSubject: item.authSubject, idempotencyKey: item.usageIdempotencyKey });
+          await prisma.codeExecutionEvent.create({
+            data: { jobId: item.id, type: 'DIAGNOSTIC', stage: 'Worker lease attempts exhausted', message: 'Execution stopped after three worker lease attempts.' }
+          });
+        }
+      } else {
+        await prisma.codeExecutionJob.updateMany({
+          where: { id: item.id, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { lt: now } },
+          data: { status: 'QUEUED', workerId: null, leaseToken: null, leaseExpiresAt: null, stage: 'Requeued after worker lease expiry' }
+        });
+      }
     }
     await prisma.codeExecutionJob.updateMany({
       where: { status: 'CANCEL_REQUESTED', leaseExpiresAt: { lt: now } },
@@ -203,7 +221,7 @@ workerRouter.post('/claim', async (req, res, next) => {
       data: {
         status: 'CLAIMED', workerId: input.workerId, leaseToken,
         leaseExpiresAt: new Date(Date.now() + env.MAX_CODE_BUILD_LEASE_SECONDS * 1000),
-        stage: 'Worker claimed Node.js execution job'
+        stage: 'Worker claimed Node.js execution job', attempt: { increment: 1 }
       }
     });
     if (claimed.count !== 1) { res.status(204).send(); return; }
