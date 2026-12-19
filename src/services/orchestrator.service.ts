@@ -7,7 +7,7 @@ import { executeTool, getGeminiTools, getGoogleCalendarEventForConfirmation, res
 import { getPersonalizationContext } from './personalization.service.js';
 import { env } from '../config/env.js';
 import { searchWeb } from './browser.service.js';
-import { formatPublicImagesForChat, getImageSearchQuery, searchPublicImages } from './public-image-search.service.js';
+import { formatPublicImagesForChat, getImageSearchQuery, isIdentityImageRequest, searchPublicImages } from './public-image-search.service.js';
 import { logger } from '../config/logger.js';
 import { MAX_REASONING_GUIDANCE, isHealthRelatedRequest } from './reasoning-guidance.js';
 import { MAX_CODE_PRODUCT_GUIDANCE } from './product-knowledge.service.js';
@@ -113,7 +113,7 @@ async function appendPublicImages(
 ): Promise<string> {
   const query = getImageSearchQuery(userPrompt);
   if (!query) return responseText;
-  const images = await searchPublicImages(query, 3);
+  const images = await searchPublicImages(query, 3, isIdentityImageRequest(userPrompt));
   const imageMarkdown = formatPublicImagesForChat(images, query);
   if (!imageMarkdown) return responseText;
   onText?.(imageMarkdown);
