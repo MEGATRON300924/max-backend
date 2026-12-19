@@ -129,8 +129,8 @@ async function appendPublicImages(
   if (!query) return responseText;
   const images = await searchAllPublicImages(query, 5, isIdentityImageRequest(userPrompt));
   const imageMarkdown = formatPublicImagesForChat(images, query);
-  const fallbackSearchLink = '[Open Google Search results for this subject](https://www.google.com/search?q=' + encodeURIComponent(query) + ')';
-  const supplementalContent = imageMarkdown || '\n\n' + fallbackSearchLink;
+  const fallbackSearchLink = isIdentityImageRequest(userPrompt) ? '' : '[See image search results](https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query) + ')';
+  const supplementalContent = imageMarkdown || (fallbackSearchLink ? '\n\n' + fallbackSearchLink : '');
   onText?.(supplementalContent);
   return responseText + supplementalContent;
 }
