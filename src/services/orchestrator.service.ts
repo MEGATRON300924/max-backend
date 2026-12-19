@@ -145,7 +145,12 @@ async function appendPublicImages(
   const imageMarkdown = identityRequest ? '' : formatPublicImagesForChat(images, query);
   const fallbackSearchLink = identityRequest ? '' : '[See image search results](https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query) + ')';
   const supplementalContent = imageMarkdown || (fallbackSearchLink ? '\n\n' + fallbackSearchLink : '');
-  onText?.(supplementalContent);
+  if (identityRequest) {
+    const profileMarker = responseWithProfileImage.match(/\[\[MAX_PUBLIC_PROFILE:[^\]]+\]\]/)?.[0];
+    if (profileMarker) onText?.('\n\n' + profileMarker);
+  } else {
+    onText?.(supplementalContent);
+  }
   return responseWithProfileImage + supplementalContent;
 }
 
