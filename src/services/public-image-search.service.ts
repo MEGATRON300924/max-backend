@@ -116,5 +116,5 @@ export function formatPublicImagesForChat(images: PublicImageResult[], query = '
     ].filter(Boolean).join(' · ');
     return '![' + alt + '](' + image.thumbnailUrl + ')\n\n' + details;
   });
-  return '\n\n---\n\n**Images from Wikimedia Commons**\n\n' + cards.join('\n\n');
+  const searchLink = query ? '[Search Google for this subject](https://www.google.com/search?q=' + encodeURIComponent(query) + ')' : '';\n  return '\n\n---\n\n**Images from Wikimedia Commons**\n\n' + (searchLink ? searchLink + '\n\n' : '') + cards.join('\n\n');
 }
