@@ -205,6 +205,14 @@ workerRouter.post('/claim', async (req, res, next) => {
     const timedOutBefore = new Date(now.getTime() - env.MAX_CODE_BUILD_TIMEOUT_SECONDS * 1000);
     await prisma.projectBuildJob.updateMany({ where: { status: 'RUNNING', startedAt: { lt: timedOutBefore } }, data: { status: 'TIMED_OUT', stage: 'Build timed out', errorCode: 'BUILD_TIMEOUT', errorMessage: 'The build exceeded the maximum execution time.', completedAt: now } });
     await prisma.projectBuildJob.updateMany({
+      where: { status: 'CANCEL_REQUESTED', leaseExpiresAt: { lt: now } },
+      data: { status: 'CANCELLED', stage: 'Cancelled after worker lease expired', completedAt: now, workerId: null, leaseToken: null, leaseExpiresAt: null }
+    });
+    await prisma.projectBuildJob.updateMany({
+      where: { status: 'TIMED_OUT', leaseExpiresAt: { lt: now } },
+      data: { workerId: null, leaseToken: null, leaseExpiresAt: null }
+    });
+    await prisma.projectBuildJob.updateMany({
       where: { status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { lt: now } },
       data: { status: 'QUEUED', workerId: null, leaseToken: null, leaseExpiresAt: null, stage: 'Requeued after worker lease expired' }
     });
@@ -328,7 +336,7 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
       errorCode: z.string().max(80).optional(),
       errorMessage: z.string().max(500).optional()
     }).parse(req.body);
-    const job = await prisma.projectBuildJob.findFirst({ where: { id: jobId, workerId, leaseToken, status: { in: ['RUNNING', 'CANCEL_REQUESTED', 'TIMED_OUT'] } } });
+    const job = await prisma.projectBuildJob.findFirst({ where: { id: jobId, workerId, leaseToken, status: { in: ['RUNNING', 'CANCEL_REQUESTED', 'TIMED_OUT'] }, OR: [{ status: 'TIMED_OUT' }, { leaseExpiresAt: { gt: new Date() } }] } });
     if (!job) throw new ApiError(409, 'BUILD_JOB_LEASE_INVALID', 'The worker lease is expired or no longer belongs to this worker.');
     if (job.status === 'TIMED_OUT') {
       await prisma.projectBuildJob.updateMany({ where: { id: job.id, workerId, leaseToken, status: 'TIMED_OUT' }, data: { workerId: null, leaseToken: null, leaseExpiresAt: null } });
