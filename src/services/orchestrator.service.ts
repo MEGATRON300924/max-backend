@@ -183,7 +183,7 @@ export const WEB_GUEST_MUSIC_ACCESS_GUIDANCE = [
   'Be precise: creating an account does not automatically connect Spotify. After signing in, the user must connect Spotify (where supported) before MAX can play music through it.',
   'Use a concise, friendly invitation such as: “To play music with MAX, you’ll need a MAX AI Account. Creating one is free and gives you access to more of the MAX AI Ecosystem, including supported integrations like Spotify once connected. Would you like to sign up?”',
   'Only use this invitation when music playback or another account-gated music action is actually requested. For general music questions, recommendations, song discussions, or playlist brainstorming, continue helping normally without pushing registration.'
-].join('\\n');
+].join('\n');
 
 const HEALTH_SAFETY_INSTRUCTIONS = [
   '[HEALTH AND MEDICAL SAFETY]',
