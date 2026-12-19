@@ -112,7 +112,7 @@ async function appendIdentityResearch(responseText: string, userPrompt: string):
   if (!subject) return responseText;
   try {
     const research = await researchPublicIdentity(subject);
-    return responseText + formatIdentityResearchForChat(research);
+    return formatIdentityResearchForChat(research);
   } catch (error) {
     logger.warn({ error, subject }, 'Public identity research was unavailable');
     const link = '[Open Google Search results for this subject](https://www.google.com/search?q=' + encodeURIComponent(subject) + ')';
@@ -128,11 +128,30 @@ async function appendPublicImages(
   const query = getImageSearchQuery(userPrompt);
   if (!query) return responseText;
   const images = await searchAllPublicImages(query, 5, isIdentityImageRequest(userPrompt));
-  const imageMarkdown = formatPublicImagesForChat(images, query);
-  const fallbackSearchLink = '[Open Google Search results for this subject](https://www.google.com/search?q=' + encodeURIComponent(query) + ')';
-  const supplementalContent = imageMarkdown || '\n\n' + fallbackSearchLink;
-  onText?.(supplementalContent);
-  return responseText + supplementalContent;
+  const identityRequest = isIdentityImageRequest(userPrompt);
+  let responseWithProfileImage = responseText;
+  const firstImage = images[0];
+  if (identityRequest && firstImage) {
+    responseWithProfileImage = responseText.replace(/\[\[MAX_PUBLIC_PROFILE:([^\]]+)\]\]/, (_marker, encoded: string) => {
+      try {
+        const profile = JSON.parse(decodeURIComponent(encoded)) as Record<string, unknown>;
+        profile.image = { url: firstImage.thumbnailUrl, originalUrl: firstImage.originalUrl, sourceUrl: firstImage.sourceUrl, title: firstImage.title, license: firstImage.license };
+        return '[[MAX_PUBLIC_PROFILE:' + encodeURIComponent(JSON.stringify(profile)) + ']]';
+      } catch {
+        return _marker;
+      }
+    });
+  }
+  const imageMarkdown = identityRequest ? '' : formatPublicImagesForChat(images, query);
+  const fallbackSearchLink = identityRequest ? '' : '[See image search results](https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query) + ')';
+  const supplementalContent = imageMarkdown || (fallbackSearchLink ? '\n\n' + fallbackSearchLink : '');
+  if (identityRequest) {
+    const profileMarker = responseWithProfileImage.match(/\[\[MAX_PUBLIC_PROFILE:[^\]]+\]\]/)?.[0];
+    if (profileMarker) onText?.('\n\n' + profileMarker);
+  } else {
+    onText?.(supplementalContent);
+  }
+  return responseWithProfileImage + supplementalContent;
 }
 
 function getExplicitMaxTargets(content: string): string[] {
