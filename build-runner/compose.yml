@@ -25,5 +25,36 @@ services:
         limits:
           memory: 512M
           cpus: "0.5"
+  max-code-node-execution-worker:
+    build:
+      context: .
+      dockerfile: NodeExecutionWorker.Dockerfile
+    container_name: max-code-node-execution-worker
+    restart: unless-stopped
+    environment:
+      MAX_CODE_EXECUTION_API_URL: ${MAX_CODE_EXECUTION_API_URL}
+      MAX_CODE_EXECUTION_WORKER_TOKEN: ${MAX_CODE_EXECUTION_WORKER_TOKEN}
+      MAX_CODE_EXECUTION_WORKER_ID: ${MAX_CODE_EXECUTION_WORKER_ID:-node-worker-01}
+      MAX_CODE_EXECUTION_POLL_MS: ${MAX_CODE_EXECUTION_POLL_MS:-3000}
+      MAX_CODE_EXECUTION_WORK_ROOT: /var/lib/max-code-execution
+      MAX_CODE_EXECUTION_MEMORY: ${MAX_CODE_EXECUTION_MEMORY:-2g}
+      MAX_CODE_EXECUTION_CPUS: ${MAX_CODE_EXECUTION_CPUS:-2}
+      MAX_CODE_EXECUTION_DOCKER_NETWORK: ${MAX_CODE_EXECUTION_DOCKER_NETWORK}
+      MAX_CODE_EXECUTION_NODE_IMAGE: ${MAX_CODE_EXECUTION_NODE_IMAGE}
+      MAX_CODE_EXECUTION_EGRESS_RESTRICTED: ${MAX_CODE_EXECUTION_EGRESS_RESTRICTED:-false}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - max-code-node-work:/var/lib/max-code-execution
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.25"
 volumes:
   max-code-build-work:
+  max-code-node-work:
