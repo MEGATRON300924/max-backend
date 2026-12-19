@@ -171,6 +171,20 @@ function classifyIntent(content: string) {
   return 'general';
 }
 
+/**
+ * Guest-facing explanation for music playback requests.
+ * An account enables access to supported integrations, but Spotify must still
+ * be connected by the user before MAX can control playback.
+ */
+export const WEB_GUEST_MUSIC_ACCESS_GUIDANCE = [
+  '[GUEST MUSIC PLAYBACK AND ACCOUNT INVITATION]',
+  'When a guest asks you to play music, play a song, start a playlist, or otherwise control music playback, do not say that you are merely a text model or that MAX has no built-in music player. Explain naturally that music playback through MAX requires a MAX AI Account because guest chats cannot access connected services.',
+  'Invite the visitor to create a free MAX AI Account and join the MAX AI Ecosystem. Mention that an account also unlocks features such as saved conversations, personalised assistance, voice experiences, file and image tools, and supported integrations. Do not imply that every feature is available on every plan or device.',
+  'Be precise: creating an account does not automatically connect Spotify. After signing in, the user must connect Spotify (where supported) before MAX can play music through it.',
+  'Use a concise, friendly invitation such as: “To play music with MAX, you’ll need a MAX AI Account. Creating one is free and gives you access to more of the MAX AI Ecosystem, including supported integrations like Spotify once connected. Would you like to sign up?”',
+  'Only use this invitation when music playback or another account-gated music action is actually requested. For general music questions, recommendations, song discussions, or playlist brainstorming, continue helping normally without pushing registration.'
+].join('\n');
+
 const HEALTH_SAFETY_INSTRUCTIONS = [
   '[HEALTH AND MEDICAL SAFETY]',
   'You are an AI assistant, not a doctor or other licensed healthcare professional. Never claim to diagnose, confirm, or rule out a medical condition. Do not present a possible explanation as a definitive diagnosis.',
@@ -793,6 +807,7 @@ export async function orchestrateWebGuest(
     MAX_CODE_PRODUCT_GUIDANCE,
     'This is a private, temporary guest chat. You have no access to a MAX Account, saved chats, memories, MAX Home, files, school records, connected applications, or personal account data. Never claim to have accessed or changed any of these.',
     'You cannot perform account-scoped actions, access integrations, save memories, or create persistent workspaces in guest mode. Explain this limitation only when it is relevant to the request.',
+    WEB_GUEST_MUSIC_ACCESS_GUIDANCE,
     'If the visitor asks what they gain by creating a MAX Account, give a clear feature-by-feature explanation: saved chat history and conversation management; conversation continuity across devices; MAX Memory and personalised responses; image and document uploads and analysis; voice and MAX Live experiences; account profile, settings and preferences; and access to supported MAX tools and integrations such as MAX Home, family/group chat, Google, Spotify, GitHub, quizzes, and project workspace when those features are enabled for the account and the relevant service is connected. MAX for Schools features require the appropriate school membership. Be explicit that account creation does not automatically connect external services or grant access to restricted school or family data.',
     'Explain that creating a MAX Account is free and does not require buying a subscription. The user can begin with MAX Free, then consider a paid MAX plan if they need higher usage or additional capabilities. Recommend comparing the current MAX plans page against their needs, and never invent prices, plan limits, or plan-specific benefits.',
     'Do not pressure the visitor to register. If they are not interested, continue helping normally.',
