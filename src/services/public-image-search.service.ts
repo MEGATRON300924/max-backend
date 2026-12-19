@@ -49,7 +49,7 @@ export function getImageSearchQuery(prompt: string): string | null {
   return query;
 }
 
-export async function searchPublicImages(query: string, maxResults = 3): Promise<PublicImageResult[]> {
+export function isIdentityImageRequest(prompt: string): boolean {\n  return /\\b(?:who\\s+is|who's|tell\\s+me\\s+about)\\b/i.test(String(prompt ?? ''));\n}\n\nexport async function searchPublicImages(query: string, maxResults = 3, requireNameMatch = false): Promise<PublicImageResult[]> {
   const search = String(query ?? '').trim().slice(0, 120);
   if (!search) return [];
 
@@ -95,7 +95,7 @@ export async function searchPublicImages(query: string, maxResults = 3): Promise
         sourceUrl,
         license,
         artist: plainText(metadata.Artist?.value),
-        description: plainText(metadata.ImageDescription?.value).slice(0, 280)
+        description
       }];
     });
   } catch {
