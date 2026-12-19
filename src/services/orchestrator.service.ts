@@ -128,11 +128,25 @@ async function appendPublicImages(
   const query = getImageSearchQuery(userPrompt);
   if (!query) return responseText;
   const images = await searchAllPublicImages(query, 5, isIdentityImageRequest(userPrompt));
-  const imageMarkdown = formatPublicImagesForChat(images, query);
-  const fallbackSearchLink = isIdentityImageRequest(userPrompt) ? '' : '[See image search results](https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query) + ')';
+  const identityRequest = isIdentityImageRequest(userPrompt);
+  let responseWithProfileImage = responseText;
+  if (identityRequest && images.length) {
+    responseWithProfileImage = responseText.replace(/\\[\\[MAX_PUBLIC_PROFILE:([^\\]]+)\\]\\]/, (_marker, encoded: string) => {
+      try {
+        const profile = JSON.parse(decodeURIComponent(encoded)) as Record<string, unknown>;
+        const firstImage = images[0];
+        profile.image = { url: firstImage.thumbnailUrl, sourceUrl: firstImage.sourceUrl, title: firstImage.title, license: firstImage.license };
+        return '[[MAX_PUBLIC_PROFILE:' + encodeURIComponent(JSON.stringify(profile)) + ']]';
+      } catch {
+        return _marker;
+      }
+    });
+  }
+  const imageMarkdown = identityRequest ? '' : formatPublicImagesForChat(images, query);
+  const fallbackSearchLink = identityRequest ? '' : '[See image search results](https://www.google.com/search?tbm=isch&q=' + encodeURIComponent(query) + ')';
   const supplementalContent = imageMarkdown || (fallbackSearchLink ? '\n\n' + fallbackSearchLink : '');
   onText?.(supplementalContent);
-  return responseText + supplementalContent;
+  return responseWithProfileImage + supplementalContent;
 }
 
 function getExplicitMaxTargets(content: string): string[] {
