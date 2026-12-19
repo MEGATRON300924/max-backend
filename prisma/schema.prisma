@@ -836,6 +836,7 @@ model ProjectBuildJob {
   stage               String             @default("Queued") @db.VarChar(120)
   logs                Json?
   workerId            String?            @map("worker_id") @db.VarChar(120)
+  leaseToken          String?            @map("lease_token") @db.VarChar(128)
   leaseExpiresAt      DateTime?          @map("lease_expires_at")
   artifactCloudFileId String?            @map("artifact_cloud_file_id") @db.Uuid
   artifactName        String?            @map("artifact_name") @db.VarChar(240)
