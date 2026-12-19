@@ -69,7 +69,11 @@ async function writeSource(directory, source) {
     const target = path.resolve(directory, relative);
     if (!target.startsWith(path.resolve(directory) + path.sep)) throw new Error('Source path escaped the workspace.');
     await mkdir(path.dirname(target), { recursive: true, mode: 0o777 });
-    await chmod(path.dirname(target), 0o777);
+    let parent = directory;
+    for (const part of relative.split('/').slice(0, -1)) {
+      parent = path.join(parent, part);
+      await chmod(parent, 0o777);
+    }
     await writeFile(target, content, { flag: 'wx', mode: 0o666 });
     await chmod(target, 0o666);
   }
