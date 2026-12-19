@@ -11,7 +11,7 @@ export function getIdentityResearchSubject(prompt: string): string | null {
   if (!value || value.length > 500) return null;
   const match = value.match(/\b(?:who\s+is|who's|tell\s+me\s+about)\s+(.+?)(?:\?|$)/i);
   if (!match) return null;
-  const subject = match[1].replace(/[.!]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const subject = String(match[1] ?? '').replace(/[.!]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!subject || /^(?:he|she|they|him|her|them|it|this|that|someone|somebody)$/i.test(subject)) return null;
   return subject;
 }
