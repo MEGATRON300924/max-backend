@@ -130,7 +130,7 @@ async function appendPublicImages(
   const images = await searchPublicImages(query, 3, isIdentityImageRequest(userPrompt));
   const imageMarkdown = formatPublicImagesForChat(images, query);
   const fallbackSearchLink = '[Open Google Search results for this subject](https://www.google.com/search?q=' + encodeURIComponent(query) + ')';
-  const supplementalContent = imageMarkdown || '\\n\\n' + fallbackSearchLink;
+  const supplementalContent = imageMarkdown || '\n\n' + fallbackSearchLink;
   onText?.(supplementalContent);
   return responseText + supplementalContent;
 }
