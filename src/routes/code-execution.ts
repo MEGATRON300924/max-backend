@@ -8,6 +8,7 @@ import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-usage.service.js';
 import { env } from '../config/env.js';
+import { detectNodePackageManager, requiredNodeScript } from '../services/code-execution-policy.js';
 
 const userRouter = Router();
 userRouter.use(requireAuth);
@@ -15,7 +16,6 @@ const workerRouter = Router();
 const uuid = z.string().uuid();
 const workerIdSchema = z.string().trim().min(3).max(120).regex(/^[A-Za-z0-9._-]+$/);
 const leaseTokenSchema = z.string().min(64).max(128).regex(/^[a-f0-9]+$/i);
-const packageManagers = ['npm', 'pnpm', 'yarn'] as const;
 const operations = ['INSTALL', 'BUILD', 'TEST', 'LINT', 'TYPECHECK'] as const;
 const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
 
@@ -48,19 +48,6 @@ async function getOwnedJob(jobId: string, userId: string) {
   return job;
 }
 
-function detectPackageManager(packageJson: Record<string, unknown>, paths: Set<string>) {
-  const declared = typeof packageJson.packageManager === 'string'
-    ? packageJson.packageManager.split('@')[0]
-    : null;
-  const detected = declared || (paths.has('pnpm-lock.yaml') ? 'pnpm' : paths.has('yarn.lock') ? 'yarn' : 'npm');
-  if (!packageManagers.includes(detected as typeof packageManagers[number])) {
-    throw new ApiError(422, 'CODE_EXECUTION_PACKAGE_MANAGER_UNSUPPORTED', 'This project uses an unsupported package manager.');
-  }
-  if (declared && declared !== 'npm' && declared !== 'pnpm' && declared !== 'yarn') {
-    throw new ApiError(422, 'CODE_EXECUTION_PACKAGE_MANAGER_UNSUPPORTED', 'The packageManager field must use npm, pnpm or yarn.');
-  }
-  return detected;
-}
 
 userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedRequest, res, next) => {
   let reservation: Awaited<ReturnType<typeof reserveMaxCodeUsage>> | undefined;
@@ -98,11 +85,16 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
     } catch {
       throw new ApiError(422, 'PACKAGE_JSON_INVALID', 'The project package.json is not valid JSON.');
     }
-    const packageManager = detectPackageManager(packageJson, new Set(files.map(file => file.path)));
+    let packageManager: 'npm' | 'pnpm' | 'yarn';
+    try {
+      packageManager = detectNodePackageManager(packageJson, new Set(files.map(file => file.path)));
+    } catch (error) {
+      throw new ApiError(422, 'CODE_EXECUTION_PACKAGE_MANAGER_INVALID', error instanceof Error ? error.message : 'The project package manager is invalid.');
+    }
     const scripts = packageJson.scripts && typeof packageJson.scripts === 'object'
       ? packageJson.scripts as Record<string, unknown>
       : {};
-    const scriptName = ({ BUILD: 'build', TEST: 'test', LINT: 'lint', TYPECHECK: 'typecheck' } as const)[input.operation as 'BUILD' | 'TEST' | 'LINT' | 'TYPECHECK'];
+    const scriptName = requiredNodeScript(input.operation);
     if (scriptName && (typeof scripts[scriptName] !== 'string' || !String(scripts[scriptName]).trim())) {
       throw new ApiError(422, 'PROJECT_SCRIPT_MISSING', 'The project package.json must define the "' + scriptName + '" script before this operation can run.');
     }
