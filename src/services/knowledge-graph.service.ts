@@ -76,6 +76,11 @@ export function normalizeKnowledgeGraphResults(payload: unknown, query: string) 
   };
 }
 
+export function selectExactKnowledgeGraphEntity(result: ReturnType<typeof normalizeKnowledgeGraphResults>) {
+  const matches = result.entities.filter(entity => entity.exactNameMatch);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 export async function searchKnowledgeGraph(query: string, options?: { maxResults?: number }) {
   const apiKey = env.GOOGLE_KNOWLEDGE_GRAPH_API_KEY;
   if (!apiKey) {
