@@ -126,8 +126,8 @@ function commandFor(job) {
   if (job.operation === 'INSTALL') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; if [ -f pyproject.toml ]; then python -m pip install --no-cache-dir .; fi';
   if (job.operation === 'BUILD') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; python -m build';
   if (job.operation === 'TEST') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; if [ -f pyproject.toml ]; then python -m pip install --no-cache-dir -e .; fi; python -m pytest -q';
-  if (job.operation === 'LINT') return 'python -m ruff check .';
-  if (job.operation === 'TYPECHECK') return 'python -m mypy .';
+  if (job.operation === 'LINT') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; if [ -f pyproject.toml ]; then python -m pip install --no-cache-dir -e .; fi; python -m ruff check .';
+  if (job.operation === 'TYPECHECK') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; if [ -f pyproject.toml ]; then python -m pip install --no-cache-dir -e .; fi; python -m mypy .';
   throw new Error('Unsupported Python operation.');
 }
 function stopContainer(name) {
