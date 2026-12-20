@@ -1449,3 +1449,16 @@ Implementation branch: `feat/max-code-source-change-return`
 - Automated tests cover path traversal, duplicate paths, output size limits, and file-count limits.
 
 This is source-change return, not binary build-artifact delivery. Downloadable artifacts (for example archives, installers, APKs, or other generated binaries), artifact storage/retention, and end-to-end VPS validation remain outstanding. Generic execution must remain disabled until the VPS egress restrictions are independently verified.
+
+
+## MAX Code — binary build artifact delivery (December 2026)
+
+Implementation branch: `feat/max-code-binary-artifacts`
+
+- Added artifact metadata fields to generic execution jobs and a migration for the nullable CloudFile link, name, MIME type, byte size, and SHA-256.
+- Added a lease-fenced binary upload endpoint restricted to successful-path Node `BUILD` jobs. Uploads use the configured MAX Cloud Storage provider and existing CloudFile ownership model.
+- Node worker packages conventional build output directories (`dist`, `build`, `out`, `release`, `artifacts`, `standalone`) and selected standalone binary/package outputs into a gzip tar archive, bounded to 150 MB.
+- Added owner-authenticated download endpoint. Downloads verify the stored file's SHA-256 against both CloudFile and job metadata and return private, no-store attachments.
+- Artifact retention is 30 days. No artifact is uploaded for non-BUILD operations or failed commands.
+- This is an initial Node BUILD artifact convention; projects using non-standard output directories need an explicit artifact configuration in a later enhancement.
+- VPS, real cloud-provider upload/download, tar-in-container-to-worker, and end-to-end execution validation remain outstanding. Generic execution remains disabled until restricted egress is independently verified.
