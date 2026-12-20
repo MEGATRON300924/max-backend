@@ -76,7 +76,7 @@ Worker-authenticated:
 - `POST /api/v1/internal/code-execution/:jobId/events`
 - `POST /api/v1/internal/code-execution/:jobId/complete`
 
-The current Node worker reports command results and bounded log tails. It does not yet return modified source files or build artifacts to the workspace. Agent-driven patch application, artifact delivery, Python runtime support, concurrency/fairness controls and end-to-end VPS verification remain follow-up work. Android builds continue through the existing Android worker.
+The generic Node worker reports command results, bounded logs, source changes and downloadable build artifacts. The initial Python worker is now implemented as a separate runtime adapter; agent-driven patch application, concurrency/fairness controls and end-to-end VPS verification remain follow-up work. Android builds continue through the existing Android worker.
 
 
 ## MAX Code Python execution worker (initial adapter)
