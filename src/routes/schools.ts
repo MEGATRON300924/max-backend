@@ -31,6 +31,35 @@ function currentPrincipal(req: AuthenticatedRequest) {
   return req.auth;
 }
 
+export function schoolOrganisationAuthHeaders(input: {
+  authorization?: string;
+  cookie?: string;
+  origin?: string;
+}): Record<string, string> {
+  if (input.authorization) return { Authorization: input.authorization };
+
+  // MAX Auth owns the HttpOnly browser session. When Schools calls the
+  // organisation API server-to-server, forward only the Schools access
+  // cookie (never the refresh cookie or unrelated browser cookies), together
+  // with the exact trusted browser Origin used by MAX Auth to select the
+  // Schools OAuth client.
+  const trustedOrigin = 'https://schools.max-ai.name.ng';
+  if (input.origin !== trustedOrigin) {
+    throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
+  }
+
+  const accessCookieName = '__Secure-max_schools_access';
+  const accessCookie = (input.cookie ?? '').split(';').map((part) => part.trim()).find((part) => {
+    const separator = part.indexOf('=');
+    return separator > 0 && part.slice(0, separator).trim() === accessCookieName && part.slice(separator + 1).trim().length > 0;
+  });
+  if (!accessCookie) {
+    throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
+  }
+
+  return { Cookie: accessCookie, Origin: trustedOrigin };
+}
+
 export function validateEducationOrganisation(business: Record<string, unknown>) {
   if (business.role !== 'OWNER') {
     throw new ApiError(403, 'ORGANISATION_OWNER_REQUIRED', 'Only the organisation owner can register a school workspace.');
@@ -52,13 +81,16 @@ export function validateEducationOrganisation(business: Record<string, unknown>)
 }
 
 async function requireEducationOrganisation(businessId: string, req: AuthenticatedRequest) {
-  const authorization = req.get('authorization');
-  if (!authorization) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
+  const authHeaders = schoolOrganisationAuthHeaders({
+    authorization: req.get('authorization') || undefined,
+    cookie: req.get('cookie') || undefined,
+    origin: req.get('origin') || undefined
+  });
 
   let response: Response;
   try {
     response = await fetch(`${env.MAX_AUTH_API_URL}/businesses/${encodeURIComponent(businessId)}`, {
-      headers: { Accept: 'application/json', Authorization: authorization },
+      headers: { Accept: 'application/json', ...authHeaders },
       cache: 'no-store'
     });
   } catch {
