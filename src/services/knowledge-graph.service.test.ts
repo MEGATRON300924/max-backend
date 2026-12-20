@@ -52,4 +52,20 @@ describe('normalizeKnowledgeGraphResults', () => {
     expect(result.entities).toHaveLength(0);
     expect(result.exactMatchFound).toBe(false);
   });
+  it('does not mark a near-name person as an exact identity match', () => {
+    const result = normalizeKnowledgeGraphResults({
+      itemListElement: [{
+        result: {
+          '@type': ['Person'],
+          name: 'Zion Opaaje II',
+          image: { contentUrl: 'https://images.example.com/other-zion.jpg' }
+        }
+      }]
+    }, 'Zion Opaaje');
+
+    expect(result.entities).toHaveLength(1);
+    expect(result.entities[0].exactNameMatch).toBe(false);
+    expect(result.exactMatchFound).toBe(false);
+  });
+
 });
