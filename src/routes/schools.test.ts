@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { hashSchoolInvitationToken, schoolSlugBase, validateEducationOrganisation } from './schools.js';
+import { hashSchoolInvitationToken, schoolOrganisationAuthHeaders, schoolSlugBase, validateEducationOrganisation } from './schools.js';
 
 describe('MAX school API helpers', () => {
   it('creates readable URL-safe school slug bases', () => {
