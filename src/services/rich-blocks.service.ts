@@ -9,7 +9,7 @@
  */
 import { logger } from '../config/logger.js';
 import { getFootballMatch } from './football.service.js';
-import { NO_INFO_SUMMARY, getIdentityResearchSubject, researchPublicIdentity, type IdentityResearchResult } from './identity-research.service.js';
+import { NO_INFO_SUMMARY, getIdentityResearchSubject, researchPublicIdentity, researchViaWikipedia, type IdentityResearchResult } from './identity-research.service.js';
 import { getImageSearchQuery, isIdentityImageRequest, searchAllPublicImages, type PublicImageResult } from './public-image-search.service.js';
 
 type JsonRecord = Record<string, unknown>;
@@ -188,14 +188,22 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
   const subject = getIdentityResearchSubject(prompt);
   if (!subject) return null;
   onStatus?.('Researching public sources');
-  const [research, images] = await Promise.all([
+  const [aiResearch, images] = await Promise.all([
     withTimeout(researchPublicIdentity(subject), 45000).catch((error: Error) => {
       logger.warn({ message: error.message, subject }, 'Public identity research was unavailable');
       return null;
     }),
     safeImages(subject, 4, true)
   ]);
+  let research = aiResearch && buildProfileBlock(aiResearch, images) ? aiResearch : null;
+  if (!research) {
+    research = await withTimeout(researchViaWikipedia(subject), 12000).catch((error: Error) => {
+      logger.warn({ message: error.message, subject }, 'Wikipedia fallback was unavailable');
+      return null;
+    });
+  }
   if (!research) return EMPTY;
+  if (!images.length && research.image?.url) images.push({ url: research.image.url, sourceUrl: research.image.sourceUrl, title: research.image.title, credit: '', license: research.image.license } as BlockImage);
   const block = buildProfileBlock(research, images);
   if (!block) return EMPTY;
   return { blocks: [block], context: '', directText: research.summary };

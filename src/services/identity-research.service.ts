@@ -97,3 +97,39 @@ export async function researchPublicIdentity(subject: string): Promise<IdentityR
     sources
   };
 }
+
+const WIKI_UA = 'MAXAI/1.0 (https://max-ai.name.ng)';
+const nameWords = (value: string) => value.toLowerCase().normalize('NFKD').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean);
+
+/**
+ * Key-free fallback used when AI web research is unavailable (quota, outage).
+ * Accepts only a Wikipedia article whose title matches the requested name.
+ */
+export async function researchViaWikipedia(subject: string, fetchImpl: typeof fetch = fetch): Promise<IdentityResearchResult | null> {
+  const headers = { 'User-Agent': WIKI_UA, Accept: 'application/json' };
+  const search = await fetchImpl('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'opensearch', search: subject, limit: '1', namespace: '0', format: 'json' }), { headers, signal: AbortSignal.timeout(8000) });
+  if (!search.ok) return null;
+  const found = await search.json() as [string, string[]];
+  const title = found?.[1]?.[0];
+  if (!title) return null;
+  const wanted = nameWords(subject);
+  const got = new Set(nameWords(title));
+  if (!wanted.length || !wanted.every(word => got.has(word))) return null;
+  const summaryResponse = await fetchImpl('https://en.wikipedia.org/api/rest_v1/page/summary/' + encodeURIComponent(title.replace(/ /g, '_')), { headers, signal: AbortSignal.timeout(8000) });
+  if (!summaryResponse.ok) return null;
+  const page = await summaryResponse.json() as { type?: string; title?: string; description?: string; extract?: string; content_urls?: { desktop?: { page?: string } }; thumbnail?: { source?: string } };
+  if (page.type !== 'standard' || !page.extract) return null;
+  const pageUrl = page.content_urls?.desktop?.page || 'https://en.wikipedia.org/wiki/' + encodeURIComponent(title.replace(/ /g, '_'));
+  const thumb = page.thumbnail?.source && page.thumbnail.source.startsWith('https://') ? page.thumbnail.source : '';
+  return {
+    subject,
+    displayName: cleanString(page.title || title, 120),
+    headline: cleanString(page.description || '', 160),
+    summary: cleanString(page.extract, 900),
+    facts: [],
+    profiles: [],
+    sources: [{ title: cleanString((page.title || title) + ' - Wikipedia', 180), url: pageUrl, host: 'en.wikipedia.org' }],
+    ...(thumb ? { image: { url: thumb, originalUrl: thumb, sourceUrl: pageUrl, title: cleanString(page.title || title, 120), license: 'Wikipedia' } } : {}),
+    confidence: 'supported'
+  };
+}
