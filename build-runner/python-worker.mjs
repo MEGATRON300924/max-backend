@@ -125,26 +125,11 @@ function commandFor(job) {
   if (job.runtime !== 'PYTHON') throw new Error('Python worker received a non-Python job.');
   if (job.operation === 'INSTALL') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; if [ -f pyproject.toml ]; then python -m pip install --no-cache-dir .; fi';
   if (job.operation === 'BUILD') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; python -m build';
-  if (job.operation === 'TEST') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; python -m pytest -q';
+  if (job.operation === 'TEST') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; if [ -f pyproject.toml ]; then python -m pip install --no-cache-dir -e .; fi; python -m pytest -q';
   if (job.operation === 'LINT') return 'python -m ruff check .';
   if (job.operation === 'TYPECHECK') return 'python -m mypy .';
   throw new Error('Unsupported Python operation.');
 }
-function unusedNodeCommandForReference(job) {
-  const pm = job.packageManager;
-  if (!['npm', 'pnpm', 'yarn'].includes(pm)) throw new Error('Unsupported package manager.');
-  if (job.operation === 'INSTALL') {
-    if (pm === 'npm') return 'if [ -f package-lock.json ]; then npm ci; else npm install; fi';
-    if (pm === 'pnpm') return 'corepack pnpm install --frozen-lockfile';
-    return 'corepack yarn install --immutable';
-  }
-  const script = { BUILD: 'build', TEST: 'test', LINT: 'lint', TYPECHECK: 'typecheck' }[job.operation];
-  if (!script) throw new Error('Unsupported Node.js operation.');
-  if (pm === 'npm') return 'npm run ' + script;
-  if (pm === 'pnpm') return 'corepack pnpm run ' + script;
-  return 'corepack yarn ' + script;
-}
-
 function stopContainer(name) {
   return new Promise(resolve => {
     const child = spawn('docker', ['stop', '--time', '5', name], { stdio: 'ignore' });
@@ -256,12 +241,12 @@ async function processJob(job) {
   await mkdir(root, { recursive: true });
   const directory = await mkdtemp(path.join(root, 'execution-'));
   await chmod(directory, 0o777);
-  const containerName = 'max-code-node-' + randomUUID();
+  const containerName = 'max-code-python-' + randomUUID();
   let control = 'ACTIVE';
   let heartbeat;
   let logQueue = Promise.resolve();
   let lastLogAt = 0;
-  let stage = 'Preparing Node.js project';
+  let stage = 'Preparing Python project';
   let progress = 5;
 
   const event = (type, message, metadata) => api(`/${job.id}/events`, {
@@ -273,16 +258,11 @@ async function processJob(job) {
     const source = await api(`/${job.id}/source`, {}, leaseToken);
     await writeSource(directory, source.sourceSnapshot);
     await event('STAGE', 'Project source snapshot prepared in a disposable workspace.');
-    const packageFile = source.sourceSnapshot.find(file => file.path === 'package.json');
-    if (!packageFile) throw new Error('Root package.json is missing from the source snapshot.');
-    const packageJson = JSON.parse(packageFile.content);
-    if (!packageJson || typeof packageJson !== 'object' || Array.isArray(packageJson)) throw new Error('package.json must contain a JSON object.');
-
-    stage = job.operation === 'INSTALL' ? 'Installing dependencies' : 'Running ' + job.operation.toLowerCase();
+    stage = job.operation === 'INSTALL' ? 'Installing Python dependencies' : 'Running Python ' + job.operation.toLowerCase();
     progress = 15;
     await api(`/${job.id}/heartbeat`, {
       method: 'POST',
-      body: JSON.stringify({ stage, progress, message: stage + ' in an isolated Node.js container.' })
+      body: JSON.stringify({ stage, progress, message: stage + ' in an isolated Python container.' })
     }, leaseToken);
 
     heartbeat = setInterval(() => {
@@ -296,7 +276,7 @@ async function processJob(job) {
           }
           await api(`/${job.id}/heartbeat`, {
             method: 'POST',
-            body: JSON.stringify({ stage, progress, message: 'Node.js operation is still running.' })
+            body: JSON.stringify({ stage, progress, message: 'Python operation is still running.' })
           }, leaseToken);
         } catch (error) {
           if (/lease|worker/i.test(String(error?.message || error))) {
@@ -330,7 +310,7 @@ async function processJob(job) {
       exitCode: result.exitCode,
       summary: result.exitCode === 0 ? 'The ' + job.operation.toLowerCase() + ' operation completed.' : (result.tail || 'The project operation failed.'),
       result: {
-        runtime: 'NODE', operation: job.operation, exitCode: result.exitCode, logTail: result.tail,
+        runtime: 'PYTHON', operation: job.operation, exitCode: result.exitCode, logTail: result.tail,
         returnedFileCount: output.sourceChanges.length, deletedFileCount: output.deletedPaths.length,
         artifactUploaded: Boolean(artifact), artifactName: artifact?.artifactName || null
       },
@@ -361,7 +341,7 @@ async function processJob(job) {
 
 async function main() {
   await mkdir(root, { recursive: true });
-  process.stdout.write('MAX Code Node.js execution worker started: ' + workerId + '\\n');
+  process.stdout.write('MAX Code Python execution worker started: ' + workerId + '\\n');
   while (true) {
     try {
       const job = await api('/claim', {
