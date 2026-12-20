@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { formatPublicImagesForChat, getImageSearchQuery } from './public-image-search.service.js';
+import { formatPublicImagesForChat, getImageSearchQuery, isSuitablePersonPortrait } from './public-image-search.service.js';
 
 describe('public image search formatting', () => {
+  it('rejects signatures and logos even when the subject name matches', () => {
+    expect(isSuitablePersonPortrait('Elon Musk Signature.svg', 'Signature of Elon Musk', 'https://upload.wikimedia.org/elon.svg', 'Elon Musk')).toBe(false);
+    expect(isSuitablePersonPortrait('Zion Opaaje logo.png', 'Portrait logo for Zion Opaaje', 'https://example.com/zion.png', 'Zion Opaaje')).toBe(false);
+  });
+
+  it('accepts only name-matched images with explicit portrait context', () => {
+    expect(isSuitablePersonPortrait('Portrait of Zion Opaaje.jpg', 'Photograph of Zion Opaaje', 'https://example.com/zion.jpg', 'Zion Opaaje')).toBe(true);
+    expect(isSuitablePersonPortrait('Zion Opaaje.jpg', '', 'https://example.com/zion.jpg', 'Zion Opaaje')).toBe(false);
+  });
+
   it('extracts an entity from explicit image requests', () => {
     expect(getImageSearchQuery('Show me a picture of Google')).toBe('Google');
   });
