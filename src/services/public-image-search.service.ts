@@ -39,12 +39,12 @@ function plainText(value: unknown): string {
 export function isSuitablePersonPortrait(title: string, description: string, imageUrl: string, personName: string): boolean {
   const titleAndDescription = (String(title ?? '') + ' ' + String(description ?? '')).toLowerCase();
   const url = String(imageUrl ?? '').toLowerCase();
-  const rejected = /\\b(signature|autograph|logo|logotype|wordmark|icon|avatar icon|coat of arms|crest|flag|emblem|illustration|drawing|painting|cartoon|silhouette|poster|screenshot|diagram|map|memorial|statue|sculpture)\\b/i;
+  const rejected = /\b(signature|autograph|logo|logotype|wordmark|icon|avatar icon|coat of arms|crest|flag|emblem|illustration|drawing|painting|cartoon|silhouette|poster|screenshot|diagram|map|memorial|statue|sculpture)\b/i;
   if (rejected.test(titleAndDescription)) return false;
-  if (/\\.svg(?:$|[?#])|\\.gif(?:$|[?#])/.test(url)) return false;
-  const tokens = String(personName ?? '').toLowerCase().split(/\\s+/).filter(token => token.length > 1);
+  if (/\.svg(?:$|[?#])|\.gif(?:$|[?#])/.test(url)) return false;
+  const tokens = String(personName ?? '').toLowerCase().split(/\s+/).filter(token => token.length > 1);
   if (!tokens.length || !tokens.every(token => titleAndDescription.includes(token))) return false;
-  return /\\b(portrait|headshot|photograph|photo|profile picture|pictured|depicts|photo of|picture of)\\b/i.test(titleAndDescription);
+  return /\b(portrait|headshot|photograph|photo|profile picture|pictured|depicts|photo of|picture of)\b/i.test(titleAndDescription);
 }
 
 export function getImageSearchQuery(prompt: string): string | null {
