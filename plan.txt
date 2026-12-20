@@ -1462,3 +1462,16 @@ Implementation branch: `feat/max-code-binary-artifacts`
 - Artifact retention is 30 days. No artifact is uploaded for non-BUILD operations or failed commands.
 - This is an initial Node BUILD artifact convention; projects using non-standard output directories need an explicit artifact configuration in a later enhancement.
 - VPS, real cloud-provider upload/download, tar-in-container-to-worker, and end-to-end execution validation remain outstanding. Generic execution remains disabled until restricted egress is independently verified.
+
+
+## MAX Code — initial Python runtime adapter (2026-12-20)
+
+Implementation branch: `feat/max-code-python-runtime`
+
+- Added `PYTHON` to the generic execution runtime enum with a PostgreSQL enum migration.
+- The authenticated job API accepts an optional `runtime` field; omission preserves the existing `NODE` default. Python jobs use the existing MAX Auth usage reservation/release boundary, source snapshots, idempotency, queue limits, lease fencing, cancellation, source-change return and artifact metadata.
+- Added Python project metadata policy: root `requirements.txt` and/or `pyproject.toml`; initial adapter explicitly rejects Pipenv and Poetry. Python BUILD requires `pyproject.toml`.
+- Added a separate Python worker process that claims only `PYTHON` jobs, uses a separately configured digest-pinned job image, and selects fixed operations: pip install, `python -m build`, pytest, Ruff and mypy. No client-supplied shell command is accepted.
+- Added a separate Compose service, worker Dockerfile, environment example, README guidance and unit tests for Python project policy.
+- IMPORTANT IMPLEMENTATION LIMIT: this is the initial adapter slice. The Python job image must be built and pinned with Python 3.12, pip, build, pytest, Ruff and mypy; dependency installation behavior and lockfile/hash enforcement need further hardening. The worker currently reuses the generic source-change and artifact transport. Runtime image digest, Docker execution, API integration, egress controls, DB migration and end-to-end job flow have NOT been tested.
+- Feature flags remain disabled by default. Do not enable generic execution until host-level default-deny egress and dependency-proxy allowlisting are independently verified on the VPS.
