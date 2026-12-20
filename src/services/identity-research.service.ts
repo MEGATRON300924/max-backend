@@ -18,7 +18,7 @@ export const NO_INFO_SUMMARY = 'Public sources did not provide enough consistent
 export function getIdentityResearchSubject(prompt: string): string | null {
   const value = String(prompt ?? '').trim();
   if (!value || value.length > 300) return null;
-  const match = value.match(/\b(who\s+is|who's|tell\s+me\s+about)\s+(.+?)(?:\?|$)/i);
+  const match = value.match(/\b(who\s+is|who's|tell\s+me\s+about|give\s+me\s+information\s+about)\s+(.+?)(?:\?|$)/i);
   if (!match) return null;
   const subject = String(match[2] ?? '')
     .replace(/\s*(?:[,;]|\s(?:and\s+(?:what|how|why|where|when|who)|please|pls)\b).*$/i, '')
