@@ -30,6 +30,23 @@ function plainText(value: unknown): string {
     .trim();
 }
 
+
+/**
+ * Conservative gate for person-profile images. A name match is not enough:
+ * signatures, logos, icons and vector artwork must never be presented as
+ * someone's portrait. Require explicit portrait/photo context in metadata.
+ */
+export function isSuitablePersonPortrait(title: string, description: string, imageUrl: string, personName: string): boolean {
+  const titleAndDescription = (String(title ?? '') + ' ' + String(description ?? '')).toLowerCase();
+  const url = String(imageUrl ?? '').toLowerCase();
+  const rejected = /\b(signature|autograph|logo|logotype|wordmark|icon|avatar icon|coat of arms|crest|flag|emblem|illustration|drawing|painting|cartoon|silhouette|poster|screenshot|diagram|map|memorial|statue|sculpture)\b/i;
+  if (rejected.test(titleAndDescription)) return false;
+  if (/\.svg(?:$|[?#])|\.gif(?:$|[?#])/.test(url)) return false;
+  const tokens = String(personName ?? '').toLowerCase().split(/\s+/).filter(token => token.length > 1);
+  if (!tokens.length || !tokens.every(token => titleAndDescription.includes(token))) return false;
+  return /\b(portrait|headshot|photograph|photo|profile picture|pictured|depicts|photo of|picture of)\b/i.test(titleAndDescription);
+}
+
 export function getImageSearchQuery(prompt: string): string | null {
   const value = String(prompt ?? '').trim();
   if (!value || value.length > 500) return null;
@@ -95,11 +112,7 @@ export async function searchPublicImages(query: string, maxResults = 3, requireN
 
       const title = plainText(page.title).replace(/^File:/, '') || 'Wikimedia Commons image';
       const description = plainText(metadata.ImageDescription?.value).slice(0, 280);
-      if (requireNameMatch) {
-        const nameTokens = search.toLowerCase().split(/\s+/).filter((token) => token.length > 1);
-        const evidence = (title + ' ' + description).toLowerCase();
-        if (!nameTokens.length || !nameTokens.every((token) => evidence.includes(token))) return [];
-      }
+      if (requireNameMatch && !isSuitablePersonPortrait(title, description, originalUrl, search)) return [];
       return [{
         title,
         thumbnailUrl,
@@ -149,11 +162,7 @@ async function searchOpenverseImages(query: string, maxResults: number, requireN
       const title = plainText(item.title) || 'Openly licensed image';
       const creator = plainText(item.creator || item.attribution);
       const description = (item.tags ?? []).map((tag) => plainText(tag.name)).filter(Boolean).join(', ').slice(0, 280);
-      if (requireNameMatch) {
-        const tokens = query.toLowerCase().split(/\s+/).filter((token) => token.length > 1);
-        const evidence = (title + ' ' + description).toLowerCase();
-        if (!tokens.length || !tokens.every((token) => evidence.includes(token))) return [];
-      }
+      if (requireNameMatch && !isSuitablePersonPortrait(title, description, originalUrl, query)) return [];
       return [{
         title,
         thumbnailUrl,
