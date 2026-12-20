@@ -8,7 +8,7 @@
  * is downloaded or stored.
  */
 import { logger } from '../config/logger.js';
-import { searchKnowledgeGraph } from './knowledge-graph.service.js';
+import { searchKnowledgeGraph, selectExactKnowledgeGraphEntity } from './knowledge-graph.service.js';
 import { getFootballMatch } from './football.service.js';
 import { NO_INFO_SUMMARY, getIdentityResearchSubject, researchPublicIdentity, researchViaWikipedia, type IdentityResearchResult } from './identity-research.service.js';
 import { getImageSearchQuery, isIdentityImageRequest, searchAllPublicImages, type PublicImageResult } from './public-image-search.service.js';
@@ -201,7 +201,10 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
     })
   ]);
 
-  const graphEntity = knowledgeGraph?.entities.find(entity => entity.exactNameMatch);
+  const graphEntity = knowledgeGraph ? selectExactKnowledgeGraphEntity(knowledgeGraph) : null;
+  if (knowledgeGraph && !graphEntity && knowledgeGraph.entities.filter(entity => entity.exactNameMatch).length > 1) {
+    logger.info({ subject }, 'Google Knowledge Graph returned multiple exact-name people; skipping portrait to avoid identity conflation');
+  }
   let research = aiResearch && buildProfileBlock(aiResearch, images) ? aiResearch : null;
   if (!research) {
     research = await withTimeout(researchViaWikipedia(subject), 12000).catch((error: Error) => {
