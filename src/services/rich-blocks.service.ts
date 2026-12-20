@@ -215,7 +215,7 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
     const graphSource = graphSourceUrl ? {
       title: 'Google Knowledge Graph — ' + graphEntity.name,
       url: graphSourceUrl,
-      host: new URL(graphSourceUrl).hostname.replace(/^www\\./, '')
+      host: new URL(graphSourceUrl).hostname.replace(/^www\./, '')
     } : null;
     const graphImage = graphEntity.imageUrl ? {
       url: graphEntity.imageUrl,
