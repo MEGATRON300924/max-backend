@@ -25,7 +25,7 @@ describe('researchViaWikipedia', () => {
     const { researchViaWikipedia } = await import('./identity-research.service.js');
     const result = await researchViaWikipedia('elon musk', fetchMock as unknown as typeof fetch);
     expect(result?.displayName).toBe('Elon Musk');
-    expect(result?.sources[0].host).toBe('en.wikipedia.org');
+    expect(result?.sources?.[0]?.host).toBe('en.wikipedia.org');
     expect(result?.image?.url).toContain('wikimedia');
   });
   it('rejects a non-matching article', async () => {
