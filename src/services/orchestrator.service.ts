@@ -135,14 +135,19 @@ async function appendPublicImages(
 ): Promise<string> {
   const query = getImageSearchQuery(userPrompt);
   if (!query) return responseText;
-  const images = await searchAllPublicImages(query, 5, isIdentityImageRequest(userPrompt));
   const identityRequest = isIdentityImageRequest(userPrompt);
+  const images = await searchAllPublicImages(query, 5, identityRequest);
   let responseWithProfileImage = responseText;
   const firstImage = images[0];
+  // An image is decoration, never identity evidence. Attach it only after the
+  // profile itself has facts and attributable sources.
   if (identityRequest && firstImage) {
     responseWithProfileImage = responseText.replace(/\[\[MAX_PUBLIC_PROFILE:([^\]]+)\]\]/, (_marker, encoded: string) => {
       try {
         const profile = JSON.parse(decodeURIComponent(encoded)) as Record<string, unknown>;
+        const hasFacts = Array.isArray(profile.facts) && profile.facts.length > 0;
+        const hasSources = Array.isArray(profile.sources) && profile.sources.length > 0;
+        if (profile.confidence !== 'supported' || !hasFacts || !hasSources) return _marker;
         profile.image = { url: firstImage.thumbnailUrl, originalUrl: firstImage.originalUrl, sourceUrl: firstImage.sourceUrl, title: firstImage.title, license: firstImage.license };
         return '[[MAX_PUBLIC_PROFILE:' + encodeURIComponent(JSON.stringify(profile)) + ']]';
       } catch {
