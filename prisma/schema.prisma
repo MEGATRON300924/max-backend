@@ -867,6 +867,7 @@ model ProjectBuildJob {
 
 enum CodeExecutionRuntime {
   NODE
+  PYTHON
   @@schema("max_backend")
 }
 
