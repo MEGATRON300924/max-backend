@@ -185,7 +185,7 @@ async function collectBuildArtifact(directory, archivePath) {
       const child = relative ? relative + '/' + entry.name : entry.name;
       if (entry.isDirectory()) {
         if (ignoredOutputDirectories.has(entry.name) && child !== '.next') continue;
-        if (artifactOutputDirectories.has(entry.name) && child !== '.next') {
+        if (child === '.next/static' || artifactOutputDirectories.has(entry.name) && child !== '.next') {
           selected.add(child);
           continue;
         }
@@ -198,7 +198,7 @@ async function collectBuildArtifact(directory, archivePath) {
   await walk(directory);
   if (!selected.size) return null;
   await new Promise((resolve, reject) => {
-    const args = ['-czf', archivePath, '-C', directory, ...selected];
+    const args = ['-czf', archivePath, '-C', directory, '--', ...selected];
     const child = spawn('tar', args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let stderr = '';
     child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-2000); });
