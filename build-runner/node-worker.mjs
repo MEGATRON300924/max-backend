@@ -319,7 +319,8 @@ async function processJob(job) {
       summary: result.exitCode === 0 ? 'The ' + job.operation.toLowerCase() + ' operation completed.' : (result.tail || 'The project operation failed.'),
       result: {
         runtime: 'NODE', operation: job.operation, exitCode: result.exitCode, logTail: result.tail,
-        returnedFileCount: output.sourceChanges.length, deletedFileCount: output.deletedPaths.length,\n        artifactUploaded: Boolean(artifact), artifactName: artifact?.artifactName || null
+        returnedFileCount: output.sourceChanges.length, deletedFileCount: output.deletedPaths.length,
+        artifactUploaded: Boolean(artifact), artifactName: artifact?.artifactName || null
       },
       sourceChanges: output.sourceChanges,
       deletedPaths: output.deletedPaths
