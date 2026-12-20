@@ -75,7 +75,7 @@ guestChatRouter.post('/messages', async (req, res, next) => {
     const generated = await orchestrateWebGuest(turns, input.latestContent);
     const session = await prisma.guestChatSession.findUnique({ where: { tokenHash }, select: { messageCount: true } });
     res.json({ data: {
-      message: { role: 'model', content: generated.text, provider: generated.provider, model: generated.model },
+      message: { role: 'model', content: generated.text, provider: generated.provider, model: generated.model, ...(generated.blocks?.length ? { blocks: generated.blocks } : {}) },
       messageCount: session?.messageCount ?? 0,
       remainingMessages: Math.max(0, MAX_MESSAGES_PER_SESSION - (session?.messageCount ?? MAX_MESSAGES_PER_SESSION))
     } });

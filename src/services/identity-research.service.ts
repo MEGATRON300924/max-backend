@@ -12,13 +12,23 @@ export type IdentityProfile = {
 };
 export type IdentityResearchResult = IdentityProfile & { subject: string };
 
+const GENERIC_SUBJECT = /^(?:you|yourself|your\b.*|me|myself|my\b.*|us|we|everyone|everything|anything|something|nothing|max|max ai|ai|how\b.*|what\b.*|why\b.*|when\b.*|where\b.*|which\b.*|a|an)$/i;
+export const NO_INFO_SUMMARY = 'Public sources did not provide enough consistent information for a detailed biography.';
+
 export function getIdentityResearchSubject(prompt: string): string | null {
   const value = String(prompt ?? '').trim();
-  if (!value || value.length > 500) return null;
-  const match = value.match(/\b(?:who\s+is|who's|tell\s+me\s+about)\s+(.+?)(?:\?|$)/i);
+  if (!value || value.length > 300) return null;
+  const match = value.match(/\b(who\s+is|who's|tell\s+me\s+about)\s+(.+?)(?:\?|$)/i);
   if (!match) return null;
-  const subject = String(match[1] ?? '').replace(/[.!]+$/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
-  if (!subject || /^(?:he|she|they|him|her|them|it|this|that|someone|somebody)$/i.test(subject)) return null;
+  const subject = String(match[2] ?? '')
+    .replace(/\s*(?:[,;]|\s(?:and\s+(?:what|how|why|where|when|who)|please|pls)\b).*$/i, '')
+    .replace(/^["'“‘]+|["'”’.!]+$/g, '')
+    .replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!subject || subject.split(' ').length > 6) return null;
+  if (/^the\s+[a-z]/.test(subject)) return null;
+  if (/^(?:he|she|they|him|her|them|it|this|that|someone|somebody)$/i.test(subject) || GENERIC_SUBJECT.test(subject)) return null;
+  // The broad "tell me about" phrase is only an identity request for proper nouns.
+  if (/^tell/i.test(match[1] ?? '') && !/^[A-Z@]/.test(subject)) return null;
   return subject;
 }
 function safeSource(url: string): { url: string; host: string } | null {
@@ -48,7 +58,7 @@ function parseProfile(text: string, subject: string): Pick<IdentityProfile, 'dis
       return {
         displayName: cleanString(parsed.displayName, 120) || subject,
         headline: cleanString(parsed.headline, 180),
-        summary: summary || 'Public sources did not provide enough consistent information for a detailed biography.',
+        summary: summary || NO_INFO_SUMMARY,
         facts, profiles, confidence: facts.length || summary ? 'supported' : 'limited'
       };
     } catch { /* Use a cautious text fallback below. */ }
@@ -86,7 +96,4 @@ export async function researchPublicIdentity(subject: string): Promise<IdentityR
     confidence: sources.length && profile.summary ? 'supported' : 'limited',
     sources
   };
-}
-export function formatIdentityResearchForChat(result: IdentityResearchResult): string {
-  return '\n\n[[MAX_PUBLIC_PROFILE:' + encodeURIComponent(JSON.stringify(result)) + ']]';
 }

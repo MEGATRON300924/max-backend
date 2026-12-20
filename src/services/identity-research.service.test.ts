@@ -1,18 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { formatIdentityResearchForChat, getIdentityResearchSubject } from './identity-research.service.js';
-describe('public identity research', () => {
+import { getIdentityResearchSubject } from './identity-research.service.js';
+
+describe('public identity research subject detection', () => {
   it('extracts a named subject from a direct identity question', () => expect(getIdentityResearchSubject('Who is Zion Opaaje?')).toBe('Zion Opaaje'));
   it('extracts subjects without requiring a question mark', () => expect(getIdentityResearchSubject("Tell me about Google's founders")).toBe("Google's founders"));
+  it('keeps proper-noun company names that start with The', () => expect(getIdentityResearchSubject('Who is The Tron Forge Limited?')).toBe('The Tron Forge Limited'));
+  it('stops at a follow-up clause', () => expect(getIdentityResearchSubject('Who is Zion Opaaje and what does he do?')).toBe('Zion Opaaje'));
   it('does not research unresolved pronouns', () => expect(getIdentityResearchSubject('Who is him?')).toBeNull());
-  it('does not trigger for unrelated questions', () => expect(getIdentityResearchSubject('How does Google Search work?')).toBeNull());
-  it('emits a structured profile marker for the chat renderer', () => {
-    const result = formatIdentityResearchForChat({
-      subject: 'Zion Opaaje', displayName: 'Zion Opaaje', headline: 'Founder, The Tron Forge Limited',
-      summary: 'A technology founder.', facts: ['Founded The Tron Forge Limited.'],
-      profiles: [{ platform: 'LinkedIn', title: 'LinkedIn profile', url: 'https://linkedin.com/in/example' }],
-      sources: [{ title: 'Official website', url: 'https://example.com/about', host: 'example.com' }], confidence: 'supported'
-    });
-    expect(result).toContain('[[MAX_PUBLIC_PROFILE:');
-    expect(decodeURIComponent(result.match(/\[\[MAX_PUBLIC_PROFILE:(.+)\]\]/)?.[1] || '')).toContain('Zion Opaaje');
+  it('does not treat roles or generic questions as identities', () => {
+    expect(getIdentityResearchSubject('Who is the best footballer?')).toBeNull();
+    expect(getIdentityResearchSubject('Who is your creator?')).toBeNull();
+    expect(getIdentityResearchSubject('Tell me about your day')).toBeNull();
   });
+  it('only treats "tell me about" as an identity request for proper nouns', () => expect(getIdentityResearchSubject('Tell me about react hooks')).toBeNull());
+  it('does not trigger for unrelated questions', () => expect(getIdentityResearchSubject('How does Google Search work?')).toBeNull());
 });

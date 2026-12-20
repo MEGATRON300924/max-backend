@@ -88,7 +88,7 @@ function fixtureStatus(short: string) {
   if (['CANC', 'ABD', 'AWD', 'WO'].includes(short)) return 'cancelled';
   return 'unknown';
 }
-function normalizeGoalEvents(events: JsonRecord[]) {
+function normalizeGoalEvents(events: JsonRecord[], homeId?: unknown, awayId?: unknown) {
   return events.filter(event => {
     const type = String(event.type || '').toLowerCase();
     const detail = String(event.detail || '').toLowerCase();
@@ -100,8 +100,9 @@ function normalizeGoalEvents(events: JsonRecord[]) {
     player: String(event.player?.name || 'Unknown scorer'),
     assist: String(event.assist?.name || ''),
     teamId: Number(event.team?.id || 0),
+    side: (Number(event.team?.id || 0) === Number(homeId) ? 'home' : Number(event.team?.id || 0) === Number(awayId) ? 'away' : '') as 'home' | 'away' | '',
     detail: String(event.detail || 'Goal')
-  })).sort((a, b) => a.minute - b.minute || (a.extraMinute || 0) - (b.extraMinute || 0));
+  })).filter(event => event.side !== '').sort((a, b) => a.minute - b.minute || (a.extraMinute || 0) - (b.extraMinute || 0));
 }
 function normalizeFixture(fixture: JsonRecord, events: JsonRecord[]) {
   const short = String(fixture.fixture?.status?.short || '');
@@ -123,7 +124,7 @@ function normalizeFixture(fixture: JsonRecord, events: JsonRecord[]) {
     venue: String(fixture.fixture?.venue?.name || ''),
     home: { id: Number(home.id || 0), name: String(home.name || 'Home'), logo: safeLogo(home.logo), score: fixture.goals?.home === null || fixture.goals?.home === undefined ? null : Number(fixture.goals.home) },
     away: { id: Number(away.id || 0), name: String(away.name || 'Away'), logo: safeLogo(away.logo), score: fixture.goals?.away === null || fixture.goals?.away === undefined ? null : Number(fixture.goals.away) },
-    goals: normalizeGoalEvents(events).filter(event => event.teamId === Number(home.id) || event.teamId === Number(away.id)),
+    goals: normalizeGoalEvents(events, home.id, away.id),
     refreshAfterSeconds: status === 'live' ? 120 : 0
   };
 }
@@ -250,11 +251,19 @@ function normalizePitchMatch(match: PitchMatch, live?: PitchLive) {
   const home = live?.home_team || match.home_team || {};
   const away = live?.away_team || match.away_team || {};
   const status = pitchStatus(live?.status || match.status);
-  const events = (live?.events || []).filter(event => ['goal', 'own_goal', 'penalty'].includes(String(event.type || '').toLowerCase())).map(event => ({
-    type: 'goal', minute: Number(event.minute || 0), extraMinute: Number(event.added || 0) || null,
-    player: String(event.player?.name || 'Unknown scorer'), assist: String(event.assist?.name || ''),
-    teamId: String(event.team_id || ''), detail: String(event.type || 'goal')
-  })).sort((a, b) => a.minute - b.minute || (a.extraMinute || 0) - (b.extraMinute || 0));
+  const homeId = String(home.id || match.home_team?.id || '');
+  const awayId = String(away.id || match.away_team?.id || '');
+  const events = (live?.events || []).filter(event => ['goal', 'own_goal', 'penalty'].includes(String(event.type || '').toLowerCase())).map(event => {
+    const type = String(event.type || '').toLowerCase();
+    const teamId = String(event.team_id || '');
+    const ownGoal = type === 'own_goal';
+    const scoringId = ownGoal ? (teamId === homeId ? awayId : homeId) : teamId;
+    return {
+      type: 'goal', minute: Number(event.minute || 0), extraMinute: Number(event.added || 0) || null,
+      player: String(event.player?.name || 'Unknown scorer') + (ownGoal ? ' (OG)' : ''), assist: String(event.assist?.name || ''),
+      teamId: scoringId, side: (scoringId === homeId ? 'home' : scoringId === awayId ? 'away' : '') as 'home' | 'away' | '', detail: type
+    };
+  }).filter(event => event.side !== '').sort((a, b) => a.minute - b.minute || (a.extraMinute || 0) - (b.extraMinute || 0));
   const kickoffAt = match.time_utc ? Date.parse(match.time_utc) : 0;
   return {
     id: match.id, status, statusShort: String(live?.clock?.period || match.status || ''),
@@ -298,9 +307,10 @@ async function getPitchApiMatch(homeName: string, awayName: string, fixtureId?: 
   }
   if (!match?.id) throw new ApiError(404, 'FOOTBALL_MATCH_NOT_FOUND', 'PitchAPI did not return a matching fixture.');
   let live: PitchLive | undefined;
-  if (pitchStatus(match.status) === 'live' || !fixtureId) {
+  const baseStatus = pitchStatus(match.status);
+  if (baseStatus === 'live' || baseStatus === 'full_time' || baseStatus === 'unknown') {
     try { live = await pitchGet<PitchLive>('/matches/' + encodeURIComponent(match.id) + '/live'); }
-    catch (error) { if (pitchStatus(match.status) === 'live') throw error; }
+    catch (error) { if (baseStatus === 'live') throw error; }
   }
   const normalized = normalizePitchMatch(match, live);
   store(cacheKey, normalized, normalized.status === 'live' ? 25_000 : normalized.status === 'upcoming' ? 5 * 60_000 : 60 * 60_000);
