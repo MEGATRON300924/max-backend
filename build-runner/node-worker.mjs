@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createReadStream } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -173,7 +174,7 @@ function runContainer(directory, job, onLine, containerName) {
 }
 
 const artifactOutputDirectories = new Set(['dist', 'build', 'out', 'release', 'artifacts', 'standalone']);
-const artifactExtensions = new Set(['.tgz', '.zip', '.wasm', '.jar', '.war', '.bin', '.pdf']);
+const artifactExtensions = new Set(['.tgz', '.zip', '.wasm', '.jar', '.war', '.bin', '.pdf', '.apk', '.aab', '.ipa', '.dmg', '.exe', '.msi', '.deb', '.rpm', '.appimage']);
 
 async function collectBuildArtifact(directory, archivePath) {
   const selected = new Set();
@@ -218,16 +219,18 @@ async function uploadBuildArtifact(job, directory, leaseToken) {
   try {
     const artifactPath = await collectBuildArtifact(directory, archivePath);
     if (!artifactPath) return null;
-    const bytes = await readFile(artifactPath);
+    const info = await stat(artifactPath);
     const response = await fetch(apiBase + '/' + job.id + '/artifact', {
       method: 'PUT',
       headers: {
         ...baseHeaders,
         'Content-Type': 'application/octet-stream',
+        'Content-Length': String(info.size),
         'X-MAX-Code-Execution-Lease-Token': leaseToken,
         'X-MAX-Code-Artifact-Name': 'max-code-build-' + job.id.slice(0, 8) + '.tar.gz'
       },
-      body: bytes,
+      body: createReadStream(artifactPath),
+      duplex: 'half',
       signal: AbortSignal.timeout(120000)
     });
     const payload = await response.json().catch(() => ({}));
