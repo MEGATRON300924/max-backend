@@ -201,9 +201,17 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
     })
   ]);
 
+  const exactGraphMatches = knowledgeGraph?.entities.filter(entity => entity.exactNameMatch) ?? [];
+  const graphAmbiguous = exactGraphMatches.length > 1;
   const graphEntity = knowledgeGraph ? selectExactKnowledgeGraphEntity(knowledgeGraph) : null;
-  if (knowledgeGraph && !graphEntity && knowledgeGraph.entities.filter(entity => entity.exactNameMatch).length > 1) {
-    logger.info({ subject }, 'Google Knowledge Graph returned multiple exact-name people; skipping portrait to avoid identity conflation');
+  if (graphAmbiguous) {
+    logger.info({ subject, exactMatchCount: exactGraphMatches.length }, 'Google Knowledge Graph returned multiple exact-name people; requesting identity clarification');
+    images.splice(0, images.length);
+    return {
+      blocks: [],
+      context: 'Google Knowledge Graph returned multiple distinct Person entities with the exact name "' + subject + '". Do not choose a portrait or combine biographies. Explain briefly that the name is ambiguous and ask the user for one distinguishing detail (for example profession, organisation, or location) before presenting a profile.',
+      directText: ''
+    };
   }
   let research = aiResearch && buildProfileBlock(aiResearch, images) ? aiResearch : null;
   if (!research) {
