@@ -123,15 +123,14 @@ async function collectSourceChanges(directory, originalSource) {
 
 function commandFor(job) {
   if (job.runtime !== 'PYTHON') throw new Error('Python worker received a non-Python job.');
-  const hasRequirements = true;
   if (job.operation === 'INSTALL') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; if [ -f pyproject.toml ]; then python -m pip install --no-cache-dir .; fi';
-  if (job.operation === 'BUILD') return 'python -m build';
-  if (job.operation === 'TEST') return 'python -m pytest -q';
+  if (job.operation === 'BUILD') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; python -m build';
+  if (job.operation === 'TEST') return 'if [ -f requirements.txt ]; then python -m pip install --no-cache-dir -r requirements.txt; fi; python -m pytest -q';
   if (job.operation === 'LINT') return 'python -m ruff check .';
   if (job.operation === 'TYPECHECK') return 'python -m mypy .';
   throw new Error('Unsupported Python operation.');
 }
-function commandForNode(job) {
+function unusedNodeCommandForReference(job) {
   const pm = job.packageManager;
   if (!['npm', 'pnpm', 'yarn'].includes(pm)) throw new Error('Unsupported package manager.');
   if (job.operation === 'INSTALL') {
