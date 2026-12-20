@@ -58,3 +58,41 @@ describe('validateEducationOrganisation', () => {
     expectErrorCode(() => validateEducationOrganisation({ ...verifiedOwner, role: 'MEMBER' }), 'ORGANISATION_OWNER_REQUIRED');
   });
 });
+
+
+describe('schoolOrganisationAuthHeaders', () => {
+  it('forwards an existing bearer credential unchanged', async () => {
+    const headers = schoolOrganisationAuthHeaders({ authorization: 'Bearer oauth-access-token' });
+    expect(headers).toEqual({ Authorization: 'Bearer oauth-access-token' });
+  });
+
+  it('forwards only the Schools access cookie and trusted origin to MAX Auth', () => {
+    const headers = schoolOrganisationAuthHeaders({
+      cookie: '__Secure-max_schools_access=access-token; __Secure-max_schools_refresh=refresh-secret; other=value',
+      origin: 'https://schools.max-ai.name.ng'
+    });
+    expect(headers).toEqual({
+      Cookie: '__Secure-max_schools_access=access-token',
+      Origin: 'https://schools.max-ai.name.ng'
+    });
+    expect(JSON.stringify(headers)).not.toContain('refresh-secret');
+    expect(JSON.stringify(headers)).not.toContain('other=value');
+  });
+
+  it('rejects a cookie session from an untrusted or missing origin', () => {
+    expect(() => schoolOrganisationAuthHeaders({
+      cookie: '__Secure-max_schools_access=access-token',
+      origin: 'https://attacker.example'
+    })).toThrow(expect.objectContaining({ code: 'AUTH_REQUIRED' }));
+    expect(() => schoolOrganisationAuthHeaders({
+      cookie: '__Secure-max_schools_access=access-token'
+    })).toThrow(expect.objectContaining({ code: 'AUTH_REQUIRED' }));
+  });
+
+  it('rejects a missing Schools access cookie', () => {
+    expect(() => schoolOrganisationAuthHeaders({
+      cookie: '__Secure-max_schools_refresh=refresh-secret',
+      origin: 'https://schools.max-ai.name.ng'
+    })).toThrow(expect.objectContaining({ code: 'AUTH_REQUIRED' }));
+  });
+});
