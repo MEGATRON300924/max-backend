@@ -170,7 +170,7 @@ userRouter.get('/jobs/:jobId', async (req: AuthenticatedRequest, res, next) => {
       id: job.id, runtime: job.runtime, operation: job.operation, status: job.status,
       packageManager: job.packageManager, attempt: job.attempt, progress: job.progress,
       stage: job.stage, exitCode: job.exitCode, result: job.result,
-      artifact: job.artifactCloudFileId ? { name: job.artifactName, mimeType: job.artifactMimeType, sizeBytes: job.artifactSizeBytes ? Number(job.artifactSizeBytes) : null, downloadPath: '/api/v1/code-execution/jobs/' + job.id + '/download' } : null,
+      artifact: job.artifactCloudFileId ? { name: job.artifactName, mimeType: job.artifactMimeType, sizeBytes: job.artifactSizeBytes ? Number(job.artifactSizeBytes) : null, downloadPath: env.API_PREFIX + '/code-execution/jobs/' + job.id + '/download' } : null,
       errorCode: job.errorCode, errorMessage: job.errorMessage,
       startedAt: job.startedAt, completedAt: job.completedAt,
       createdAt: job.createdAt, updatedAt: job.updatedAt,
