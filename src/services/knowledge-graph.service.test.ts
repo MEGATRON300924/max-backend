@@ -68,4 +68,16 @@ describe('normalizeKnowledgeGraphResults', () => {
     expect(result.exactMatchFound).toBe(false);
   });
 
+  it('rejects multiple exact-name people as ambiguous', async () => {
+    const { selectExactKnowledgeGraphEntity } = await import('./knowledge-graph.service.js');
+    const result = normalizeKnowledgeGraphResults({
+      itemListElement: [
+        { result: { '@type': ['Person'], name: 'Alex Smith', '@id': 'kg:/person/1' } },
+        { result: { '@type': ['Person'], name: 'Alex Smith', '@id': 'kg:/person/2' } }
+      ]
+    }, 'Alex Smith');
+
+    expect(selectExactKnowledgeGraphEntity(result)).toBeNull();
+  });
+
 });
