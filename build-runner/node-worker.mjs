@@ -114,8 +114,7 @@ async function collectSourceChanges(directory, originalSource) {
   }
   const deletedPaths = [];
   for (const filePath of original.keys()) {
-    const firstSegment = filePath.split('/')[0];
-    if (ignoredOutputDirectories.has(firstSegment)) continue;
+    if (filePath.split('/').some(segment => ignoredOutputDirectories.has(segment))) continue;
     if (!current.has(filePath) && deletedPaths.length < 50) deletedPaths.push(filePath);
   }
   return { sourceChanges, deletedPaths };
@@ -248,18 +247,22 @@ async function processJob(job) {
     }
 
     const output = await collectSourceChanges(directory, source.sourceSnapshot);
+    const completion = {
+      exitCode: result.exitCode,
+      summary: result.exitCode === 0 ? 'The ' + job.operation.toLowerCase() + ' operation completed.' : (result.tail || 'The project operation failed.'),
+      result: {
+        runtime: 'NODE', operation: job.operation, exitCode: result.exitCode, logTail: result.tail,
+        returnedFileCount: output.sourceChanges.length, deletedFileCount: output.deletedPaths.length
+      },
+      sourceChanges: output.sourceChanges,
+      deletedPaths: output.deletedPaths
+    };
+    while (Buffer.byteLength(JSON.stringify(completion), 'utf8') > 1500 * 1024 && completion.sourceChanges.length) {
+      completion.sourceChanges.pop();
+    }
     await api(`/${job.id}/complete`, {
       method: 'POST',
-      body: JSON.stringify({
-        exitCode: result.exitCode,
-        summary: result.exitCode === 0 ? 'The ' + job.operation.toLowerCase() + ' operation completed.' : (result.tail || 'The project operation failed.'),
-        result: {
-          runtime: 'NODE', operation: job.operation, exitCode: result.exitCode, logTail: result.tail,
-          returnedFileCount: output.sourceChanges.length, deletedFileCount: output.deletedPaths.length
-        },
-        sourceChanges: output.sourceChanges,
-        deletedPaths: output.deletedPaths
-      })
+      body: JSON.stringify(completion)
     }, leaseToken);
   } catch (error) {
     if (control !== 'LEASE_LOST') {
