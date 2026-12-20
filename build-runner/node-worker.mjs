@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
@@ -77,6 +77,48 @@ async function writeSource(directory, source) {
     await writeFile(target, content, { flag: 'wx', mode: 0o666 });
     await chmod(target, 0o666);
   }
+}
+
+const ignoredOutputDirectories = new Set(['node_modules', '.git', '.next', 'dist', 'build', 'coverage', '.turbo', '.cache', '.vercel']);
+
+async function collectSourceChanges(directory, originalSource) {
+  const original = new Map(originalSource.map(file => [safeRelativePath(file.path), String(file.content ?? '')]));
+  const current = new Map();
+  const walk = async (folder, relative = '') => {
+    const entries = await readdir(folder, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const childRelative = relative ? relative + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) {
+        if (ignoredOutputDirectories.has(entry.name)) continue;
+        await walk(path.join(folder, entry.name), childRelative);
+      } else if (entry.isFile()) {
+        const safePath = safeRelativePath(childRelative);
+        const info = await stat(path.join(folder, childRelative));
+        if (info.size > 512 * 1024) continue;
+        const bytes = await readFile(path.join(folder, childRelative));
+        if (bytes.includes(0)) continue;
+        current.set(safePath, bytes.toString('utf8'));
+      }
+    }
+  };
+  await walk(directory);
+  const sourceChanges = [];
+  let totalBytes = 0;
+  for (const [filePath, content] of current) {
+    if (original.get(filePath) === content) continue;
+    const bytes = Buffer.byteLength(content, 'utf8');
+    if (sourceChanges.length >= 50 || totalBytes + bytes > 1024 * 1024) continue;
+    sourceChanges.push({ path: filePath, content });
+    totalBytes += bytes;
+  }
+  const deletedPaths = [];
+  for (const filePath of original.keys()) {
+    const firstSegment = filePath.split('/')[0];
+    if (ignoredOutputDirectories.has(firstSegment)) continue;
+    if (!current.has(filePath) && deletedPaths.length < 50) deletedPaths.push(filePath);
+  }
+  return { sourceChanges, deletedPaths };
 }
 
 function commandFor(job) {
@@ -205,12 +247,18 @@ async function processJob(job) {
       return;
     }
 
+    const output = await collectSourceChanges(directory, source.sourceSnapshot);
     await api(`/${job.id}/complete`, {
       method: 'POST',
       body: JSON.stringify({
         exitCode: result.exitCode,
         summary: result.exitCode === 0 ? 'The ' + job.operation.toLowerCase() + ' operation completed.' : (result.tail || 'The project operation failed.'),
-        result: { runtime: 'NODE', operation: job.operation, exitCode: result.exitCode, logTail: result.tail }
+        result: {
+          runtime: 'NODE', operation: job.operation, exitCode: result.exitCode, logTail: result.tail,
+          returnedFileCount: output.sourceChanges.length, deletedFileCount: output.deletedPaths.length
+        },
+        sourceChanges: output.sourceChanges,
+        deletedPaths: output.deletedPaths
       })
     }, leaseToken);
   } catch (error) {
