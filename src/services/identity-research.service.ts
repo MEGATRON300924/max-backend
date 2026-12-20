@@ -25,7 +25,7 @@ export function getIdentityResearchSubject(prompt: string): string | null {
     .replace(/^["'“‘]+|["'”’.!]+$/g, '')
     .replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!subject || subject.split(' ').length > 6) return null;
-  if (/^the\\s+[a-z]/.test(subject)) return null;
+  if (/^the\s+[a-z]/.test(subject)) return null;
   if (/^(?:he|she|they|him|her|them|it|this|that|someone|somebody)$/i.test(subject) || GENERIC_SUBJECT.test(subject)) return null;
   // The broad "tell me about" phrase is only an identity request for proper nouns.
   if (/^tell/i.test(match[1] ?? '') && !/^[A-Z@]/.test(subject)) return null;
