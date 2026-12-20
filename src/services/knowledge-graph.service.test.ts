@@ -13,12 +13,12 @@ describe('normalizeKnowledgeGraphResults', () => {
           description: 'Technology entrepreneur',
           detailedDescription: {
             articleBody: 'A Nigerian technology entrepreneur.',
-            url: 'https://example.com/profile',
+            url: 'http://example.com/profile',
             license: 'https://example.com/license'
           },
           image: {
             contentUrl: 'https://images.example.com/zion.jpg',
-            url: 'https://example.com/image-source',
+            url: 'http://example.com/image-source',
             license: 'https://creativecommons.org/licenses/by/4.0/'
           },
           url: 'https://example.com'
@@ -32,7 +32,8 @@ describe('normalizeKnowledgeGraphResults', () => {
       name: 'Zion Opaaje',
       exactNameMatch: true,
       imageUrl: 'https://images.example.com/zion.jpg',
-      imageSourceUrl: 'https://example.com/image-source',
+      detailedDescriptionUrl: 'http://example.com/profile',
+      imageSourceUrl: 'http://example.com/image-source',
       imageLicense: 'https://creativecommons.org/licenses/by/4.0/'
     });
   });
