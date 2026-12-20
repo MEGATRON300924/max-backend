@@ -183,8 +183,8 @@ async function collectBuildArtifact(directory, archivePath) {
       if (entry.isSymbolicLink()) continue;
       const child = relative ? relative + '/' + entry.name : entry.name;
       if (entry.isDirectory()) {
-        if (ignoredOutputDirectories.has(entry.name)) continue;
-        if (artifactOutputDirectories.has(entry.name)) {
+        if (ignoredOutputDirectories.has(entry.name) && child !== '.next') continue;
+        if (artifactOutputDirectories.has(entry.name) && child !== '.next') {
           selected.add(child);
           continue;
         }
