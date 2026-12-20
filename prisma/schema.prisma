@@ -916,6 +916,11 @@ model CodeExecutionJob {
   attempt             Int                     @default(0)
   progress            Int                     @default(0)
   stage               String                  @default("Queued") @db.VarChar(120)
+  artifactCloudFileId  String?                 @map("artifact_cloud_file_id") @db.Uuid
+  artifactName         String?                 @map("artifact_name") @db.VarChar(240)
+  artifactMimeType     String?                 @map("artifact_mime_type") @db.VarChar(120)
+  artifactSizeBytes    BigInt?                 @map("artifact_size_bytes")
+  artifactSha256       String?                 @map("artifact_sha256") @db.VarChar(64)
   exitCode            Int?                    @map("exit_code")
   result              Json?
   errorCode           String?                 @map("error_code") @db.VarChar(80)

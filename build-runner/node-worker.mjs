@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { createReadStream } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -172,6 +173,74 @@ function runContainer(directory, job, onLine, containerName) {
   });
 }
 
+const artifactOutputDirectories = new Set(['dist', 'build', 'out', 'release', 'artifacts', 'standalone']);
+const artifactExtensions = new Set(['.tgz', '.zip', '.wasm', '.jar', '.war', '.bin', '.pdf', '.apk', '.aab', '.ipa', '.dmg', '.exe', '.msi', '.deb', '.rpm', '.appimage']);
+
+async function collectBuildArtifact(directory, archivePath) {
+  const selected = new Set();
+  const walk = async (folder, relative = '') => {
+    const entries = await readdir(folder, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      const child = relative ? relative + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) {
+        if (ignoredOutputDirectories.has(entry.name) && child !== '.next') continue;
+        if (child === '.next/static' || artifactOutputDirectories.has(entry.name) && child !== '.next') {
+          selected.add(child);
+          continue;
+        }
+        await walk(path.join(folder, entry.name), child);
+      } else if (entry.isFile() && artifactExtensions.has(path.extname(entry.name).toLowerCase())) {
+        selected.add(child);
+      }
+    }
+  };
+  await walk(directory);
+  if (!selected.size) return null;
+  await new Promise((resolve, reject) => {
+    const args = ['-czf', archivePath, '-C', directory, '--', ...selected];
+    const child = spawn('tar', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-2000); });
+    child.once('error', reject);
+    child.once('close', code => code === 0 ? resolve() : reject(new Error('Build artifact packaging failed: ' + stderr)));
+  });
+  const info = await stat(archivePath);
+  if (!info.size || info.size > 150 * 1024 * 1024) {
+    await rm(archivePath, { force: true });
+    throw new Error('Build artifact exceeds the 150 MB upload limit.');
+  }
+  return archivePath;
+}
+
+async function uploadBuildArtifact(job, directory, leaseToken) {
+  if (job.operation !== 'BUILD') return null;
+  const archivePath = path.join(path.dirname(directory), 'max-code-artifact-' + randomUUID() + '.tar.gz');
+  try {
+    const artifactPath = await collectBuildArtifact(directory, archivePath);
+    if (!artifactPath) return null;
+    const info = await stat(artifactPath);
+    const response = await fetch(apiBase + '/' + job.id + '/artifact', {
+      method: 'PUT',
+      headers: {
+        ...baseHeaders,
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': String(info.size),
+        'X-MAX-Code-Execution-Lease-Token': leaseToken,
+        'X-MAX-Code-Artifact-Name': 'max-code-build-' + job.id.slice(0, 8) + '.tar.gz'
+      },
+      body: createReadStream(artifactPath),
+      duplex: 'half',
+      signal: AbortSignal.timeout(120000)
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload?.error?.message || 'MAX Backend rejected the build artifact (' + response.status + ').');
+    return payload?.data ?? null;
+  } finally {
+    await rm(archivePath, { force: true }).catch(() => undefined);
+  }
+}
+
 async function processJob(job) {
   const leaseToken = job.leaseToken;
   if (typeof leaseToken !== 'string' || leaseToken.length < 64) throw new Error('Invalid worker lease token.');
@@ -247,12 +316,14 @@ async function processJob(job) {
     }
 
     const output = await collectSourceChanges(directory, source.sourceSnapshot);
+    const artifact = result.exitCode === 0 ? await uploadBuildArtifact(job, directory, leaseToken) : null;
     const completion = {
       exitCode: result.exitCode,
       summary: result.exitCode === 0 ? 'The ' + job.operation.toLowerCase() + ' operation completed.' : (result.tail || 'The project operation failed.'),
       result: {
         runtime: 'NODE', operation: job.operation, exitCode: result.exitCode, logTail: result.tail,
-        returnedFileCount: output.sourceChanges.length, deletedFileCount: output.deletedPaths.length
+        returnedFileCount: output.sourceChanges.length, deletedFileCount: output.deletedPaths.length,
+        artifactUploaded: Boolean(artifact), artifactName: artifact?.artifactName || null
       },
       sourceChanges: output.sourceChanges,
       deletedPaths: output.deletedPaths
