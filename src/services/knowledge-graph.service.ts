@@ -30,11 +30,13 @@ function normalizeName(value: string) {
   return value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
-function safeHttpsUrl(value: unknown): string | null {
+function safePublicUrl(value: unknown, httpsOnly = false): string | null {
   if (typeof value !== 'string') return null;
   try {
     const parsed = new URL(value);
-    return parsed.protocol === 'https:' ? parsed.toString() : null;
+    if (parsed.username || parsed.password) return null;
+    if (httpsOnly ? parsed.protocol !== 'https:' : !['https:', 'http:'].includes(parsed.protocol)) return null;
+    return parsed.toString();
   } catch {
     return null;
   }
@@ -56,10 +58,10 @@ export function normalizeKnowledgeGraphResults(payload: unknown, query: string) 
       types,
       description: typeof candidate.description === 'string' ? candidate.description : null,
       detailedDescription: typeof detailed?.articleBody === 'string' ? detailed.articleBody : null,
-      detailedDescriptionUrl: safeHttpsUrl(detailed?.url),
-      url: safeHttpsUrl(candidate.url),
-      imageUrl: safeHttpsUrl(image?.contentUrl),
-      imageSourceUrl: safeHttpsUrl(image?.url),
+      detailedDescriptionUrl: safePublicUrl(detailed?.url),
+      url: safePublicUrl(candidate.url),
+      imageUrl: safePublicUrl(image?.contentUrl, true),
+      imageSourceUrl: safePublicUrl(image?.url),
       imageLicense: typeof image?.license === 'string' ? image.license : null,
       resultScore: typeof (item as { resultScore?: unknown }).resultScore === 'number'
         ? (item as { resultScore: number }).resultScore : null,
