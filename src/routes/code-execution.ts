@@ -10,6 +10,7 @@ import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-u
 import { env } from '../config/env.js';
 import { detectNodePackageManager, requiredNodeScript } from '../services/code-execution-policy.js';
 import { validateExecutionOutput, mimeTypeForExecutionPath } from '../services/code-execution-output.js';
+import { createCloudStorageProvider } from '../services/cloud-storage.provider.js';
 
 const userRouter = Router();
 userRouter.use(requireAuth);
@@ -18,6 +19,13 @@ const uuid = z.string().uuid();
 const workerIdSchema = z.string().trim().min(3).max(120).regex(/^[A-Za-z0-9._-]+$/);
 const leaseTokenSchema = z.string().min(64).max(128).regex(/^[a-f0-9]+$/i);
 const operations = ['INSTALL', 'BUILD', 'TEST', 'LINT', 'TYPECHECK'] as const;
+const CODE_ARTIFACT_RETENTION_DAYS = 30;
+const CODE_ARTIFACT_MIME = 'application/gzip';
+
+function safeCodeArtifactName(value: string) {
+  const clean = value.replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 160);
+  return (clean || 'max-code-build') + (clean.toLowerCase().endsWith('.tar.gz') ? '' : '.tar.gz');
+}
 
 function workerAuthorized(req: express.Request) {
   const expected = env.MAX_CODE_EXECUTION_WORKER_TOKEN || '';
@@ -123,6 +131,32 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
   }
 });
 
+userRouter.get('/jobs/:jobId/download', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const jobId = uuid.parse(req.params.jobId);
+    const user = await resolveEcosystemUser(req.auth!);
+    const job = await getOwnedJob(jobId, user.id);
+    if (job.status !== 'SUCCEEDED' || !job.artifactCloudFileId) {
+      throw new ApiError(404, 'CODE_EXECUTION_ARTIFACT_NOT_READY', 'No downloadable build artifact is available for this job.');
+    }
+    const file = await prisma.cloudFile.findFirst({ where: { id: job.artifactCloudFileId, userId: user.id } });
+    if (!file || (file.expiresAt && file.expiresAt <= new Date())) {
+      throw new ApiError(404, 'CODE_EXECUTION_ARTIFACT_NOT_FOUND', 'This build artifact has expired or is no longer available.');
+    }
+    const provider = createCloudStorageProvider(file.storageProvider === 'legacy' ? env.MAX_CLOUD_LEGACY_PROVIDER : file.storageProvider);
+    const bytes = await provider.download(file.storageKey, job.authSubject);
+    const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+    if (hash !== file.sha256 || hash !== job.artifactSha256) {
+      throw new ApiError(502, 'CODE_EXECUTION_ARTIFACT_INTEGRITY_ERROR', 'The build artifact failed its integrity check.');
+    }
+    res.setHeader('Content-Type', job.artifactMimeType || file.mimeType || CODE_ARTIFACT_MIME);
+    res.setHeader('Content-Length', String(bytes.length));
+    res.setHeader('Content-Disposition', 'attachment; filename=""' + safeCodeArtifactName(job.artifactName || file.originalName) + '"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(bytes);
+  } catch (error) { next(error); }
+});
+
 userRouter.get('/jobs/:jobId', async (req: AuthenticatedRequest, res, next) => {
   try {
     const jobId = uuid.parse(req.params.jobId);
@@ -136,6 +170,7 @@ userRouter.get('/jobs/:jobId', async (req: AuthenticatedRequest, res, next) => {
       id: job.id, runtime: job.runtime, operation: job.operation, status: job.status,
       packageManager: job.packageManager, attempt: job.attempt, progress: job.progress,
       stage: job.stage, exitCode: job.exitCode, result: job.result,
+      artifact: job.artifactCloudFileId ? { name: job.artifactName, mimeType: job.artifactMimeType, sizeBytes: job.artifactSizeBytes ? Number(job.artifactSizeBytes) : null, downloadPath: '/api/v1/code-execution/jobs/' + job.id + '/download' } : null,
       errorCode: job.errorCode, errorMessage: job.errorMessage,
       startedAt: job.startedAt, completedAt: job.completedAt,
       createdAt: job.createdAt, updatedAt: job.updatedAt,
@@ -326,6 +361,48 @@ workerRouter.post('/:jobId/events', async (req, res, next) => {
     });
     res.status(201).json({ success: true });
   } catch (error) { next(error); }
+});
+
+workerRouter.put('/:jobId/artifact', express.raw({ type: 'application/octet-stream', limit: env.MAX_CODE_BUILD_ARTIFACT_MAX_BYTES }), async (req, res, next) => {
+  let stored: Awaited<ReturnType<ReturnType<typeof createCloudStorageProvider>['upload']>> | undefined;
+  let fileId: string | undefined;
+  try {
+    const jobId = uuid.parse(req.params.jobId);
+    const workerId = workerIdSchema.parse(req.header('x-max-code-execution-worker-id'));
+    const leaseToken = leaseTokenSchema.parse(req.header('x-max-code-execution-lease-token'));
+    const job = await prisma.codeExecutionJob.findFirst({
+      where: { id: jobId, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } }
+    });
+    if (!job) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The execution lease is expired or no longer belongs to this worker.');
+    if (job.operation !== 'BUILD') throw new ApiError(409, 'CODE_EXECUTION_ARTIFACT_OPERATION_INVALID', 'Only BUILD operations can upload build artifacts.');
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new ApiError(400, 'CODE_EXECUTION_ARTIFACT_EMPTY', 'The build worker did not upload an artifact.');
+    const sha256 = crypto.createHash('sha256').update(req.body).digest('hex');
+    const fileName = safeCodeArtifactName(req.header('x-max-code-artifact-name') || 'max-code-build');
+    const providerName = env.MAX_CLOUD_PROVIDER;
+    const provider = createCloudStorageProvider(providerName);
+    stored = await provider.upload({ originalName: fileName, mimeType: CODE_ARTIFACT_MIME, content: req.body, authSubject: job.authSubject });
+    const file = await prisma.cloudFile.create({
+      data: {
+        userId: job.userId, originalName: stored.originalName, storageKey: stored.storageKey,
+        storageProvider: providerName, mimeType: stored.mimeType, sizeBytes: stored.sizeBytes,
+        sha256, expiresAt: new Date(Date.now() + CODE_ARTIFACT_RETENTION_DAYS * 24 * 60 * 60 * 1000)
+      }
+    });
+    fileId = file.id;
+    const attached = await prisma.codeExecutionJob.updateMany({
+      where: { id: job.id, workerId, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } },
+      data: {
+        artifactCloudFileId: file.id, artifactName: file.originalName,
+        artifactMimeType: CODE_ARTIFACT_MIME, artifactSizeBytes: BigInt(req.body.length), artifactSha256: sha256
+      }
+    });
+    if (attached.count !== 1) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The execution lease expired before the artifact could be attached.');
+    res.status(201).json({ success: true, data: { artifactName: file.originalName, sizeBytes: req.body.length, sha256 } });
+  } catch (error) {
+    if (fileId) await prisma.cloudFile.delete({ where: { id: fileId } }).catch(() => undefined);
+    if (stored) await createCloudStorageProvider().delete(stored.storageKey).catch(() => undefined);
+    next(error);
+  }
 });
 
 workerRouter.post('/:jobId/complete', async (req, res, next) => {
