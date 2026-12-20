@@ -9,6 +9,7 @@ const schema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   DATABASE_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
+  GOOGLE_KNOWLEDGE_GRAPH_API_KEY: z.string().optional(),
   API_FOOTBALL_KEY: z.string().optional(),
   PITCHAPI_API_KEY: z.string().optional(),
   PITCH_API_KEY: z.string().optional(),
