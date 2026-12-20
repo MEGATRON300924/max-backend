@@ -1435,3 +1435,17 @@ MAX CODE GENERIC EXECUTION PR #164 VALIDATION — 2026-12-19
 - GitHub Actions run 50547733218 PASSED: Prisma Client generation, Android + generic Node worker syntax checks, TypeScript typecheck, tests, backend build, and MAX voice-engine tests.
 - PR #164 remains OPEN and UNMERGED. CI passing validates compile/tests only; it does not validate the migration against production data, Docker runtime behavior, restricted egress, VPS setup or end-to-end execution.
 - Feature gates remain false by default. Do not merge/deploy-enable until the code review and operational isolation gates are satisfied.
+
+
+## MAX Code — execution source-change return (December 2026)
+
+Implementation branch: `feat/max-code-source-change-return`
+
+- The generic Node worker now compares the disposable execution workspace with the claimed source snapshot and returns changed/new text files plus deleted paths.
+- The completion API validates relative paths, rejects traversal/duplicate paths, limits output to 50 changed files and 50 deleted paths, caps each returned file at 512 KB and aggregate returned source at 1 MB.
+- Returned changes are persisted to the owning project workspace in the same database transaction that fences and completes the execution job.
+- Workspace limits are preserved: 100 files maximum and 5 MB total. If applying the complete change set would exceed either limit, the execution result is retained but source changes are skipped with an explicit reason.
+- The worker skips dependency/build/cache directories, symbolic links, binary files, and files larger than 512 KB. Completion payloads are kept below the API JSON request limit.
+- Automated tests cover path traversal, duplicate paths, output size limits, and file-count limits.
+
+This is source-change return, not binary build-artifact delivery. Downloadable artifacts (for example archives, installers, APKs, or other generated binaries), artifact storage/retention, and end-to-end VPS validation remain outstanding. Generic execution must remain disabled until the VPS egress restrictions are independently verified.

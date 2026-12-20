@@ -9,6 +9,7 @@ import { resolveEcosystemUser } from '../services/user.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-usage.service.js';
 import { env } from '../config/env.js';
 import { detectNodePackageManager, requiredNodeScript } from '../services/code-execution-policy.js';
+import { validateExecutionOutput, mimeTypeForExecutionPath } from '../services/code-execution-output.js';
 
 const userRouter = Router();
 userRouter.use(requireAuth);
@@ -335,8 +336,14 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
     const input = z.object({
       exitCode: z.number().int().min(-1).max(255),
       summary: z.string().max(500).optional(),
-      result: z.record(z.unknown()).optional()
+      result: z.record(z.unknown()).optional(),
+      sourceChanges: z.array(z.object({
+        path: z.string().min(1).max(240),
+        content: z.string().max(512 * 1024)
+      })).max(50).optional(),
+      deletedPaths: z.array(z.string().min(1).max(240)).max(50).optional()
     }).parse(req.body);
+    const output = validateExecutionOutput(input.sourceChanges || [], input.deletedPaths || []);
     const job = await prisma.codeExecutionJob.findFirst({
       where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING', 'CANCEL_REQUESTED', 'TIMED_OUT'] }, OR: [{ status: 'TIMED_OUT' }, { leaseExpiresAt: { gt: new Date() } }] }
     });
@@ -351,22 +358,69 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
       return;
     }
     const success = input.exitCode === 0;
-    const updated = await prisma.codeExecutionJob.updateMany({
-      where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } },
-      data: {
-        status: success ? 'SUCCEEDED' : 'FAILED', exitCode: input.exitCode,
-        progress: success ? 100 : job.progress,
-        stage: success ? 'Execution completed' : 'Execution failed',
-        result: input.result as object | undefined,
-        errorCode: success ? null : (input.exitCode === -1 ? 'CODE_EXECUTION_WORKER_FAILURE' : 'CODE_EXECUTION_COMMAND_FAILED'),
-        errorMessage: success ? null : (input.summary || 'The requested project operation failed.'),
-        completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null
+    await prisma.$transaction(async tx => {
+      let outputSaved = output.sourceChanges.length === 0 && output.deletedPaths.length === 0;
+      if (input.exitCode !== -1 && (output.sourceChanges.length || output.deletedPaths.length)) {
+        const existingFiles = await tx.projectFile.findMany({
+          where: { workspaceId: job.workspaceId }, select: { path: true, sizeBytes: true }
+        });
+        const finalSizes = new Map(existingFiles.map(file => [file.path, file.sizeBytes]));
+        for (const deletedPath of output.deletedPaths) finalSizes.delete(deletedPath);
+        for (const file of output.sourceChanges) finalSizes.set(file.path, Buffer.byteLength(file.content, 'utf8'));
+        const finalTotalBytes = [...finalSizes.values()].reduce((sum, size) => sum + size, 0);
+        outputSaved = finalSizes.size <= 100 && finalTotalBytes <= 5 * 1024 * 1024;
+        if (outputSaved) {
+          for (const file of output.sourceChanges) {
+            await tx.projectFile.upsert({
+              where: { workspaceId_path: { workspaceId: job.workspaceId, path: file.path } },
+              create: {
+                workspaceId: job.workspaceId, path: file.path, content: file.content,
+                mimeType: mimeTypeForExecutionPath(file.path), sizeBytes: Buffer.byteLength(file.content, 'utf8')
+              },
+              update: {
+                content: file.content, mimeType: mimeTypeForExecutionPath(file.path),
+                sizeBytes: Buffer.byteLength(file.content, 'utf8')
+              }
+            });
+          }
+          if (output.deletedPaths.length) {
+            await tx.projectFile.deleteMany({
+              where: { workspaceId: job.workspaceId, path: { in: output.deletedPaths } }
+            });
+          }
+        }
       }
+      const updated = await tx.codeExecutionJob.updateMany({
+        where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } },
+        data: {
+          status: success ? 'SUCCEEDED' : 'FAILED', exitCode: input.exitCode,
+          progress: success ? 100 : job.progress,
+          stage: success ? 'Execution completed' : 'Execution failed',
+          result: {
+            ...(input.result || {}),
+            sourceChangesSaved: outputSaved,
+            sourceChangesSkippedReason: outputSaved ? null : 'Workspace file-count or 5 MB project-size limit would be exceeded.'
+          } as object,
+          errorCode: success ? null : (input.exitCode === -1 ? 'CODE_EXECUTION_WORKER_FAILURE' : 'CODE_EXECUTION_COMMAND_FAILED'),
+          errorMessage: success ? null : (input.summary || 'The requested project operation failed.'),
+          completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null
+        }
+      });
+      if (updated.count !== 1) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired before completion was recorded.');
+      const outputMessage = outputSaved
+        ? ' Source changes saved: ' + output.sourceChanges.length + ' file(s) updated and ' + output.deletedPaths.length + ' deleted.'
+        : ' Source changes were not saved because the workspace file-count or 5 MB project-size limit would be exceeded.';
+      await tx.codeExecutionEvent.create({
+        data: {
+          jobId, type: 'STAGE',
+          stage: success ? 'Execution completed' : 'Execution failed',
+          progress: success ? 100 : job.progress,
+          message: (input.summary || (success ? 'Operation completed successfully.' : 'Operation failed.')) +
+            (input.exitCode !== -1 ? outputMessage : '')
+        }
+      });
     });
-    if (updated.count !== 1) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired before completion was recorded.');
-    await prisma.codeExecutionEvent.create({
-      data: { jobId, type: 'STAGE', stage: success ? 'Execution completed' : 'Execution failed', progress: success ? 100 : job.progress, message: input.summary || (success ? 'Operation completed successfully.' : 'Operation failed.') }
-    });
+    
     if (!success && input.exitCode === -1) {
       await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
     }
