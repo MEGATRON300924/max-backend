@@ -32,6 +32,14 @@ describe('MAX_REASONING_GUIDANCE', () => {
   });
 });
 
+describe('public person lookup guidance', () => {
+  it('requires Knowledge Graph identity matching and independent public sources', () => {
+    expect(MAX_REASONING_GUIDANCE).toContain('PUBLIC PERSON LOOKUPS');
+    expect(MAX_REASONING_GUIDANCE).toContain('exact full-name Person match');
+    expect(MAX_REASONING_GUIDANCE).toContain('guest and authenticated WebChat');
+  });
+});
+
 describe('progressive task update guidance', () => {
   it('requires timely, evidence-based updates during multi-step tool work', () => {
     expect(MAX_REASONING_GUIDANCE).toContain('PROGRESSIVE TASK UPDATES');

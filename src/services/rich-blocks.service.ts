@@ -8,6 +8,7 @@
  * is downloaded or stored.
  */
 import { logger } from '../config/logger.js';
+import { searchKnowledgeGraph, selectExactKnowledgeGraphEntity } from './knowledge-graph.service.js';
 import { getFootballMatch } from './football.service.js';
 import { NO_INFO_SUMMARY, getIdentityResearchSubject, researchPublicIdentity, researchViaWikipedia, type IdentityResearchResult } from './identity-research.service.js';
 import { getImageSearchQuery, isIdentityImageRequest, searchAllPublicImages, type PublicImageResult } from './public-image-search.service.js';
@@ -187,14 +188,31 @@ export function buildProfileBlock(research: IdentityResearchResult, images: Bloc
 async function resolveProfile(prompt: string, onStatus?: (label: string) => void): Promise<RichResolution | null> {
   const subject = getIdentityResearchSubject(prompt);
   if (!subject) return null;
-  onStatus?.('Researching public sources');
-  const [aiResearch, images] = await Promise.all([
+  onStatus?.('Checking Google Knowledge Graph and public sources');
+  const [aiResearch, images, knowledgeGraph] = await Promise.all([
     withTimeout(researchPublicIdentity(subject), 45000).catch((error: Error) => {
       logger.warn({ message: error.message, subject }, 'Public identity research was unavailable');
       return null;
     }),
-    safeImages(subject, 4, true)
+    safeImages(subject, 4, true),
+    withTimeout(searchKnowledgeGraph(subject, { maxResults: 5 }), 12000).catch((error: Error) => {
+      logger.info({ message: error.message, subject }, 'Google Knowledge Graph lookup was unavailable');
+      return null;
+    })
   ]);
+
+  const exactGraphMatches = knowledgeGraph?.entities.filter(entity => entity.exactNameMatch) ?? [];
+  const graphAmbiguous = exactGraphMatches.length > 1;
+  const graphEntity = knowledgeGraph ? selectExactKnowledgeGraphEntity(knowledgeGraph) : null;
+  if (graphAmbiguous) {
+    logger.info({ subject, exactMatchCount: exactGraphMatches.length }, 'Google Knowledge Graph returned multiple exact-name people; requesting identity clarification');
+    images.splice(0, images.length);
+    return {
+      blocks: [],
+      context: 'Google Knowledge Graph returned multiple distinct Person entities with the exact name "' + subject + '". Do not choose a portrait or combine biographies. Explain briefly that the name is ambiguous and ask the user for one distinguishing detail (for example profession, organisation, or location) before presenting a profile.',
+      directText: ''
+    };
+  }
   let research = aiResearch && buildProfileBlock(aiResearch, images) ? aiResearch : null;
   if (!research) {
     research = await withTimeout(researchViaWikipedia(subject), 12000).catch((error: Error) => {
@@ -202,6 +220,62 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
       return null;
     });
   }
+
+  if (graphEntity) {
+    const graphSourceUrl = graphEntity.detailedDescriptionUrl || graphEntity.url;
+    const graphSource = graphSourceUrl ? {
+      title: 'Google Knowledge Graph — ' + graphEntity.name,
+      url: graphSourceUrl,
+      host: new URL(graphSourceUrl).hostname.replace(/^www\./, '')
+    } : null;
+    const graphImage = graphEntity.imageUrl ? {
+      url: graphEntity.imageUrl,
+      sourceUrl: graphEntity.imageSourceUrl || graphSourceUrl || '',
+      title: graphEntity.name,
+      credit: 'Google Knowledge Graph',
+      license: graphEntity.imageLicense || ''
+    } : null;
+
+    if (research) {
+      research = {
+        ...research,
+        headline: research.headline || graphEntity.description || '',
+        summary: research.summary && research.summary !== NO_INFO_SUMMARY
+          ? research.summary
+          : graphEntity.detailedDescription || graphEntity.description || research.summary,
+        sources: graphSource && !research.sources.some(source => source.url === graphSource.url)
+          ? [...research.sources, graphSource].slice(0, 10)
+          : research.sources,
+        ...(graphImage ? { image: {
+          url: graphImage.url,
+          originalUrl: graphImage.url,
+          sourceUrl: graphImage.sourceUrl,
+          title: graphImage.title,
+          license: graphImage.license
+        } } : {})
+      };
+    } else if (graphSource && (graphEntity.detailedDescription || graphEntity.description)) {
+      research = {
+        subject,
+        displayName: graphEntity.name,
+        headline: graphEntity.description || '',
+        summary: graphEntity.detailedDescription || graphEntity.description || NO_INFO_SUMMARY,
+        facts: [],
+        profiles: [],
+        sources: [graphSource],
+        ...(graphImage ? { image: {
+          url: graphImage.url,
+          originalUrl: graphImage.url,
+          sourceUrl: graphImage.sourceUrl,
+          title: graphImage.title,
+          license: graphImage.license
+        } } : {}),
+        confidence: 'limited'
+      };
+    }
+    if (graphImage && !images.some(image => image.url === graphImage.url)) images.unshift(graphImage);
+  }
+
   if (!research) return EMPTY;
   if (!images.length && research.image?.url) images.push({ url: research.image.url, sourceUrl: research.image.sourceUrl, title: research.image.title, credit: '', license: research.image.license } as BlockImage);
   const block = buildProfileBlock(research, images);
