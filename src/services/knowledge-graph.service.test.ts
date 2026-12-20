@@ -64,7 +64,7 @@ describe('normalizeKnowledgeGraphResults', () => {
     }, 'Zion Opaaje');
 
     expect(result.entities).toHaveLength(1);
-    expect(result.entities[0].exactNameMatch).toBe(false);
+    expect(result.entities[0]?.exactNameMatch).toBe(false);
     expect(result.exactMatchFound).toBe(false);
   });
 
