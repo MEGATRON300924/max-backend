@@ -151,7 +151,7 @@ userRouter.get('/jobs/:jobId/download', async (req: AuthenticatedRequest, res, n
     }
     res.setHeader('Content-Type', job.artifactMimeType || file.mimeType || CODE_ARTIFACT_MIME);
     res.setHeader('Content-Length', String(bytes.length));
-    res.setHeader('Content-Disposition', 'attachment; filename=""' + safeCodeArtifactName(job.artifactName || file.originalName) + '"');
+    res.setHeader('Content-Disposition', 'attachment; filename="' + safeCodeArtifactName(job.artifactName || file.originalName) + '"');
     res.setHeader('Cache-Control', 'private, no-store');
     res.send(bytes);
   } catch (error) { next(error); }
@@ -366,6 +366,8 @@ workerRouter.post('/:jobId/events', async (req, res, next) => {
 workerRouter.put('/:jobId/artifact', express.raw({ type: 'application/octet-stream', limit: env.MAX_CODE_BUILD_ARTIFACT_MAX_BYTES }), async (req, res, next) => {
   let stored: Awaited<ReturnType<ReturnType<typeof createCloudStorageProvider>['upload']>> | undefined;
   let fileId: string | undefined;
+  let storageProvider: ReturnType<typeof createCloudStorageProvider> | undefined;
+  let artifactAuthSubject: string | undefined;
   try {
     const jobId = uuid.parse(req.params.jobId);
     const workerId = workerIdSchema.parse(req.header('x-max-code-execution-worker-id'));
@@ -379,8 +381,10 @@ workerRouter.put('/:jobId/artifact', express.raw({ type: 'application/octet-stre
     const sha256 = crypto.createHash('sha256').update(req.body).digest('hex');
     const fileName = safeCodeArtifactName(req.header('x-max-code-artifact-name') || 'max-code-build');
     const providerName = env.MAX_CLOUD_PROVIDER;
-    const provider = createCloudStorageProvider(providerName);
-    stored = await provider.upload({ originalName: fileName, mimeType: CODE_ARTIFACT_MIME, content: req.body, authSubject: job.authSubject });
+    storageProvider = createCloudStorageProvider(providerName);
+    artifactAuthSubject = job.authSubject;
+    if (job.artifactCloudFileId) throw new ApiError(409, 'CODE_EXECUTION_ARTIFACT_ALREADY_UPLOADED', 'A build artifact has already been attached to this execution job.');
+    stored = await storageProvider.upload({ originalName: fileName, mimeType: CODE_ARTIFACT_MIME, content: req.body, authSubject: job.authSubject });
     const file = await prisma.cloudFile.create({
       data: {
         userId: job.userId, originalName: stored.originalName, storageKey: stored.storageKey,
@@ -400,7 +404,7 @@ workerRouter.put('/:jobId/artifact', express.raw({ type: 'application/octet-stre
     res.status(201).json({ success: true, data: { artifactName: file.originalName, sizeBytes: req.body.length, sha256 } });
   } catch (error) {
     if (fileId) await prisma.cloudFile.delete({ where: { id: fileId } }).catch(() => undefined);
-    if (stored) await createCloudStorageProvider().delete(stored.storageKey).catch(() => undefined);
+    if (stored && storageProvider) await storageProvider.delete(stored.storageKey, artifactAuthSubject).catch(() => undefined);
     next(error);
   }
 });
