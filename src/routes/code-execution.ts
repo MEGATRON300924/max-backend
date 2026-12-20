@@ -359,47 +359,64 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
     }
     const success = input.exitCode === 0;
     await prisma.$transaction(async tx => {
+      let outputSaved = output.sourceChanges.length === 0 && output.deletedPaths.length === 0;
+      if (input.exitCode !== -1 && (output.sourceChanges.length || output.deletedPaths.length)) {
+        const existingFiles = await tx.projectFile.findMany({
+          where: { workspaceId: job.workspaceId }, select: { path: true, sizeBytes: true }
+        });
+        const finalSizes = new Map(existingFiles.map(file => [file.path, file.sizeBytes]));
+        for (const deletedPath of output.deletedPaths) finalSizes.delete(deletedPath);
+        for (const file of output.sourceChanges) finalSizes.set(file.path, Buffer.byteLength(file.content, 'utf8'));
+        const finalTotalBytes = [...finalSizes.values()].reduce((sum, size) => sum + size, 0);
+        outputSaved = finalSizes.size <= 100 && finalTotalBytes <= 5 * 1024 * 1024;
+        if (outputSaved) {
+          for (const file of output.sourceChanges) {
+            await tx.projectFile.upsert({
+              where: { workspaceId_path: { workspaceId: job.workspaceId, path: file.path } },
+              create: {
+                workspaceId: job.workspaceId, path: file.path, content: file.content,
+                mimeType: mimeTypeForExecutionPath(file.path), sizeBytes: Buffer.byteLength(file.content, 'utf8')
+              },
+              update: {
+                content: file.content, mimeType: mimeTypeForExecutionPath(file.path),
+                sizeBytes: Buffer.byteLength(file.content, 'utf8')
+              }
+            });
+          }
+          if (output.deletedPaths.length) {
+            await tx.projectFile.deleteMany({
+              where: { workspaceId: job.workspaceId, path: { in: output.deletedPaths } }
+            });
+          }
+        }
+      }
       const updated = await tx.codeExecutionJob.updateMany({
         where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } },
         data: {
           status: success ? 'SUCCEEDED' : 'FAILED', exitCode: input.exitCode,
           progress: success ? 100 : job.progress,
           stage: success ? 'Execution completed' : 'Execution failed',
-          result: input.result as object | undefined,
+          result: {
+            ...(input.result || {}),
+            sourceChangesSaved: outputSaved,
+            sourceChangesSkippedReason: outputSaved ? null : 'Workspace file-count or 5 MB project-size limit would be exceeded.'
+          } as object,
           errorCode: success ? null : (input.exitCode === -1 ? 'CODE_EXECUTION_WORKER_FAILURE' : 'CODE_EXECUTION_COMMAND_FAILED'),
           errorMessage: success ? null : (input.summary || 'The requested project operation failed.'),
           completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null
         }
       });
       if (updated.count !== 1) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease expired before completion was recorded.');
-      if (input.exitCode !== -1) {
-        for (const file of output.sourceChanges) {
-          await tx.projectFile.upsert({
-            where: { workspaceId_path: { workspaceId: job.workspaceId, path: file.path } },
-            create: {
-              workspaceId: job.workspaceId, path: file.path, content: file.content,
-              mimeType: mimeTypeForExecutionPath(file.path), sizeBytes: Buffer.byteLength(file.content, 'utf8')
-            },
-            update: {
-              content: file.content, mimeType: mimeTypeForExecutionPath(file.path),
-              sizeBytes: Buffer.byteLength(file.content, 'utf8')
-            }
-          });
-        }
-        if (output.deletedPaths.length) {
-          await tx.projectFile.deleteMany({
-            where: { workspaceId: job.workspaceId, path: { in: output.deletedPaths } }
-          });
-        }
-      }
+      const outputMessage = outputSaved
+        ? ' Source changes saved: ' + output.sourceChanges.length + ' file(s) updated and ' + output.deletedPaths.length + ' deleted.'
+        : ' Source changes were not saved because the workspace file-count or 5 MB project-size limit would be exceeded.';
       await tx.codeExecutionEvent.create({
         data: {
           jobId, type: 'STAGE',
           stage: success ? 'Execution completed' : 'Execution failed',
           progress: success ? 100 : job.progress,
           message: (input.summary || (success ? 'Operation completed successfully.' : 'Operation failed.')) +
-            (input.exitCode !== -1 ? ' Source changes saved: ' + output.sourceChanges.length +
-              ' file(s) updated and ' + output.deletedPaths.length + ' deleted.' : '')
+            (input.exitCode !== -1 ? outputMessage : '')
         }
       });
     });
