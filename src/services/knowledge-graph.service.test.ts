@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { normalizeKnowledgeGraphResults } from './knowledge-graph.service.js';
+
+describe('normalizeKnowledgeGraphResults', () => {
+  it('normalizes a person entity and preserves image attribution metadata', () => {
+    const result = normalizeKnowledgeGraphResults({
+      itemListElement: [{
+        resultScore: 125,
+        result: {
+          '@id': 'kg:/g/123',
+          '@type': ['Thing', 'Person'],
+          name: 'Zion Opaaje',
+          description: 'Technology entrepreneur',
+          detailedDescription: {
+            articleBody: 'A Nigerian technology entrepreneur.',
+            url: 'https://example.com/profile',
+            license: 'https://example.com/license'
+          },
+          image: {
+            contentUrl: 'https://images.example.com/zion.jpg',
+            url: 'https://example.com/image-source',
+            license: 'https://creativecommons.org/licenses/by/4.0/'
+          },
+          url: 'https://example.com'
+        }
+      }]
+    }, 'Zion Opaaje');
+
+    expect(result.exactMatchFound).toBe(true);
+    expect(result.entities).toHaveLength(1);
+    expect(result.entities[0]).toMatchObject({
+      name: 'Zion Opaaje',
+      exactNameMatch: true,
+      imageUrl: 'https://images.example.com/zion.jpg',
+      imageSourceUrl: 'https://example.com/image-source',
+      imageLicense: 'https://creativecommons.org/licenses/by/4.0/'
+    });
+  });
+
+  it('ignores non-person entities and unsafe image URLs', () => {
+    const result = normalizeKnowledgeGraphResults({
+      itemListElement: [{
+        result: {
+          '@type': ['Organization'],
+          name: 'Zion Opaaje',
+          image: { contentUrl: 'javascript:alert(1)' }
+        }
+      }]
+    }, 'Zion Opaaje');
+
+    expect(result.entities).toHaveLength(0);
+    expect(result.exactMatchFound).toBe(false);
+  });
+});
