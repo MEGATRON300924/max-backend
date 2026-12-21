@@ -395,7 +395,7 @@ async function streamGemini(
     lastFailure = { status: candidate.ok ? 502 : candidate.status, message: providerMessage || (candidate.ok ? 'Gemini returned no stream body' : '') };
     logger.warn({ event: 'ai.provider.stream_attempt_failed', profile, provider: 'gemini', credentialSlot: credential.label, model: credential.model, providerHttpStatus: lastFailure.status, elapsedMs: Date.now() - requestStartedAt, fallbackAvailable: index < credentials.length - 1 }, 'AI stream provider request failed');
     const hasNextCredential = index < credentials.length - 1;
-    if (!hasNextCredential || !shouldFailover(candidate.status, providerMessage)) break;
+    if (!hasNextCredential || !shouldFailover(lastFailure.status, providerMessage)) break;
   }
   if (!response?.body) {
     const failure = lastFailure ?? { status: 502, message: '' };
