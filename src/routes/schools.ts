@@ -274,19 +274,10 @@ router.post('/join/:token', async (req: AuthenticatedRequest, res, next) => {
         update: { role: 'STUDENT', status: 'ACTIVE' }
       });
       await tx.studentProfile.upsert({
-          where: { membershipId: membership.id },
-          create: {
-            membershipId: membership.id,
-            studentNumber: application.schoolIdentifier ?? application.matriculationNumber ?? null,
-            matriculationNumber: application.matriculationNumber ?? null
-          },
-          update: {
-            ...(application.schoolIdentifier || application.matriculationNumber
-              ? { studentNumber: application.schoolIdentifier ?? application.matriculationNumber }
-              : {}),
-            ...(application.matriculationNumber ? { matriculationNumber: application.matriculationNumber } : {})
-          }
-        });
+        where: { membershipId: membership.id },
+        create: { membershipId: membership.id },
+        update: {}
+      });
       return membership;
     });
     res.status(200).json({ data: { school: link.school, membership: { id: joined.id, role: joined.role, status: joined.status }, accountId: user.id } });
