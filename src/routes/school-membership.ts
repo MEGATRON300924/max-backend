@@ -389,13 +389,52 @@ router.get('/suggestions/pending', async (req: AuthenticatedRequest, res, next) 
       orderBy: { createdAt: 'asc' },
       select: {
         id: true, schoolName: true, location: true, website: true, officialEmail: true,
-        contactName: true, phone: true, address: true, explanation: true, requestOutreach: true, status: true, createdAt: true, adminNotifiedAt: true, notifyError: true,
+        contactName: true, phone: true, address: true, explanation: true, requestOutreach: true, status: true, createdAt: true, adminNotifiedAt: true, notifyError: true, adminNotifiedAt: true, notifyError: true,
         user: { select: { username: true, displayName: true } }
       }
     });
     res.json({ data: suggestions });
   } catch (error) { next(error); }
 });
+
+router.post('/suggestions/:suggestionId/notify', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    requirePlatformSchoolAdmin(req);
+    const suggestionId = idSchema.parse(req.params.suggestionId);
+    const suggestion = await prisma.schoolSuggestion.findUnique({
+      where: { id: suggestionId },
+      include: { user: { select: { displayName: true, email: true } } }
+    });
+    if (!suggestion) throw new ApiError(404, 'SCHOOL_SUGGESTION_NOT_FOUND', 'This school suggestion was not found');
+    if (suggestion.adminNotifiedAt) {
+      throw new ApiError(409, 'SCHOOL_SUGGESTION_ALREADY_NOTIFIED', 'The administrators have already been notified about this suggestion');
+    }
+
+    const notification = await notifySchoolSuggestionAdmins({
+      suggestionId: suggestion.id,
+      schoolName: suggestion.schoolName,
+      address: suggestion.address || suggestion.location,
+      phone: suggestion.phone || undefined,
+      website: suggestion.website || undefined,
+      schoolEmail: suggestion.officialEmail || undefined,
+      explanation: suggestion.explanation || undefined,
+      requesterName: suggestion.user.displayName || undefined,
+      requesterEmail: suggestion.user.email || undefined,
+      requesterSubject: suggestion.suggestedBySubject,
+      submittedAt: suggestion.createdAt
+    });
+    const updated = await prisma.schoolSuggestion.update({
+      where: { id: suggestion.id },
+      data: {
+        adminNotifiedAt: notification.status === 'sent' ? new Date() : null,
+        notifyError: notification.status === 'sent' ? null : notification.error
+      },
+      select: { id: true, adminNotifiedAt: true, notifyError: true }
+    });
+    res.json({ data: { ...updated, notificationStatus: notification.status } });
+  } catch (error) { next(error); }
+});
+
 
 router.patch('/suggestions/:suggestionId', async (req: AuthenticatedRequest, res, next) => {
   try {
