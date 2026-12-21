@@ -409,10 +409,12 @@ async function streamGemini(
   let fullText = '';
   let interactionId: string | null = null;
   let status: string | null = null;
-  const consume = (chunk: string) => {
+  const consume = (chunk: string, flush = false) => {
     buffer += chunk;
     const lines = buffer.split(/\r?\n/);
-    buffer = lines.pop() ?? '';
+    buffer = flush ? '' : (lines.pop() ?? '');
+    if (flush && lines.length === 0 && buffer) lines.push(buffer);
+    else if (flush && lines.length > 0 && lines[lines.length - 1] !== buffer) lines.push(buffer);
     for (const line of lines) {
       if (!line.startsWith('data:')) continue;
       const raw = line.slice(5).trim();
