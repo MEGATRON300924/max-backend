@@ -69,12 +69,17 @@ function parseProfile(text: string, subject: string): Pick<IdentityProfile, 'dis
     facts: [], profiles: [], confidence: 'limited'
   };
 }
-export async function researchPublicIdentity(subject: string): Promise<IdentityResearchResult> {
+export async function researchPublicIdentity(subject: string, indexEntry?: { referenceUrl: string | null; notes: string }): Promise<IdentityResearchResult> {
+  const indexGuidance = indexEntry?.referenceUrl
+    ? 'A curated identity index contains this user-supplied discovery reference: ' + indexEntry.referenceUrl + '. Open or search this reference as a lead, but do not treat the URL, its title, or its existence as proof. Confirm the exact person independently and cite only sources actually retrieved. Registry note: ' + indexEntry.notes
+    : '';
   const query = [
+    indexGuidance,
     'Research the public identity of the exact person or entity named "' + subject + '".',
     'Search official websites and public profiles on Instagram, TikTok, YouTube, LinkedIn, X, Facebook, company pages, interviews, news and independent publications.',
     'Only include a social profile URL when search evidence explicitly connects it to this exact subject. A matching name or username alone is not proof.',
     'Cross-check identity, professional affiliations and achievements. Prefer official sources and independent reporting. Do not infer sensitive personal details.',
+    'If a curated discovery reference is supplied, inspect it first when possible, then search the open web for independent corroboration. If the reference is unavailable, continue with ordinary web research; never stop because one link fails.',
     'Return ONLY a valid JSON object with schema {"displayName":"...","headline":"short public role","summary":"2-4 sentence factual biography","facts":["verified fact"],"profiles":[{"platform":"LinkedIn","title":"Official profile","url":"https://..."}]}.',
     'Use empty facts or profiles arrays when there is no reliable evidence. Do not invent URLs, credentials, titles, dates or affiliations. If identity remains ambiguous, say so and do not merge facts about different people.'
   ].join(' ');

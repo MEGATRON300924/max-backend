@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFootballContext, buildProfileBlock, detectFootballQuery, stripBlockMarkers, stripLegacyContext, toBlockImage } from './rich-blocks.service.js';
+import { buildFootballContext, buildProfileBlock, detectFootballQuery, hasDisambiguatingWebEvidence, stripBlockMarkers, stripLegacyContext, toBlockImage } from './rich-blocks.service.js';
 import { NO_INFO_SUMMARY } from './identity-research.service.js';
 
 describe('football query detection', () => {
@@ -58,6 +58,32 @@ describe('profile block', () => {
   it('returns null when there is no evidence', () => {
     expect(buildProfileBlock({ ...base, sources: [] }, [])).toBeNull();
     expect(buildProfileBlock({ ...base, facts: [], summary: NO_INFO_SUMMARY }, [])).toBeNull();
+  });
+});
+
+
+describe('public-web identity disambiguation', () => {
+  const base = {
+    subject: 'Jordan Smith', displayName: 'Jordan Smith', headline: 'Software founder',
+    summary: 'A software founder with a documented professional history.',
+    facts: ['Founded Example Labs'], profiles: [],
+    sources: [
+      { title: 'Official biography', url: 'https://example.com/about', host: 'example.com' },
+      { title: 'Independent interview', url: 'https://news.example.org/interview', host: 'news.example.org' }
+    ],
+    confidence: 'supported' as const
+  };
+  it('accepts multiple independent source hosts and concrete facts', () => {
+    expect(hasDisambiguatingWebEvidence(base)).toBe(true);
+  });
+  it('rejects a single source even when it contains facts', () => {
+    expect(hasDisambiguatingWebEvidence({ ...base, sources: base.sources.slice(0, 1) })).toBe(false);
+  });
+  it('rejects multiple sources without concrete facts', () => {
+    expect(hasDisambiguatingWebEvidence({ ...base, facts: [] })).toBe(false);
+  });
+  it('rejects limited-confidence research', () => {
+    expect(hasDisambiguatingWebEvidence({ ...base, confidence: 'limited' })).toBe(false);
   });
 });
 
