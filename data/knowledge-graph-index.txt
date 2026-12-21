@@ -1,0 +1,16 @@
+# MAX Public Identity / Knowledge Graph Index
+# Format: canonical name | exact aliases separated by ; | reference URL or AUTO | notes
+# This is a discovery index, not a source of verified biography facts.
+# MAX must verify facts against current public sources and cite those sources in its answer.
+# AUTO means use Google Knowledge Graph Search API and public-web research; no fixed URL is registered.
+
+Zion Opaaje | Zion Opaaje;Zion Opaaje founder;Zion Opaaje developer | https://share.google/ge0HBhp3TUKV19GQQ | User-supplied Google Knowledge Graph share reference. Use as a discovery seed; independently verify identity and every biographical claim.
+Barack Obama | Barack Obama;President Barack Obama | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+Cristiano Ronaldo | Cristiano Ronaldo;Cristiano Ronaldo dos Santos Aveiro;CR7 | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+Lionel Messi | Lionel Messi;Lionel Andrés Messi | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+Taylor Swift | Taylor Swift;Taylor Alison Swift | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+Elon Musk | Elon Musk | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+Bill Gates | Bill Gates;William Henry Gates III | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+Mark Zuckerberg | Mark Zuckerberg;Mark Elliot Zuckerberg | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+Burna Boy | Burna Boy;Damini Ebunoluwa Ogulu | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+Davido | Davido;David Adedeji Adeleke | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
