@@ -1,7 +1,7 @@
 # MAX Public Identity / Knowledge Graph Index
 # Format: canonical name | exact aliases separated by ; | reference URL or AUTO | notes
-# This is a discovery index, not a source of verified biography facts.
-# MAX must verify facts against current public sources and cite those sources in its answer.
+# Discovery index only: entries are not verified biography facts and do not establish whether a person is living or deceased.
+# For every query, independently verify identity and all biographical/death-status claims using reliable public sources.
 # AUTO means use Google Knowledge Graph Search API and public-web research; no fixed URL is registered.
 
 Zion Opaaje | Zion Opaaje;Zion Opaaje founder;Zion Opaaje developer | https://share.google/ge0HBhp3TUKV19GQQ | User-supplied Google Knowledge Graph share reference. Use as a discovery seed; independently verify identity and every biographical claim.
@@ -14,3 +14,195 @@ Bill Gates | Bill Gates;William Henry Gates III | AUTO | Public figure; resolve 
 Mark Zuckerberg | Mark Zuckerberg;Mark Elliot Zuckerberg | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
 Burna Boy | Burna Boy;Damini Ebunoluwa Ogulu | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
 Davido | Davido;David Adedeji Adeleke | AUTO | Public figure; resolve current facts through Knowledge Graph and authoritative public sources.
+
+# Curated musician and composer test set. Includes deceased and living artists across genres and regions.
+Juice WRLD | Juice WRLD;Juice Wrld;Jarad Anthony Higgins;Jarad A. Higgins;JuiceTheKidd | AUTO | Musician; test deceased-person handling and distinguish posthumous releases from current activity.
+Tupac Shakur | Tupac Shakur | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+The Notorious B.I.G. | The Notorious B.I.G. | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+XXXTentacion | XXXTentacion | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Lil Peep | Lil Peep | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Mac Miller | Mac Miller | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Pop Smoke | Pop Smoke | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Nipsey Hussle | Nipsey Hussle | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+DMX | DMX | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Eazy-E | Eazy-E | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Coolio | Coolio | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Takeoff | Takeoff | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Young Dolph | Young Dolph | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Pnb Rock | Pnb Rock | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Speaker Knockerz | Speaker Knockerz | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Fred the Godson | Fred the Godson | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+King Von | King Von | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Fredo Santana | Fredo Santana | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Doe B | Doe B | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Bankroll Fresh | Bankroll Fresh | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Aaliyah | Aaliyah | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Left Eye | Left Eye | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Whitney Houston | Whitney Houston | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Michael Jackson | Michael Jackson | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Prince | Prince | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+David Bowie | David Bowie | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Freddie Mercury | Freddie Mercury | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Amy Winehouse | Amy Winehouse | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Kurt Cobain | Kurt Cobain | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Jimi Hendrix | Jimi Hendrix | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Bob Marley | Bob Marley | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+John Lennon | John Lennon | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+George Harrison | George Harrison | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Elvis Presley | Elvis Presley | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Aretha Franklin | Aretha Franklin | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ray Charles | Ray Charles | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Janis Joplin | Janis Joplin | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Jim Morrison | Jim Morrison | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Otis Redding | Otis Redding | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Marvin Gaye | Marvin Gaye | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Sam Cooke | Sam Cooke | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Etta James | Etta James | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Nina Simone | Nina Simone | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Billie Holiday | Billie Holiday | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ella Fitzgerald | Ella Fitzgerald | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Louis Armstrong | Louis Armstrong | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Frank Sinatra | Frank Sinatra | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Johnny Cash | Johnny Cash | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Patsy Cline | Patsy Cline | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Hank Williams | Hank Williams | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Roy Orbison | Roy Orbison | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Buddy Holly | Buddy Holly | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ritchie Valens | Ritchie Valens | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Chuck Berry | Chuck Berry | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Little Richard | Little Richard | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+B.B. King | B.B. King | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Muddy Waters | Muddy Waters | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Robert Johnson | Robert Johnson | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Duke Ellington | Duke Ellington | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Charlie Parker | Charlie Parker | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Miles Davis | Miles Davis | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+John Coltrane | John Coltrane | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Phife Dawg | Phife Dawg | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Prodigy | Prodigy | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Adam Yauch | Adam Yauch | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Heavy D | Heavy D | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ol' Dirty Bastard | Ol' Dirty Bastard | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Big L | Big L | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Big Pun | Big Pun | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Proof | Proof | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+DJ Screw | DJ Screw | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Pimp C | Pimp C | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Nate Dogg | Nate Dogg | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Shock G | Shock G | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Biz Markie | Biz Markie | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Gil Scott-Heron | Gil Scott-Heron | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Isaac Hayes | Isaac Hayes | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Barry White | Barry White | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Curtis Mayfield | Curtis Mayfield | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Donny Hathaway | Donny Hathaway | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Wilson Pickett | Wilson Pickett | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Percy Sledge | Percy Sledge | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ben E. King | Ben E. King | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Jackie Wilson | Jackie Wilson | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Bobby Womack | Bobby Womack | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Teddy Pendergrass | Teddy Pendergrass | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Luther Vandross | Luther Vandross | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+James Brown | James Brown | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Rick James | Rick James | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Donna Summer | Donna Summer | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Gloria Gaynor | Gloria Gaynor | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Miriam Makeba | Miriam Makeba | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Fela Kuti | Fela Kuti | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Hugh Masekela | Hugh Masekela | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Lucky Dube | Lucky Dube | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Brenda Fassie | Brenda Fassie | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Oliver Mtukudzi | Oliver Mtukudzi | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Papa Wemba | Papa Wemba | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Tabu Ley Rochereau | Tabu Ley Rochereau | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Manu Dibango | Manu Dibango | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Mohammed Rafi | Mohammed Rafi | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Kishore Kumar | Kishore Kumar | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Lata Mangeshkar | Lata Mangeshkar | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Asha Bhosle | Asha Bhosle | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+S. P. Balasubrahmanyam | S. P. Balasubrahmanyam | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+R. D. Burman | R. D. Burman | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Nusrat Fateh Ali Khan | Nusrat Fateh Ali Khan | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ravi Shankar | Ravi Shankar | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+George Michael | George Michael | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Tom Petty | Tom Petty | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Chris Cornell | Chris Cornell | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Chester Bennington | Chester Bennington | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Dolores O'Riordan | Dolores O'Riordan | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Scott Weiland | Scott Weiland | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Layne Staley | Layne Staley | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Andrew Wood | Andrew Wood | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Shannon Hoon | Shannon Hoon | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Bradley Nowell | Bradley Nowell | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Jeff Buckley | Jeff Buckley | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Elliott Smith | Elliott Smith | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Daniel Johnston | Daniel Johnston | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Gord Downie | Gord Downie | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Leonard Cohen | Leonard Cohen | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Lou Reed | Lou Reed | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Joey Ramone | Joey Ramone | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Malcolm Young | Malcolm Young | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Bon Scott | Bon Scott | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ronnie James Dio | Ronnie James Dio | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Lemmy Kilmister | Lemmy Kilmister | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Randy Rhoads | Randy Rhoads | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Dimebag Darrell | Dimebag Darrell | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Cliff Burton | Cliff Burton | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Keith Moon | Keith Moon | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+John Entwistle | John Entwistle | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Keith Emerson | Keith Emerson | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Greg Lake | Greg Lake | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ray Manzarek | Ray Manzarek | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Tommy Ramone | Tommy Ramone | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ginger Baker | Ginger Baker | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Jack Bruce | Jack Bruce | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+John Bonham | John Bonham | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Peter Green | Peter Green | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Rory Gallagher | Rory Gallagher | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Gary Moore | Gary Moore | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Marc Bolan | Marc Bolan | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Steve Marriott | Steve Marriott | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ian Curtis | Ian Curtis | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Joe Strummer | Joe Strummer | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Avicii | Avicii | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+SOPHIE | SOPHIE | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Keith Flint | Keith Flint | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Andrew Fletcher | Andrew Fletcher | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Florian Schneider | Florian Schneider | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Allen Toussaint | Allen Toussaint | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+George Martin | George Martin | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Merle Haggard | Merle Haggard | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Waylon Jennings | Waylon Jennings | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Kenny Rogers | Kenny Rogers | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Troy Gentry | Troy Gentry | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+John Prine | John Prine | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Townes Van Zandt | Townes Van Zandt | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+John Denver | John Denver | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Jim Croce | Jim Croce | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Karen Carpenter | Karen Carpenter | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Cass Elliot | Cass Elliot | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Christine McVie | Christine McVie | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Tina Turner | Tina Turner | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Sinéad O'Connor | Sinéad O'Connor | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Sharon Jones | Sharon Jones | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Selena Quintanilla | Selena Quintanilla | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Jenni Rivera | Jenni Rivera | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Juan Gabriel | Juan Gabriel | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+José José | José José | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Vicente Fernández | Vicente Fernández | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Mercedes Sosa | Mercedes Sosa | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Víctor Jara | Víctor Jara | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Astor Piazzolla | Astor Piazzolla | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Héctor Lavoe | Héctor Lavoe | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Celia Cruz | Celia Cruz | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Tito Puente | Tito Puente | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+João Gilberto | João Gilberto | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Astrud Gilberto | Astrud Gilberto | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Wizkid | Wizkid | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Asake | Asake | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Rema | Rema | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Tems | Tems | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Omah Lay | Omah Lay | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Ayra Starr | Ayra Starr | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Seyi Vibez | Seyi Vibez | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
+Fireboy DML | Fireboy DML | AUTO | Musician or composer; use Knowledge Graph and multiple reliable public sources to verify identity, biographical facts and current/deceased status before answering.
