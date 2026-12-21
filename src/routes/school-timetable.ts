@@ -114,12 +114,12 @@ router.get('/:schoolId/timetable', async (req: AuthenticatedRequest, res, next) 
 const entrySchema = z.object({
   classroomId: uuid,
   subjectId: uuid,
-  teacherMembershipId: uuid.optional(),
+  teacherMembershipId: uuid.nullable().optional(),
   dayOfWeek: z.number().int().min(1).max(7),
   startTime: time,
   endTime: time,
-  venue: z.string().trim().max(120).optional(),
-  academicYearId: uuid.optional()
+  venue: z.string().trim().max(120).nullable().optional(),
+  academicYearId: uuid.nullable().optional()
 }).strict().refine(value => value.endTime > value.startTime, {
   message: 'End time must be later than start time', path: ['endTime']
 });
@@ -131,7 +131,7 @@ router.post('/:schoolId/timetable', async (req: AuthenticatedRequest, res, next)
     if (!subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
     const membership = await requireSchoolMembership(schoolId, subject, ['OWNER', 'ADMIN']);
     const input = entrySchema.parse(req.body);
-    await assertTimetableReferences({ schoolId, ...input });
+    await assertTimetableReferences({ schoolId, ...input, teacherMembershipId: input.teacherMembershipId || undefined, academicYearId: input.academicYearId || undefined });
     await assertNoTimetableOverlap({ schoolId, ...input });
     const entry = await prisma.schoolTimetableEntry.create({
       data: { schoolId, ...input, createdByMembershipId: membership.id },
@@ -158,7 +158,16 @@ router.patch('/:schoolId/timetable/:entryId', async (req: AuthenticatedRequest, 
     const current = await prisma.schoolTimetableEntry.findFirst({ where: { id: entryId, schoolId } });
     if (!current) throw new ApiError(404, 'TIMETABLE_ENTRY_NOT_FOUND', 'This timetable entry was not found');
     const patch = entrySchema.partial().parse(req.body);
-    const input = entrySchema.parse({ ...current, ...patch });
+    const input = entrySchema.parse({
+      classroomId: patch.classroomId ?? current.classroomId,
+      subjectId: patch.subjectId ?? current.subjectId,
+      teacherMembershipId: patch.teacherMembershipId === null ? null : patch.teacherMembershipId ?? current.teacherMembershipId,
+      dayOfWeek: patch.dayOfWeek ?? current.dayOfWeek,
+      startTime: patch.startTime ?? current.startTime,
+      endTime: patch.endTime ?? current.endTime,
+      venue: patch.venue === null ? null : patch.venue ?? current.venue,
+      academicYearId: patch.academicYearId === null ? null : patch.academicYearId ?? current.academicYearId
+    });
     await assertTimetableReferences({ schoolId, ...input });
     await assertNoTimetableOverlap({ schoolId, ...input, excludeId: entryId });
     const entry = await prisma.schoolTimetableEntry.update({
