@@ -1501,3 +1501,12 @@ MAX CODE PRIORITY 2 — PROVIDER HEALTH TELEMETRY AND STREAM INTERRUPTION SAFETY
 - Additional audit: confirmed MAX Code chat requests reserve usage in MAX Auth, resolve the dedicated `code` model profile, and pass that profile through both normal and streamed orchestration, including tool continuations.
 - Found and fixed a pre-output streaming fallback edge case: Gemini can return HTTP 200 without a response body. The stream layer now classifies that as a gateway failure and may try the next dedicated Code credential because no output has been emitted.
 - Added a regression test for HTTP 200 with an empty body followed by successful Code-secondary streaming.
+
+
+## MAX Student School Workspace handoff — implementation progress
+- C — School suggestions: `phone` and `address` are stored while legacy `location` remains supported. MAX Backend now calls MAX Auth's service-authenticated school-request mail endpoint; notification outcome is persisted in `adminNotifiedAt` / `notifyError`, and platform admins can retry failed notifications.
+- D — Student identity: approval now copies the applicant's school identifier and matriculation number into the student's own profile. `GET /schools/:schoolId` returns only the caller's own student number, matriculation number and classroom/department data for STUDENT membership. Added optional Classroom.department.
+- E — School logo: public directory, own-school list and school detail now expose only an HTTPS `settings.organisation.logoUrl`; no arbitrary HTTP URL is returned.
+- B — Timetable: additive `SchoolTimetableEntry` model and read/admin CRUD routes added. Students are restricted to their own classroom; teachers to their teaching scopes; only OWNER/ADMIN can create, edit or delete. Subject/classroom/teacher/academic-year ownership is checked and classroom time overlaps are rejected. Tests cover time validation and overlap boundaries.
+- F — Assignment attachments and project due dates: audit confirmed `SchoolAssignment.dueAt` already exists; `SchoolProject.dueAt` and assignment file attachments still need implementation.
+- A — Student plan entitlement and G — assignment-aware MAX context remain in progress / not yet shipped. Do not infer entitlement from client-supplied headers or request bodies.
