@@ -325,7 +325,7 @@ describe('MAX model profile routing', () => {
           'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'interrupted-code-stream', status: 'in_progress' } }),
           'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Partial implementation' } }),
           ''
-        ].join('\\n')));
+        ].join('\n')));
         controller.error(new Error('upstream connection reset'));
       }
     });
