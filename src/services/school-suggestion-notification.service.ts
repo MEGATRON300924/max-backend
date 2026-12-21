@@ -20,6 +20,22 @@ export type SchoolSuggestionNotificationResult =
   | { status: 'not_configured'; error: string }
   | { status: 'failed'; error: string };
 
+export function buildSchoolRequestNotificationPayload(input: SchoolSuggestionNotification) {
+  return {
+    suggestionId: input.suggestionId,
+    schoolName: input.schoolName,
+    address: input.address,
+    phone: input.phone,
+    schoolEmail: input.schoolEmail,
+    website: input.website,
+    explanation: input.explanation,
+    requesterName: input.requesterName,
+    requesterEmail: input.requesterEmail,
+    requesterSubject: input.requesterSubject,
+    submittedAt: input.submittedAt.toISOString()
+  };
+}
+
 export async function notifySchoolSuggestionAdmins(input: SchoolSuggestionNotification): Promise<SchoolSuggestionNotificationResult> {
   if (!env.MAX_AUTH_SERVICE_TOKEN) {
     logger.warn({ suggestionId: input.suggestionId }, 'School suggestion saved; MAX Auth service notification is not configured');
@@ -27,26 +43,14 @@ export async function notifySchoolSuggestionAdmins(input: SchoolSuggestionNotifi
   }
 
   try {
-    const response = await fetch(env.MAX_AUTH_INTERNAL_URL.replace(/\\/$/, '') + '/school-requests/notify', {
+    const response = await fetch(env.MAX_AUTH_INTERNAL_URL.replace(/\/$/, '') + '/school-requests/notify', {
       method: 'POST',
       headers: {
         Accept: 'application/json',
         'Content-Type': 'application/json',
         'X-MAX-Auth-Service-Token': env.MAX_AUTH_SERVICE_TOKEN
       },
-      body: JSON.stringify({
-        suggestionId: input.suggestionId,
-        schoolName: input.schoolName,
-        address: input.address,
-        phone: input.phone,
-        schoolEmail: input.schoolEmail,
-        website: input.website,
-        explanation: input.explanation,
-        requesterName: input.requesterName,
-        requesterEmail: input.requesterEmail,
-        requesterSubject: input.requesterSubject,
-        submittedAt: input.submittedAt.toISOString()
-      }),
+      body: JSON.stringify(buildSchoolRequestNotificationPayload(input)),
       signal: AbortSignal.timeout(12_000)
     });
     if (response.ok) return { status: 'sent' };
