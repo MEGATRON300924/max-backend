@@ -141,10 +141,10 @@ export async function readSchoolAssignmentAttachmentFile(schoolId: string, assig
 }
 
 export async function deleteCloudFile(userId: string, id: string) {
-  const attached = await prisma.schoolAssignmentAttachment.findUnique({ where: { cloudFileId: id }, select: { id: true } });
-  if (attached) throw new ApiError(409, 'CLOUD_FILE_ATTACHED_TO_ASSIGNMENT', 'This file is attached to a school assignment and cannot be deleted from personal cloud storage.');
   const file = await prisma.cloudFile.findFirst({ where: { id, userId } });
   if (!file) throw new ApiError(404, 'CLOUD_FILE_NOT_FOUND', 'Cloud file not found');
+  const attached = await prisma.schoolAssignmentAttachment.findUnique({ where: { cloudFileId: id }, select: { id: true } });
+  if (attached) throw new ApiError(409, 'CLOUD_FILE_ATTACHED_TO_ASSIGNMENT', 'This file is attached to a school assignment and cannot be deleted from personal cloud storage.');
 
   const owner = await prisma.ecosystemUser.findUnique({ where: { id: userId }, select: { authSubject: true } });
   if (!owner?.authSubject) throw new ApiError(401, 'CLOUD_ACCOUNT_UNAVAILABLE', 'The MAX account could not be resolved.');
