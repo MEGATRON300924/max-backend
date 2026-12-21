@@ -1040,6 +1040,7 @@ model School {
   learningMaterials SchoolLearningMaterial[]
   assignments SchoolAssignment[]
   announcements SchoolAnnouncement[]
+  timetableEntries SchoolTimetableEntry[]
   notifications SchoolNotification[]
   quizzes SchoolQuiz[]
 
@@ -1069,6 +1070,8 @@ model SchoolMembership {
   directMessages SchoolDirectMessage[]
   projectMessages SchoolProjectMessage[]
   teachingAssignments SchoolTeachingAssignment[]
+  timetableEntriesAsTeacher SchoolTimetableEntry[] @relation("SchoolTimetableTeacher")
+  timetableEntriesCreated SchoolTimetableEntry[] @relation("SchoolTimetableCreator")
   authoredLessons SchoolLesson[]
   authoredMaterials SchoolLearningMaterial[]
   createdAssignments SchoolAssignment[] @relation("SchoolAssignmentAuthor")
@@ -1138,6 +1141,7 @@ model AcademicYear {
   updatedAt  DateTime           @updatedAt @map("updated_at")
   school     School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   classrooms Classroom[]
+  timetableEntries SchoolTimetableEntry[]
 
   @@unique([schoolId, name])
   @@index([schoolId, status])
@@ -1166,6 +1170,7 @@ model Classroom {
   assignments SchoolAssignment[]
   announcements SchoolAnnouncement[]
   quizzes SchoolQuiz[]
+  timetableEntries SchoolTimetableEntry[]
 
   @@unique([schoolId, academicYearId, name, section])
   @@index([schoolId, academicYearId])
@@ -1187,6 +1192,7 @@ model Subject {
   lessons SchoolLesson[]
   assignments SchoolAssignment[]
   quizzes SchoolQuiz[]
+  timetableEntries SchoolTimetableEntry[]
 
   @@unique([schoolId, code])
   @@index([schoolId, name])
@@ -1643,6 +1649,34 @@ enum SchoolMaterialType {
   LINK
   @@schema("max_backend")
 }
+
+model SchoolTimetableEntry {
+  id                  String           @id @default(uuid()) @db.Uuid
+  schoolId            String           @map("school_id") @db.Uuid
+  classroomId         String           @map("classroom_id") @db.Uuid
+  subjectId           String           @map("subject_id") @db.Uuid
+  teacherMembershipId String?          @map("teacher_membership_id") @db.Uuid
+  dayOfWeek           Int              @map("day_of_week")
+  startTime           String           @map("start_time") @db.VarChar(5)
+  endTime             String           @map("end_time") @db.VarChar(5)
+  venue               String?          @db.VarChar(120)
+  academicYearId      String?          @map("academic_year_id") @db.Uuid
+  createdByMembershipId String         @map("created_by_membership_id") @db.Uuid
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+  school              School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom           Classroom        @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  subject             Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacherMembership   SchoolMembership? @relation("SchoolTimetableTeacher", fields: [teacherMembershipId], references: [id], onDelete: SetNull)
+  academicYear        AcademicYear?    @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  createdByMembership SchoolMembership @relation("SchoolTimetableCreator", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, classroomId, dayOfWeek])
+  @@index([teacherMembershipId, dayOfWeek])
+  @@map("school_timetable_entries")
+  @@schema("max_backend")
+}
+
 
 model SchoolTeachingAssignment {
   id                  String           @id @default(uuid()) @db.Uuid
