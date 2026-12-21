@@ -121,14 +121,13 @@ export class PterodactylClient {
   private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
     let response: Response;
     try {
+      const headers = new Headers(init.headers);
+      headers.set('Accept', 'application/json');
+      headers.set('Authorization', 'Bearer ' + this.apiKey);
+      if (init.body) headers.set('Content-Type', 'application/json');
       response = await this.fetcher(this.baseUrl + '/api/client' + path, {
         ...init,
-        headers: {
-          Accept: 'application/json',
-          Authorization: 'Bearer ' + this.apiKey,
-          ...(init.body ? { 'Content-Type': 'application/json' } : {}),
-          ...init.headers
-        },
+        headers,
         cache: 'no-store',
         redirect: 'error',
         signal: AbortSignal.timeout(12000)
