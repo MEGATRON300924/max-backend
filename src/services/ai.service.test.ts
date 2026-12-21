@@ -269,7 +269,7 @@ describe('MAX model profile routing', () => {
       'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'code-stream-secondary', status: 'in_progress' } }),
       'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Code response from the backup model.' } }),
       ''
-    ].join('\\n');
+    ].join('\n');
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
       .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
