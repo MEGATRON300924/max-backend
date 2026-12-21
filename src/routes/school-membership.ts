@@ -10,6 +10,7 @@ import { resolveEcosystemUser } from '../services/user.service.js';
 import { requireSchoolMembership } from '../services/school-access.service.js';
 import { logger } from '../config/logger.js';
 import { notifySchoolSuggestionAdmins } from '../services/school-suggestion-notification.service.js';
+import { publicSchoolLogoUrl } from '../services/school-settings.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -127,9 +128,9 @@ router.get('/membership/directory', async (req: AuthenticatedRequest, res, next)
       orderBy: { name: 'asc' },
       skip: cursor,
       take: 20,
-      select: { id: true, name: true, slug: true, applicationAddress: true, institutionType: true }
+      select: { id: true, name: true, slug: true, applicationAddress: true, institutionType: true, settings: true }
     });
-    res.json({ data: schools, pagination: { offset: cursor, limit: 20, hasMore: schools.length === 20 } });
+    res.json({ data: schools.map(({ settings, ...school }) => ({ ...school, logoUrl: publicSchoolLogoUrl(settings) })), pagination: { offset: cursor, limit: 20, hasMore: schools.length === 20 } });
   } catch (error) { next(error); }
 });
 
