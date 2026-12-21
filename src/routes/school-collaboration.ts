@@ -431,7 +431,7 @@ router.get('/:schoolId/collaboration/projects', async (req: AuthenticatedRequest
     for (const project of projects) {
       try {
         await requireProjectMember(project.id, schoolId, student.id);
-        visible.push({ id: project.id, schoolId: project.schoolId, name: project.name, description: project.description, objectives: project.objectives, status: project.status, classroomId: project.classroomId, createdAt: project.createdAt, updatedAt: project.updatedAt, memberCount: project._count.members, messageCount: project._count.messages });
+        visible.push({ id: project.id, schoolId: project.schoolId, name: project.name, description: project.description, objectives: project.objectives, status: project.status, classroomId: project.classroomId, dueAt: project.dueAt, dueAt: project.dueAt, createdAt: project.createdAt, updatedAt: project.updatedAt, memberCount: project._count.members, messageCount: project._count.messages });
       } catch { /* Current policy or membership revocation hides this project. */ }
     }
     res.json({ data: visible });
@@ -443,6 +443,7 @@ router.post('/:schoolId/collaboration/projects', async (req: AuthenticatedReques
     const schoolId = idSchema.parse(req.params.schoolId);
     const input = z.object({
       name: z.string().trim().min(2).max(120),
+      dueAt: z.string().datetime().nullable().optional(),
       description: z.string().trim().max(4000).optional(),
       objectives: z.string().trim().max(4000).optional()
     }).parse(req.body);
@@ -454,7 +455,7 @@ router.post('/:schoolId/collaboration/projects', async (req: AuthenticatedReques
     const project = await prisma.schoolProject.create({
       data: {
         schoolId, createdByMembershipId: student.id, classroomId: student.student.classroomId,
-        name: input.name, description: input.description, objectives: input.objectives,
+        name: input.name, dueAt: input.dueAt ? new Date(input.dueAt) : undefined, description: input.description, objectives: input.objectives,
         members: { create: { membershipId: student.id, role: 'CREATOR' } }
       },
       include: { members: { include: { membership: { include: { student: true, user: { select: { username: true, displayName: true, avatarUrl: true } } } } } } }
@@ -669,12 +670,13 @@ router.patch('/:schoolId/collaboration/projects/:projectId', async (req: Authent
       name: z.string().trim().min(2).max(120).optional(),
       description: z.string().trim().max(4000).nullable().optional(),
       objectives: z.string().trim().max(4000).nullable().optional(),
+      dueAt: z.string().datetime().nullable().optional(),
       status: z.enum(['ACTIVE', 'COMPLETED', 'ARCHIVED']).optional()
     }).strict().refine(value => Object.keys(value).length > 0).parse(req.body);
     const { student } = await getStudentContext(schoolId, req);
     const project = await requireProjectMember(projectId, schoolId, student.id);
     if (project.createdByMembershipId !== student.id) throw new ApiError(403, 'PROJECT_CREATOR_REQUIRED', 'Only the project creator can update project details');
-    const updated = await prisma.schoolProject.update({ where: { id: projectId }, data: input });
+    const updated = await prisma.schoolProject.update({ where: { id: projectId }, data: { ...input, ...(input.dueAt !== undefined ? { dueAt: input.dueAt ? new Date(input.dueAt) : null } : {}) } });
     res.json({ data: updated });
   } catch (error) { next(error); }
 });
