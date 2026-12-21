@@ -319,6 +319,7 @@ describe('MAX model profile routing', () => {
 
   it('does not replay a MAX Code request when a stream fails after emitting output', async () => {
     const encoder = new TextEncoder();
+    // Deliver one readable chunk before failing the next read, matching a mid-stream disconnect.
     let chunkDelivered = false;
     const brokenStream = new ReadableStream<Uint8Array>({
       pull(controller) {
