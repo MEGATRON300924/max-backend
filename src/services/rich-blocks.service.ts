@@ -178,7 +178,7 @@ async function resolveImages(prompt: string): Promise<RichResolution | null> {
  */
 export function hasDisambiguatingWebEvidence(research: IdentityResearchResult | null): research is IdentityResearchResult {
   if (!research || research.confidence !== 'supported' || !research.summary || research.summary === NO_INFO_SUMMARY || !research.facts.length) return false;
-  const hosts = new Set(research.sources.map(source => source.host.toLowerCase().replace(/^www\\./, '')).filter(Boolean));
+  const hosts = new Set(research.sources.map(source => source.host.toLowerCase().replace(/^www\./, '')).filter(Boolean));
   return hosts.size >= 2;
 }
 
