@@ -1488,3 +1488,12 @@ Implementation branch: `feat/max-code-model-routing`
 - Added tests for dedicated Code provider failover, no General downgrade, and retaining the Code provider chain during tool continuation.
 - Remaining Priority 2 work: exercise the full streaming failure matrix (pre-response, mid-stream, empty stream), add bounded retry/backoff where safe, add provider health/latency telemetry without logging secrets or prompts, verify the Code model chain against live Gemini configuration, and run CI plus authenticated MAX Chat/MAX Code end-to-end tests.
 - No live provider credentials or production traffic were used for this implementation.
+
+MAX CODE PRIORITY 2 — PROVIDER HEALTH TELEMETRY AND STREAM INTERRUPTION SAFETY
+- Added structured provider telemetry for Gemini interaction requests and streams: profile, provider, credential slot label, model, HTTP status, elapsed time, fallback use/availability, emitted text character count, and tool-call count.
+- Telemetry deliberately excludes API keys, prompts, conversation contents, tool arguments, and raw provider error bodies.
+- Added explicit stream-start, stream-complete, stream-interrupted, request-exhausted, and per-attempt failure events.
+- A stream interrupted after response output begins is surfaced as AI_STREAM_INTERRUPTED and is never replayed against another provider; this prevents duplicate or corrupted assistant output.
+- Added a regression test proving partial output is preserved and no second provider request is issued after a mid-stream failure.
+- Branch: feat/max-code-provider-telemetry. CI and review pending; this is not merged or production-validated.
+- Remaining Priority 2 work: verify dedicated Code profile coverage across every MAX Code model invocation, inspect retry/failover semantics for non-stream and streaming tool continuations, and add provider health/latency evaluation before declaring Priority 2 complete.
