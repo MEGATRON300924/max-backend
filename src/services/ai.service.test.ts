@@ -19,6 +19,10 @@ describe('MAX model profile routing', () => {
     vi.stubEnv('GEMINI_FALLBACK_MODEL', 'student-model');
     vi.stubEnv('GEMINI_TERTIARY_API_KEY', 'code-only-key');
     vi.stubEnv('GEMINI_TERTIARY_MODEL', 'code-model');
+    vi.stubEnv('GEMINI_CODE_SECONDARY_API_KEY', 'code-secondary-key');
+    vi.stubEnv('GEMINI_CODE_SECONDARY_MODEL', 'code-secondary-model');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_API_KEY', 'code-tertiary-key');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_MODEL', 'code-tertiary-model');
   });
 
   afterEach(() => {
@@ -190,7 +194,7 @@ describe('MAX model profile routing', () => {
     }]);
   });
 
-  it('allows MAX Code to fall back to the primary model while retaining Code instructions', async () => {
+  it('fails over MAX Code to its dedicated secondary model while retaining Code instructions', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Model temporarily unavailable' } }))
       .mockResolvedValueOnce(jsonResponse(200, { id: 'code-fallback', output_text: 'Modular implementation', steps: [] }));
@@ -205,8 +209,86 @@ describe('MAX model profile routing', () => {
       'code'
     );
 
-    expect(result.model).toBe('general-primary-model');
+    expect(result.model).toBe('code-secondary-model');
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).system_instruction).toBe('MAX Code modular architecture instructions');
+  });
+
+
+
+  it('keeps a MAX Code tool continuation on the dedicated Code provider chain', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'continued-code-secondary',
+        output_text: 'The implementation is ready.',
+        steps: []
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { continueGeminiInteraction } = await import('./ai.service.js');
+    const result = await continueGeminiInteraction(
+      'code-interaction-id',
+      [{ name: 'github.inspect_repository', callId: 'inspect-1', result: { files: ['src/index.ts'] } }],
+      [],
+      'MAX Code engineering instructions',
+      'code',
+      'code-model'
+    );
+
+    expect(result.model).toBe('code-secondary-model');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
+    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(body.previous_interaction_id).toBe('code-interaction-id');
+  });
+
+  it('does not silently downgrade MAX Code to a General model when Code providers are unavailable', async () => {
+    vi.stubEnv('GEMINI_CODE_SECONDARY_API_KEY', '');
+    vi.stubEnv('GEMINI_CODE_SECONDARY_MODEL', '');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_API_KEY', '');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_MODEL', '');
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Code model unavailable' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { generateGeminiResponseWithTools } = await import('./ai.service.js');
+    await expect(generateGeminiResponseWithTools(
+      [{ role: 'user', content: 'Implement a secure API' }],
+      [],
+      'MAX Code instructions',
+      undefined,
+      'code'
+    )).rejects.toThrow('Code model unavailable');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-only-key' });
+  });
+
+
+  it('fails over a MAX Code stream to its dedicated secondary model before emitting output', async () => {
+    const streamBody = [
+      'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'code-stream-secondary', status: 'in_progress' } }),
+      'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Code response from the backup model.' } }),
+      ''
+    ].join('\n');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { streamGeminiResponseWithTools } = await import('./ai.service.js');
+    const chunks: string[] = [];
+    const result = await streamGeminiResponseWithTools(
+      [{ role: 'user', content: 'Implement a typed API client.' }],
+      [],
+      'MAX Code streaming instructions',
+      chunk => chunks.push(chunk),
+      'code'
+    );
+
+    expect(result.model).toBe('code-secondary-model');
+    expect(chunks.join('')).toBe('Code response from the backup model.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
   });
 
   it('starts a Student stream on the primary model when the dedicated model is unavailable', async () => {
