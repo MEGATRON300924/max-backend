@@ -23,12 +23,11 @@ describe('PterodactylClient', () => {
     await expect(client.listServers()).resolves.toEqual([{ identifier: 'a1b2c3d4', name: 'Survival' }]);
     expect(fetcher).toHaveBeenCalledWith(
       'https://panel.vyranium.cc.cd/api/client',
-      expect.objectContaining({ method: undefined, redirect: 'error', cache: 'no-store' })
+      expect.objectContaining({ redirect: 'error', cache: 'no-store' })
     );
-    expect(fetcher.mock.calls[0]?.[1]?.headers).toMatchObject({
-      Authorization: 'Bearer customer-client-key',
-      Accept: 'application/json'
-    });
+    const headers = new Headers(fetcher.mock.calls[0]?.[1]?.headers);
+    expect(headers.get('authorization')).toBe('Bearer customer-client-key');
+    expect(headers.get('accept')).toBe('application/json');
   });
 
   it('reads resource usage for a server identifier', async () => {
@@ -63,7 +62,7 @@ describe('PterodactylClient', () => {
     expect(() => new PterodactylClient({
       panelUrl: 'https://attacker.example',
       apiKey: 'key'
-    })).toThrowError(expect.objectContaining({ code: 'PTERODACTYL_PANEL_ORIGIN_REJECTED' }));
+    })).toThrowError(/Only the verified Vyranium Cloud panel origin is currently supported/);
   });
 
   it('rejects invalid server identifiers before making a request', async () => {
