@@ -78,3 +78,28 @@ The current implementation already obtains a short-lived partner connector token
 2. Confirm Client API key creation and whether customer API access is enabled.
 3. Confirm whether the provider can host the normalized connector routes above, or whether MAX should host the adapter after MAX Auth securely stores customer Client API credentials.
 4. Provide a test customer account/server and API documentation for any Vyranium-specific extensions.
+
+## MAX-hosted adapter implementation status
+
+MAX Backend now has an isolated Pterodactyl Client API adapter in
+`src/services/pterodactyl.service.ts`. The adapter currently implements:
+
+- Customer-key authenticated server listing, server inspection and resource usage.
+- Start, stop and restart requests using the native Pterodactyl power endpoint.
+- Directory listing and bounded text-file reads.
+- Strict Vyranium panel-origin validation, server identifier validation, sensitive-path blocking,
+  no redirects, request timeouts, bounded response bodies and sanitized upstream errors.
+
+The adapter is deliberately not yet wired into the hosting tools. The current MAX Auth
+partner-link contract does not expose a verified way for MAX Backend to retrieve or persist
+a customer's Pterodactyl Client API key. Do not add a key to a browser request, chat message,
+ordinary partner-link metadata, or an unencrypted MAX Backend column.
+
+Before enabling the adapter, MAX Auth must provide a secure customer credential-link contract:
+a user-authorized connection flow, encrypted-at-rest credential storage, scoped retrieval for
+MAX Backend service-to-service calls, revocation/deletion, and audit metadata. The credential
+must be scoped to the customer panel account and must never be returned to MAX Chat.
+
+Console WebSocket access, file writes/backups, uploads, and plugin workflows remain separate
+follow-up work. In particular, the adapter does not claim plugin installation is a native
+Pterodactyl API operation.
