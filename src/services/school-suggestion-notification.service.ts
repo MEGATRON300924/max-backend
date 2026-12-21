@@ -1,80 +1,65 @@
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 
-const ADMIN_RECIPIENTS = [
-  'zopaaje8@gmail.com',
-  'admin@thetronforge.name.ng',
-  'thetronforge@gmail.com'
-] as const;
-
 export interface SchoolSuggestionNotification {
   suggestionId: string;
   schoolName: string;
-  location: string;
+  address?: string;
+  phone?: string;
+  schoolEmail?: string;
   website?: string;
-  officialEmail?: string;
-  contactPhone?: string;
   explanation?: string;
-  requestOutreach: boolean;
+  requesterName?: string;
+  requesterEmail?: string;
+  requesterSubject: string;
   submittedAt: Date;
 }
 
-export function escapeEmailHtml(value: string): string {
-  return value.replace(/[&<>\"']/g, character => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  })[character] ?? character);
-}
+export type SchoolSuggestionNotificationResult =
+  | { status: 'sent' }
+  | { status: 'not_configured'; error: string }
+  | { status: 'failed'; error: string };
 
-export async function notifySchoolSuggestionAdmins(input: SchoolSuggestionNotification): Promise<'sent' | 'not_configured' | 'failed'> {
-  if (!env.RESEND_API_KEY || !env.RESEND_FROM_EMAIL) {
-    logger.warn({ suggestionId: input.suggestionId }, 'School suggestion stored; email notification is not configured');
-    return 'not_configured';
+export async function notifySchoolSuggestionAdmins(input: SchoolSuggestionNotification): Promise<SchoolSuggestionNotificationResult> {
+  if (!env.MAX_AUTH_SERVICE_TOKEN) {
+    logger.warn({ suggestionId: input.suggestionId }, 'School suggestion saved; MAX Auth service notification is not configured');
+    return { status: 'not_configured', error: 'MAX Auth service integration is not configured' };
   }
 
-  const rows: Array<[string, string]> = [
-    ['School', input.schoolName],
-    ['Address / location', input.location],
-    ['School phone', input.contactPhone || 'Not provided'],
-    ['School email', input.officialEmail || 'Not provided'],
-    ['Website', input.website || 'Not provided'],
-    ['Student requested school outreach', input.requestOutreach ? 'Yes' : 'No'],
-    ['Additional information', input.explanation || 'None'],
-    ['Suggestion ID', input.suggestionId],
-    ['Submitted', input.submittedAt.toISOString()]
-  ];
-  const textBody = [
-    'A student submitted a school suggestion for MAX AI for Schools.',
-    '',
-    ...rows.map(([label, value]) => label + ': ' + value)
-  ].join('\n');
-  const htmlBody = '<h2>New school suggestion</h2><p>A student submitted a school suggestion for MAX AI for Schools.</p><table>' +
-    rows.map(([label, value]) => '<tr><th align="left" style="padding:6px 12px 6px 0">' + escapeEmailHtml(label) +
-      '</th><td style="padding:6px 0">' + escapeEmailHtml(value) + '</td></tr>').join('') +
-    '</table>';
-
   try {
-    const response = await fetch('https://api.resend.com/emails', {
+    const response = await fetch(env.MAX_AUTH_INTERNAL_URL.replace(/\\/$/, '') + '/school-requests/notify', {
       method: 'POST',
       headers: {
-        Authorization: 'Bearer ' + env.RESEND_API_KEY,
-        'Content-Type': 'application/json'
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-MAX-Auth-Service-Token': env.MAX_AUTH_SERVICE_TOKEN
       },
       body: JSON.stringify({
-        from: env.RESEND_FROM_EMAIL,
-        to: [...ADMIN_RECIPIENTS],
-        subject: 'New MAX AI for Schools request: ' + input.schoolName,
-        text: textBody,
-        html: htmlBody
+        suggestionId: input.suggestionId,
+        schoolName: input.schoolName,
+        address: input.address,
+        phone: input.phone,
+        schoolEmail: input.schoolEmail,
+        website: input.website,
+        explanation: input.explanation,
+        requesterName: input.requesterName,
+        requesterEmail: input.requesterEmail,
+        requesterSubject: input.requesterSubject,
+        submittedAt: input.submittedAt.toISOString()
       }),
-      signal: AbortSignal.timeout(10_000)
+      signal: AbortSignal.timeout(12_000)
     });
-    if (!response.ok) {
-      logger.error({ suggestionId: input.suggestionId, status: response.status }, 'Resend rejected school suggestion notification');
-      return 'failed';
-    }
-    return 'sent';
+    if (response.ok) return { status: 'sent' };
+
+    const body = await response.json().catch(() => ({})) as { error?: { code?: string } };
+    const code = body.error?.code;
+    const status = response.status === 503 && (code === 'EMAIL_DELIVERY_NOT_CONFIGURED' || code === 'SCHOOL_REQUEST_RECIPIENTS_NOT_CONFIGURED')
+      ? 'not_configured' as const : 'failed' as const;
+    const error = code || 'MAX_AUTH_EMAIL_DELIVERY_FAILED';
+    logger.error({ suggestionId: input.suggestionId, statusCode: response.status, code }, 'MAX Auth school suggestion email notification failed');
+    return { status, error };
   } catch (error) {
-    logger.error({ err: error, suggestionId: input.suggestionId }, 'Unable to send school suggestion notification');
-    return 'failed';
+    logger.error({ err: error, suggestionId: input.suggestionId }, 'Unable to contact MAX Auth for school suggestion notification');
+    return { status: 'failed', error: 'MAX_AUTH_NOTIFICATION_UNAVAILABLE' };
   }
 }
