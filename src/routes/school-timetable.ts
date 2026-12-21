@@ -28,7 +28,7 @@ async function assertTimetableReferences(input: {
   schoolId: string; classroomId: string; subjectId: string;
   teacherMembershipId?: string; academicYearId?: string;
 }) {
-  const [classroom, subjectLink, teacher, academicYear] = await Promise.all([
+  const [classroom, subjectLink, teacher, teacherScope, academicYear] = await Promise.all([
     prisma.classroom.findFirst({ where: { id: input.classroomId, schoolId: input.schoolId }, select: { id: true } }),
     prisma.classroomSubject.findFirst({
       where: {
@@ -43,6 +43,15 @@ async function assertTimetableReferences(input: {
       where: { id: input.teacherMembershipId, schoolId: input.schoolId, role: 'TEACHER', status: 'ACTIVE' },
       select: { id: true }
     }) : Promise.resolve(true),
+    input.teacherMembershipId ? prisma.schoolTeachingAssignment.findFirst({
+      where: {
+        schoolId: input.schoolId,
+        classroomId: input.classroomId,
+        subjectId: input.subjectId,
+        teacherMembershipId: input.teacherMembershipId
+      },
+      select: { id: true }
+    }) : Promise.resolve(true),
     input.academicYearId ? prisma.academicYear.findFirst({
       where: { id: input.academicYearId, schoolId: input.schoolId },
       select: { id: true }
@@ -51,23 +60,32 @@ async function assertTimetableReferences(input: {
   if (!classroom) throw new ApiError(404, 'CLASSROOM_NOT_FOUND', 'This classroom is unavailable');
   if (!subjectLink) throw new ApiError(400, 'SUBJECT_NOT_IN_CLASSROOM', 'Choose a subject assigned to this classroom');
   if (!teacher) throw new ApiError(400, 'TIMETABLE_TEACHER_INVALID', 'The selected teacher must have an active teacher membership in this school');
+  if (!teacherScope) throw new ApiError(400, 'TIMETABLE_TEACHER_SCOPE_INVALID', 'The selected teacher must be assigned to this classroom and subject');
   if (!academicYear) throw new ApiError(400, 'ACADEMIC_YEAR_INVALID', 'The selected academic year does not belong to this school');
 }
 
 async function assertNoTimetableOverlap(input: {
-  schoolId: string; classroomId: string; dayOfWeek: number; startTime: string; endTime: string; excludeId?: string;
+  schoolId: string; classroomId: string; teacherMembershipId?: string | null;
+  dayOfWeek: number; startTime: string; endTime: string; excludeId?: string;
 }) {
   const existing = await prisma.schoolTimetableEntry.findMany({
     where: {
       schoolId: input.schoolId,
-      classroomId: input.classroomId,
       dayOfWeek: input.dayOfWeek,
+      OR: [
+        { classroomId: input.classroomId },
+        ...(input.teacherMembershipId ? [{ teacherMembershipId: input.teacherMembershipId }] : [])
+      ],
       ...(input.excludeId ? { id: { not: input.excludeId } } : {})
     },
-    select: { startTime: true, endTime: true }
+    select: { classroomId: true, teacherMembershipId: true, startTime: true, endTime: true }
   });
-  if (existing.some(entry => timetableTimesOverlap(input.startTime, input.endTime, entry.startTime, entry.endTime))) {
+  const overlaps = existing.filter(entry => timetableTimesOverlap(input.startTime, input.endTime, entry.startTime, entry.endTime));
+  if (overlaps.some(entry => entry.classroomId === input.classroomId)) {
     throw new ApiError(409, 'TIMETABLE_ENTRY_OVERLAP', 'This time overlaps another timetable entry for the classroom');
+  }
+  if (input.teacherMembershipId && overlaps.some(entry => entry.teacherMembershipId === input.teacherMembershipId)) {
+    throw new ApiError(409, 'TIMETABLE_TEACHER_OVERLAP', 'The selected teacher is already scheduled in another classroom at this time');
   }
 }
 
