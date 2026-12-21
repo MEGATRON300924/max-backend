@@ -52,6 +52,8 @@ conversationsRouter.use(requireAuth);
 async function resolveSchoolAssignmentContext(user: { authSubject: string }, schoolId?: string, assignmentId?: string): Promise<string> {
   if (!schoolId || !assignmentId) return '';
   const membership = await requireSchoolMembership(schoolId, user.authSubject, ['STUDENT']);
+  const school = await prisma.school.findFirst({ where: { id: schoolId, status: 'ACTIVE' }, select: { id: true } });
+  if (!school) throw new ApiError(404, 'SCHOOL_NOT_FOUND', 'This school is unavailable.');
   const profile = await prisma.studentProfile.findUnique({
     where: { membershipId: membership.id },
     select: { classroomId: true }
@@ -168,8 +170,8 @@ async function getUser(req: AuthenticatedRequest) {
 }
 
 
-async function resolveSchoolChatContext(req: AuthenticatedRequest): Promise<string> {
-  const requestedSchoolId = req.header('x-max-school-id');
+async function resolveSchoolChatContext(req: AuthenticatedRequest, selectedSchoolId?: string): Promise<string> {
+  const requestedSchoolId = selectedSchoolId ?? req.header('x-max-school-id');
   if (!requestedSchoolId) return '';
   const parsedSchoolId = z.string().uuid().safeParse(requestedSchoolId);
   if (!parsedSchoolId.success) throw new ApiError(400, 'INVALID_SCHOOL_CONTEXT', 'The selected school context is invalid.');
@@ -827,8 +829,8 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
     ]);
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
-    const schoolContext = await resolveSchoolChatContext(req);
-    const modelProfile = await resolveModelProfile(user, req.header('x-max-school-id'), input.codingMode);
+    const schoolContext = await resolveSchoolChatContext(req, input.schoolId);
+    const modelProfile = await resolveModelProfile(user, input.schoolId ?? req.header('x-max-school-id'), input.codingMode);
     const studentMode = modelProfile === 'student';
     const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, assignmentContext, user.simulationContext || ''].filter(Boolean).join('\n\n'), { codingMode: input.codingMode, studentMode, richBlocks: true });
     const assistantMessage = await prisma.message.create({
