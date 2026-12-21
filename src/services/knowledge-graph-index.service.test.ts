@@ -19,11 +19,11 @@ describe('Knowledge Graph index', () => {
     const entries = parseKnowledgeGraphIndex([
       'Insecure | Insecure | http://example.com | no',
       'Credentials | Credentials | https://user:pass@example.com | no'
-    ].join('\\n'));
+    ].join('\n'));
     expect(entries.every(entry => entry.referenceUrl === null)).toBe(true);
   });
 
   it('ignores comments and blank lines', () => {
-    expect(parseKnowledgeGraphIndex('# comment\\n\\n').length).toBe(0);
+    expect(parseKnowledgeGraphIndex('# comment\n\n').length).toBe(0);
   });
 });
