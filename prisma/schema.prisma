@@ -1152,6 +1152,7 @@ model Classroom {
   name           String       @db.VarChar(120)
   gradeLevel     String?      @map("grade_level") @db.VarChar(80)
   section        String?      @db.VarChar(80)
+  department     String?      @db.VarChar(120)
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
   school         School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
@@ -1213,6 +1214,7 @@ model StudentProfile {
   membershipId  String           @unique @map("membership_id") @db.Uuid
   classroomId   String?          @map("classroom_id") @db.Uuid
   studentNumber String?          @map("student_number") @db.VarChar(80)
+  matriculationNumber String?    @map("matriculation_number") @db.VarChar(80)
   dateOfBirth   DateTime?        @map("date_of_birth")
   createdAt     DateTime         @default(now()) @map("created_at")
   updatedAt     DateTime         @updatedAt @map("updated_at")
