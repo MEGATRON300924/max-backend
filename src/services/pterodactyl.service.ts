@@ -72,11 +72,36 @@ function assertSafeFilePath(filePath: string) {
 }
 
 async function readBoundedText(response: Response, maxBytes: number) {
-  const text = await response.text();
-  if (Buffer.byteLength(text, 'utf8') > maxBytes) {
+  const declaredLength = Number(response.headers.get('content-length') || 0);
+  if (declaredLength > maxBytes) {
+    await response.body?.cancel().catch(() => undefined);
     throw new ApiError(413, 'PTERODACTYL_RESPONSE_TOO_LARGE', 'The panel response exceeded the permitted size.');
   }
-  return text;
+  if (!response.body) return '';
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new ApiError(413, 'PTERODACTYL_RESPONSE_TOO_LARGE', 'The panel response exceeded the permitted size.');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const combined = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    combined.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(combined);
 }
 
 export class PterodactylClient {
