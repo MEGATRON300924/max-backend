@@ -186,7 +186,7 @@ export function hasDisambiguatingWebEvidence(research: IdentityResearchResult | 
 /** Exact canonical Wikipedia page used only as a key-free emergency fallback. */
 export function hasExactWikipediaFallback(research: IdentityResearchResult | null, subject: string): research is IdentityResearchResult {
   if (!research || research.confidence !== 'supported' || !research.summary || research.summary === NO_INFO_SUMMARY) return false;
-  const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   return normalize(research.displayName) === normalize(subject)
     && research.sources.some(source => source.host.toLowerCase().replace(/^www\\./, '') === 'en.wikipedia.org');
 }
