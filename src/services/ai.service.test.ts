@@ -319,13 +319,18 @@ describe('MAX model profile routing', () => {
 
   it('does not replay a MAX Code request when a stream fails after emitting output', async () => {
     const encoder = new TextEncoder();
+    let emittedChunk = false;
     const brokenStream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(encoder.encode([
-          'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'interrupted-code-stream', status: 'in_progress' } }),
-          'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Partial implementation' } }),
-          ''
-        ].join('\n')));
+      pull(controller) {
+        if (!emittedChunk) {
+          emittedChunk = true;
+          controller.enqueue(encoder.encode([
+            'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'interrupted-code-stream', status: 'in_progress' } }),
+            'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Partial implementation' } }),
+            ''
+          ].join('\n')));
+          return;
+        }
         controller.error(new Error('upstream connection reset'));
       }
     });
@@ -354,7 +359,7 @@ describe('MAX model profile routing', () => {
       'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'code-empty-body-fallback', status: 'in_progress' } }),
       'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Recovered Code response.' } }),
       ''
-    ].join('\\n');
+    ].join('\n');
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(null, { status: 200 }))
       .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
