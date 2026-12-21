@@ -8,6 +8,8 @@ import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { requireSchoolMembership } from '../services/school-access.service.js';
+import { logger } from '../config/logger.js';
+import { notifySchoolSuggestionAdmins } from '../services/school-suggestion-notification.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -319,9 +321,10 @@ router.post('/suggestions', async (req: AuthenticatedRequest, res, next) => {
     const principal = principalOf(req);
     const input = z.object({
       schoolName: z.string().trim().min(2).max(200),
-      location: z.string().trim().min(2).max(300),
+      location: z.string().trim().max(300).optional(),
       website: z.string().trim().url().max(500).optional(),
       officialEmail: z.string().trim().email().max(255).optional(),
+      contactPhone: z.string().trim().min(5).max(40).optional(),
       contactName: z.string().trim().max(200).optional(),
       explanation: z.string().trim().max(2000).optional(),
       requestOutreach: z.boolean().default(false)
@@ -336,10 +339,21 @@ router.post('/suggestions', async (req: AuthenticatedRequest, res, next) => {
     });
     if (duplicate) throw new ApiError(409, 'SCHOOL_SUGGESTION_PENDING', 'You already have a pending suggestion for this school');
     const suggestion = await prisma.schoolSuggestion.create({
-      data: { ...input, suggestedBySubject: principal.subject },
+      data: { ...input, location: input.location || 'Not provided', suggestedBySubject: principal.subject },
       select: { id: true, schoolName: true, location: true, requestOutreach: true, status: true, createdAt: true }
     });
-    res.status(201).json({ data: suggestion });
+    const notificationStatus = await notifySchoolSuggestionAdmins({
+      suggestionId: suggestion.id,
+      schoolName: suggestion.schoolName,
+      location: suggestion.location,
+      website: input.website,
+      officialEmail: input.officialEmail,
+      contactPhone: input.contactPhone,
+      explanation: input.explanation,
+      requestOutreach: suggestion.requestOutreach,
+      submittedAt: suggestion.createdAt
+    });
+    res.status(201).json({ data: { ...suggestion, notificationStatus } });
   } catch (error) { next(error); }
 });
 
