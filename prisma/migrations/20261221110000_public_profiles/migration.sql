@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS "max_backend"."public_profiles" (
   "user_id" UUID NOT NULL,
   "bio" VARCHAR(280),
   "social_links" JSONB NOT NULL DEFAULT '{}'::jsonb,
-  "visibility" JSONB NOT NULL DEFAULT '{"membershipDuration":true,"toolUsage":true,"longestProject":true}'::jsonb,
+  "visibility" JSONB NOT NULL DEFAULT '{"membershipDuration":true,"toolUsage":true,"longestProject":true,"organisations":false,"schools":false}'::jsonb,
   "is_public" BOOLEAN NOT NULL DEFAULT false,
   "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
   "updated_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
