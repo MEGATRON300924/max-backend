@@ -19,6 +19,10 @@ describe('MAX model profile routing', () => {
     vi.stubEnv('GEMINI_FALLBACK_MODEL', 'student-model');
     vi.stubEnv('GEMINI_TERTIARY_API_KEY', 'code-only-key');
     vi.stubEnv('GEMINI_TERTIARY_MODEL', 'code-model');
+    vi.stubEnv('GEMINI_CODE_SECONDARY_API_KEY', 'code-secondary-key');
+    vi.stubEnv('GEMINI_CODE_SECONDARY_MODEL', 'code-secondary-model');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_API_KEY', 'code-tertiary-key');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_MODEL', 'code-tertiary-model');
   });
 
   afterEach(() => {
@@ -190,7 +194,7 @@ describe('MAX model profile routing', () => {
     }]);
   });
 
-  it('allows MAX Code to fall back to the primary model while retaining Code instructions', async () => {
+  it('fails over MAX Code to its dedicated secondary model while retaining Code instructions', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Model temporarily unavailable' } }))
       .mockResolvedValueOnce(jsonResponse(200, { id: 'code-fallback', output_text: 'Modular implementation', steps: [] }));
@@ -205,8 +209,30 @@ describe('MAX model profile routing', () => {
       'code'
     );
 
-    expect(result.model).toBe('general-primary-model');
+    expect(result.model).toBe('code-secondary-model');
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
     expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)).system_instruction).toBe('MAX Code modular architecture instructions');
+  });
+
+
+  it('does not silently downgrade MAX Code to a General model when Code providers are unavailable', async () => {
+    vi.stubEnv('GEMINI_CODE_SECONDARY_API_KEY', '');
+    vi.stubEnv('GEMINI_CODE_SECONDARY_MODEL', '');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_API_KEY', '');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_MODEL', '');
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Code model unavailable' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { generateGeminiResponseWithTools } = await import('./ai.service.js');
+    await expect(generateGeminiResponseWithTools(
+      [{ role: 'user', content: 'Implement a secure API' }],
+      [],
+      'MAX Code instructions',
+      undefined,
+      'code'
+    )).rejects.toThrow('Code model unavailable');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-only-key' });
   });
 
   it('starts a Student stream on the primary model when the dedicated model is unavailable', async () => {
