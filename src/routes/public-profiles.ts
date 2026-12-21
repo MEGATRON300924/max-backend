@@ -41,7 +41,7 @@ const updateSchema = z.object({
 
 export const publicProfilesRouter = Router();
 
-async function getOrCreateProfile(userId: string) {
+async function getOrCreateProfile(userId: string): Promise<PublicProfileRow> {
   await prisma.$executeRaw`INSERT INTO "max_backend"."public_profiles" ("user_id") VALUES (${userId}::uuid) ON CONFLICT ("user_id") DO NOTHING`;
   const rows = await prisma.$queryRaw<PublicProfileRow[]>`
     SELECT p."id", p."user_id" AS "userId", p."bio",
@@ -53,7 +53,11 @@ async function getOrCreateProfile(userId: string) {
     WHERE p."user_id" = ${userId}::uuid
     LIMIT 1
   `;
-  return rows[0];
+  const profile = rows[0];
+  if (!profile) {
+    throw new Error('Unable to load the public profile for the authenticated ecosystem user.');
+  }
+  return profile;
 }
 
 publicProfilesRouter.get('/me', requireAuth, async (req: AuthenticatedRequest, res, next) => {
