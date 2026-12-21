@@ -9,6 +9,7 @@
  */
 import { logger } from '../config/logger.js';
 import { searchKnowledgeGraph, selectExactKnowledgeGraphEntity } from './knowledge-graph.service.js';
+import { findKnowledgeGraphIndexEntry } from './knowledge-graph-index.service.js';
 import { getFootballMatch } from './football.service.js';
 import { NO_INFO_SUMMARY, getIdentityResearchSubject, researchPublicIdentity, researchViaWikipedia, type IdentityResearchResult } from './identity-research.service.js';
 import { getImageSearchQuery, isIdentityImageRequest, searchAllPublicImages, type PublicImageResult } from './public-image-search.service.js';
@@ -199,9 +200,10 @@ export function buildProfileBlock(research: IdentityResearchResult, images: Bloc
 async function resolveProfile(prompt: string, onStatus?: (label: string) => void): Promise<RichResolution | null> {
   const subject = getIdentityResearchSubject(prompt);
   if (!subject) return null;
-  onStatus?.('Checking Google Knowledge Graph and public sources');
+  onStatus?.('Checking the identity index, Google Knowledge Graph and public sources');
+  const indexEntry = await findKnowledgeGraphIndexEntry(subject);
   const [aiResearch, images, knowledgeGraph] = await Promise.all([
-    withTimeout(researchPublicIdentity(subject), 45000).catch((error: Error) => {
+    withTimeout(researchPublicIdentity(subject, indexEntry ?? undefined), 45000).catch((error: Error) => {
       logger.warn({ message: error.message, subject }, 'Public identity research was unavailable');
       return null;
     }),
