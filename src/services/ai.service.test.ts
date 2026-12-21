@@ -215,6 +215,34 @@ describe('MAX model profile routing', () => {
   });
 
 
+
+  it('keeps a MAX Code tool continuation on the dedicated Code provider chain', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'continued-code-secondary',
+        output_text: 'The implementation is ready.',
+        steps: []
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { continueGeminiInteraction } = await import('./ai.service.js');
+    const result = await continueGeminiInteraction(
+      'code-interaction-id',
+      [{ name: 'github.inspect_repository', callId: 'inspect-1', result: { files: ['src/index.ts'] } }],
+      [],
+      'MAX Code engineering instructions',
+      'code',
+      'code-model'
+    );
+
+    expect(result.model).toBe('code-secondary-model');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
+    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(body.previous_interaction_id).toBe('code-interaction-id');
+  });
+
   it('does not silently downgrade MAX Code to a General model when Code providers are unavailable', async () => {
     vi.stubEnv('GEMINI_CODE_SECONDARY_API_KEY', '');
     vi.stubEnv('GEMINI_CODE_SECONDARY_MODEL', '');
