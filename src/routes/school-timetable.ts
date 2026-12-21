@@ -19,6 +19,11 @@ export function validateTimetableTimeRange(startTime: string, endTime: string): 
   return time.safeParse(startTime).success && time.safeParse(endTime).success && endTime > startTime;
 }
 
+async function ensureActiveSchool(schoolId: string) {
+  const school = await prisma.school.findFirst({ where: { id: schoolId, status: 'ACTIVE' }, select: { id: true } });
+  if (!school) throw new ApiError(404, 'SCHOOL_NOT_FOUND', 'This school is unavailable');
+}
+
 async function assertTimetableReferences(input: {
   schoolId: string; classroomId: string; subjectId: string;
   teacherMembershipId?: string; academicYearId?: string;
@@ -72,6 +77,7 @@ router.get('/:schoolId/timetable', async (req: AuthenticatedRequest, res, next) 
     const subject = req.auth?.subject;
     if (!subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
     const membership = await requireSchoolMembership(schoolId, subject, ['OWNER', 'ADMIN', 'TEACHER', 'STUDENT']);
+    await ensureActiveSchool(schoolId);
     let classroomId: string | undefined;
     let where: Record<string, unknown> = { schoolId };
     if (membership.role === 'STUDENT') {
@@ -131,6 +137,9 @@ router.post('/:schoolId/timetable', async (req: AuthenticatedRequest, res, next)
     const subject = req.auth?.subject;
     if (!subject) throw new ApiError(401, 'AUTH_REQUIRED', 'A signed-in MAX account is required');
     const membership = await requireSchoolMembership(schoolId, subject, ['OWNER', 'ADMIN']);
+    await ensureActiveSchool(schoolId);
+    await ensureActiveSchool(schoolId);
+    await ensureActiveSchool(schoolId);
     const input = entrySchema.parse(req.body);
     await assertTimetableReferences({ schoolId, ...input, teacherMembershipId: input.teacherMembershipId || undefined, academicYearId: input.academicYearId || undefined });
     await assertNoTimetableOverlap({ schoolId, ...input });
