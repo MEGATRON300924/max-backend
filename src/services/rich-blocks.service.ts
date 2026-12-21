@@ -219,8 +219,9 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
   // Public-web research runs concurrently with Knowledge Graph, so it is already
   // available as the fast fallback when Google has no exact result or is unavailable.
   let research = aiResearch && buildProfileBlock(aiResearch, images) ? aiResearch : null;
+  const webSourceCount = research?.sources.length ?? 0;
   if (graphAmbiguous && !hasDisambiguatingWebEvidence(research)) {
-    logger.info({ subject, exactMatchCount: exactGraphMatches.length, webSourceCount: research?.sources.length ?? 0 }, 'Knowledge Graph matches remained ambiguous after public-web research');
+    logger.info({ subject, exactMatchCount: exactGraphMatches.length, webSourceCount }, 'Knowledge Graph matches remained ambiguous after public-web research');
     images.splice(0, images.length);
     return {
       blocks: [],
