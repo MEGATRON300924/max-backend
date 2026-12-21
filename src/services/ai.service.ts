@@ -1,5 +1,6 @@
 import { env } from '../config/env.js';
 import { ApiError } from '../middleware/errors.js';
+import { logger } from '../config/logger.js';
 
 export type ChatTurn = {
   role: 'user' | 'model';
@@ -137,6 +138,7 @@ function geminiRequestBody(
 }
 
 async function postGeminiInteraction(body: Record<string, unknown>, profile: GeminiModelProfile = 'general', preferredModel?: string) {
+  const requestStartedAt = Date.now();
   const available = geminiCredentials(profile);
   const preferredIndex = preferredModel ? available.findIndex((credential) => credential.model === preferredModel) : -1;
   const credentials = preferredIndex >= 0 ? available.slice(preferredIndex) : available;
@@ -158,21 +160,25 @@ async function postGeminiInteraction(body: Record<string, unknown>, profile: Gem
       });
     } catch (error) {
       lastFailure = { status: 503, message: error instanceof Error ? error.message : 'Gemini request failed before receiving a response' };
+      logger.warn({ event: 'ai.provider.attempt_failed', profile, provider: 'gemini', credentialSlot: credential.label, model: credential.model, providerHttpStatus: 503, elapsedMs: Date.now() - requestStartedAt, fallbackAvailable: index < credentials.length - 1 }, 'AI provider transport attempt failed');
       if (index < credentials.length - 1) continue;
       break;
     }
     if (response.ok) {
       const payload = await response.json() as InteractionPayload;
+      logger.info({ event: 'ai.provider.request_succeeded', profile, provider: 'gemini', credentialSlot: credential.label, model: credential.model, elapsedMs: Date.now() - requestStartedAt, fallbackUsed: index > 0 }, 'AI provider request completed');
       return { ...payload, model: credential.model };
     }
 
     const providerMessage = await response.text().catch(() => '');
     lastFailure = { status: response.status, message: providerMessage };
+    logger.warn({ event: 'ai.provider.attempt_failed', profile, provider: 'gemini', credentialSlot: credential.label, model: credential.model, providerHttpStatus: response.status, elapsedMs: Date.now() - requestStartedAt, fallbackAvailable: index < credentials.length - 1 }, 'AI provider request failed');
     const hasNextCredential = index < credentials.length - 1;
     if (!hasNextCredential || !shouldFailover(response.status, providerMessage)) break;
   }
 
   const failure = lastFailure ?? { status: 502, message: '' };
+  logger.error({ event: 'ai.provider.request_exhausted', profile, provider: 'gemini', providerHttpStatus: failure.status, elapsedMs: Date.now() - requestStartedAt, credentialSlotsTried: credentials.length }, 'All configured AI provider attempts failed');
   throw new ApiError(502, 'AI_PROVIDER_ERROR', providerErrorMessage(failure.status, failure.message, 'Gemini could not complete the request'));
 }
 
@@ -352,6 +358,7 @@ async function streamGemini(
   profile: GeminiModelProfile = 'general',
   preferredModel?: string
 ): Promise<StreamResult> {
+  const requestStartedAt = Date.now();
   const available = geminiCredentials(profile);
   const preferredIndex = preferredModel ? available.findIndex((credential) => credential.model === preferredModel) : -1;
   const credentials = preferredIndex >= 0 ? available.slice(preferredIndex) : available;
@@ -375,6 +382,7 @@ async function streamGemini(
       });
     } catch (error) {
       lastFailure = { status: 503, message: error instanceof Error ? error.message : 'Gemini stream failed before receiving a response' };
+      logger.warn({ event: 'ai.provider.stream_attempt_failed', profile, provider: 'gemini', credentialSlot: credential.label, model: credential.model, providerHttpStatus: 503, elapsedMs: Date.now() - requestStartedAt, fallbackAvailable: index < credentials.length - 1 }, 'AI stream provider transport attempt failed');
       if (index < credentials.length - 1) continue;
       break;
     }
@@ -385,6 +393,7 @@ async function streamGemini(
     }
     const providerMessage = await candidate.text().catch(() => '');
     lastFailure = { status: candidate.ok ? 502 : candidate.status, message: providerMessage || (candidate.ok ? 'Gemini returned no stream body' : '') };
+    logger.warn({ event: 'ai.provider.stream_attempt_failed', profile, provider: 'gemini', credentialSlot: credential.label, model: credential.model, providerHttpStatus: lastFailure.status, elapsedMs: Date.now() - requestStartedAt, fallbackAvailable: index < credentials.length - 1 }, 'AI stream provider request failed');
     const hasNextCredential = index < credentials.length - 1;
     if (!hasNextCredential || !shouldFailover(candidate.status, providerMessage)) break;
   }
@@ -392,6 +401,7 @@ async function streamGemini(
     const failure = lastFailure ?? { status: 502, message: '' };
     throw new ApiError(502, 'AI_PROVIDER_ERROR', providerErrorMessage(failure.status, failure.message, 'Gemini could not start the stream'));
   }
+  logger.info({ event: 'ai.provider.stream_started', profile, provider: 'gemini', model: selectedModel, elapsedMs: Date.now() - requestStartedAt, fallbackUsed: credentials.findIndex(item => item.model === selectedModel) > 0 }, 'AI provider stream started');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
@@ -444,12 +454,17 @@ async function streamGemini(
       }
     }
   };
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    consume(decoder.decode(value, { stream: true }));
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      consume(decoder.decode(value, { stream: true }));
+    }
+    consume(decoder.decode());
+  } catch {
+    logger.warn({ event: 'ai.provider.stream_interrupted', profile, provider: 'gemini', model: selectedModel, elapsedMs: Date.now() - requestStartedAt, emittedTextCharacters: fullText.length, emittedToolCalls: calls.size }, 'AI provider stream interrupted after stream start; request was not replayed');
+    throw new ApiError(502, 'AI_STREAM_INTERRUPTED', 'The AI response stream was interrupted. Please retry your message.');
   }
-  consume(decoder.decode());
   const functionCalls = [...calls.values()].map((call) => {
     let args: Record<string, unknown> = {};
     if (call.arguments.trim()) {
@@ -462,6 +477,7 @@ async function streamGemini(
   });
   if (!interactionId) throw new ApiError(502, 'AI_MISSING_INTERACTION_ID', 'Gemini returned no interaction identifier');
   if (!fullText.trim() && !functionCalls.length) throw new ApiError(502, 'AI_EMPTY_RESPONSE', 'Gemini returned no response');
+  logger.info({ event: 'ai.provider.stream_completed', profile, provider: 'gemini', model: selectedModel, elapsedMs: Date.now() - requestStartedAt, emittedTextCharacters: fullText.length, emittedToolCalls: functionCalls.length }, 'AI provider stream completed');
   return { text: fullText, functionCalls, interactionId, status, model: selectedModel };
 }
 
