@@ -76,6 +76,9 @@ publicProfilesRouter.put('/me', requireAuth, async (req: AuthenticatedRequest, r
     );
     const visibility = { ...current.visibility, ...input.visibility };
     const isPublic = input.isPublic === undefined ? current.isPublic : input.isPublic;
+    if (isPublic && !current.username) {
+      return res.status(400).json({ error: { code: 'PUBLIC_PROFILE_USERNAME_REQUIRED', message: 'Set a MAX username before publishing your profile.' } });
+    }
 
     await prisma.$executeRaw`
       UPDATE "max_backend"."public_profiles"
