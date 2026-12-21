@@ -229,6 +229,16 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
   // Public-web research runs concurrently with Knowledge Graph, so it is already
   // available as the fast fallback when Google has no exact result or is unavailable.
   let research = aiResearch && buildProfileBlock(aiResearch, images) ? aiResearch : null;
+
+  // Always try the key-free Wikipedia fallback before applying Knowledge Graph ambiguity rules.
+  // This path remains available when the Gemini-backed public search provider is over quota.
+  if (!research) {
+    research = await withTimeout(researchViaWikipedia(subject), 12000).catch((error: Error) => {
+      logger.warn({ message: error.message, subject }, 'Wikipedia fallback was unavailable');
+      return null;
+    });
+  }
+
   const webSourceCount = research?.sources.length ?? 0;
   if (graphAmbiguous && !hasDisambiguatingWebEvidence(research) && !hasExactWikipediaFallback(research, subject)) {
     logger.info({ subject, exactMatchCount: exactGraphMatches.length, webSourceCount }, 'Knowledge Graph matches remained ambiguous after public-web research');
@@ -242,15 +252,6 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
   if (graphAmbiguous && research) {
     logger.info({ subject, exactMatchCount: exactGraphMatches.length, webSourceHosts: [...new Set(research.sources.map(source => source.host))] }, 'Public-web evidence disambiguated Knowledge Graph matches');
   }
-  // Always try the key-free Wikipedia fallback when AI research is unavailable,
-  // even when Knowledge Graph returns multiple exact-name Person entities.
-  if (!research) {
-    research = await withTimeout(researchViaWikipedia(subject), 12000).catch((error: Error) => {
-      logger.warn({ message: error.message, subject }, 'Wikipedia fallback was unavailable');
-      return null;
-    });
-  }
-
   if (graphEntity) {
     const graphSourceUrl = graphEntity.detailedDescriptionUrl || graphEntity.url;
     const graphSource = graphSourceUrl ? {
