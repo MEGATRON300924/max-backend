@@ -348,4 +348,31 @@ describe('MAX model profile routing', () => {
     expect(chunks.join('')).toBe('Partial implementation');
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('fails over a MAX Code stream when a successful HTTP response has no body', async () => {
+    const streamBody = [
+      'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'code-empty-body-fallback', status: 'in_progress' } }),
+      'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Recovered Code response.' } }),
+      ''
+    ].join('\\n');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 200 }))
+      .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { streamGeminiResponseWithTools } = await import('./ai.service.js');
+    const chunks: string[] = [];
+    const result = await streamGeminiResponseWithTools(
+      [{ role: 'user', content: 'Implement a typed API client.' }],
+      [],
+      'MAX Code instructions',
+      chunk => chunks.push(chunk),
+      'code'
+    );
+
+    expect(result.model).toBe('code-secondary-model');
+    expect(chunks.join('')).toBe('Recovered Code response.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
+  });
 });
