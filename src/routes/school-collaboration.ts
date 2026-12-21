@@ -431,7 +431,7 @@ router.get('/:schoolId/collaboration/projects', async (req: AuthenticatedRequest
     for (const project of projects) {
       try {
         await requireProjectMember(project.id, schoolId, student.id);
-        visible.push({ id: project.id, schoolId: project.schoolId, name: project.name, description: project.description, objectives: project.objectives, status: project.status, classroomId: project.classroomId, dueAt: project.dueAt, dueAt: project.dueAt, createdAt: project.createdAt, updatedAt: project.updatedAt, memberCount: project._count.members, messageCount: project._count.messages });
+        visible.push({ id: project.id, schoolId: project.schoolId, name: project.name, description: project.description, objectives: project.objectives, status: project.status, classroomId: project.classroomId, dueAt: project.dueAt, createdAt: project.createdAt, updatedAt: project.updatedAt, memberCount: project._count.members, messageCount: project._count.messages });
       } catch { /* Current policy or membership revocation hides this project. */ }
     }
     res.json({ data: visible });
