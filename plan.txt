@@ -1475,3 +1475,16 @@ Implementation branch: `feat/max-code-python-runtime`
 - Added a separate Compose service, worker Dockerfile, environment example, README guidance and unit tests for Python project policy.
 - IMPORTANT IMPLEMENTATION LIMIT: this is the initial adapter slice. The Python job image must be built and pinned with Python 3.12, pip, build, pytest, Ruff and mypy; dependency installation behavior and lockfile/hash enforcement need further hardening. The worker currently reuses the generic source-change and artifact transport. Runtime image digest, Docker execution, API integration, egress controls, DB migration and end-to-end job flow have NOT been tested.
 - Feature flags remain disabled by default. Do not enable generic execution until host-level default-deny egress and dependency-proxy allowlisting are independently verified on the VPS.
+
+
+## MAX Code — dependable coding-model routing (Priority 2, initial slice)
+
+Implementation branch: `feat/max-code-model-routing`
+
+- Audited the existing Gemini profile router and orchestration path. MAX Code uses the dedicated `code` profile, and the orchestrator already carries the selected model through tool continuations and confirmation continuations.
+- Fixed a routing downgrade: the Code profile previously fell back directly to the MAX General primary model after its dedicated Code model failed. That could change model behavior mid-task and did not match the dedicated Code profile boundary.
+- Added optional dedicated Code secondary and tertiary Gemini credentials/models: `GEMINI_CODE_SECONDARY_API_KEY`, `GEMINI_CODE_SECONDARY_MODEL`, `GEMINI_CODE_TERTIARY_API_KEY`, `GEMINI_CODE_TERTIARY_MODEL`. Existing `GEMINI_TERTIARY_*` remains the Code primary for compatibility.
+- MAX Code now fails over only within its dedicated Code provider chain. It does not silently downgrade to MAX General. General and Student routing remain unchanged.
+- Added tests for dedicated Code provider failover, no General downgrade, and retaining the Code provider chain during tool continuation.
+- Remaining Priority 2 work: exercise the full streaming failure matrix (pre-response, mid-stream, empty stream), add bounded retry/backoff where safe, add provider health/latency telemetry without logging secrets or prompts, verify the Code model chain against live Gemini configuration, and run CI plus authenticated MAX Chat/MAX Code end-to-end tests.
+- No live provider credentials or production traffic were used for this implementation.
