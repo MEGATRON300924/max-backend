@@ -220,6 +220,7 @@ model CloudFile {
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
   user        EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolAssignmentAttachment SchoolAssignmentAttachment?
 
   @@index([userId, createdAt])
   @@map("cloud_files")
@@ -1070,6 +1071,7 @@ model SchoolMembership {
   directMessages SchoolDirectMessage[]
   projectMessages SchoolProjectMessage[]
   teachingAssignments SchoolTeachingAssignment[]
+  uploadedAssignmentAttachments SchoolAssignmentAttachment[]
   timetableEntriesAsTeacher SchoolTimetableEntry[] @relation("SchoolTimetableTeacher")
   timetableEntriesCreated SchoolTimetableEntry[] @relation("SchoolTimetableCreator")
   authoredLessons SchoolLesson[]
@@ -1297,6 +1299,7 @@ model SchoolProject {
   name                String              @db.VarChar(120)
   description         String?             @db.Text
   objectives          String?             @db.Text
+  dueAt               DateTime?           @map("due_at")
   status              SchoolProjectStatus @default(ACTIVE)
   createdAt           DateTime            @default(now()) @map("created_at")
   updatedAt           DateTime            @updatedAt @map("updated_at")
@@ -1782,12 +1785,29 @@ model SchoolAssignment {
   subject            Subject               @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   author             SchoolMembership      @relation("SchoolAssignmentAuthor", fields: [authorMembershipId], references: [id], onDelete: Restrict)
   submissions        SchoolSubmission[]
+  attachments        SchoolAssignmentAttachment[]
 
   @@index([schoolId, classroomId, status, dueAt])
   @@index([authorMembershipId, updatedAt])
   @@map("school_assignments")
   @@schema("max_backend")
 }
+
+model SchoolAssignmentAttachment {
+  id                    String           @id @default(uuid()) @db.Uuid
+  assignmentId          String           @map("assignment_id") @db.Uuid
+  cloudFileId           String           @unique @map("cloud_file_id") @db.Uuid
+  uploadedByMembershipId String          @map("uploaded_by_membership_id") @db.Uuid
+  createdAt             DateTime         @default(now()) @map("created_at")
+  assignment            SchoolAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  cloudFile             CloudFile        @relation(fields: [cloudFileId], references: [id], onDelete: Cascade)
+  uploadedBy            SchoolMembership @relation(fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([assignmentId, createdAt])
+  @@map("school_assignment_attachments")
+  @@schema("max_backend")
+}
+
 
 model SchoolSubmission {
   id                 String                 @id @default(uuid()) @db.Uuid
