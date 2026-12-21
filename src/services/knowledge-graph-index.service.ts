@@ -9,12 +9,12 @@ export type KnowledgeGraphIndexEntry = {
 };
 
 function normalize(value: string): string {
-  return value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  return value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 }
 
 /** Parse the human-maintained .txt index. AUTO entries intentionally have no fixed URL. */
 export function parseKnowledgeGraphIndex(content: string): KnowledgeGraphIndexEntry[] {
-  return content.split(/\\r?\\n/).flatMap(line => {
+  return content.split(/\r?\n/).flatMap(line => {
     const value = line.trim();
     if (!value || value.startsWith('#')) return [];
     const [name = '', aliases = '', reference = '', ...noteParts] = value.split('|').map(part => part.trim());
