@@ -919,8 +919,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       { role: 'USER', content: modelPrompt, metadata: messageMetadata }
     ]);
 
-    const schoolContext = await resolveSchoolChatContext(req);
-    const modelProfile = await resolveModelProfile(user, req.header('x-max-school-id'), input.codingMode);
+    const schoolContext = await resolveSchoolChatContext(req, input.schoolId);
+    const modelProfile = await resolveModelProfile(user, input.schoolId ?? req.header('x-max-school-id'), input.codingMode);
     const studentMode = modelProfile === 'student';
 
     res.status(200);
