@@ -316,4 +316,36 @@ describe('MAX model profile routing', () => {
     expect(chunks.join('')).toBe('Continuing the lesson.');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it('does not replay a MAX Code request when a stream fails after emitting output', async () => {
+    const encoder = new TextEncoder();
+    const brokenStream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode([
+          'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'interrupted-code-stream', status: 'in_progress' } }),
+          'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Partial implementation' } }),
+          ''
+        ].join('\\n')));
+        controller.error(new Error('upstream connection reset'));
+      }
+    });
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(brokenStream, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' }
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { streamGeminiResponseWithTools } = await import('./ai.service.js');
+    const chunks: string[] = [];
+    await expect(streamGeminiResponseWithTools(
+      [{ role: 'user', content: 'Implement a secure API' }],
+      [],
+      'MAX Code instructions',
+      chunk => chunks.push(chunk),
+      'code'
+    )).rejects.toMatchObject({ code: 'AI_STREAM_INTERRUPTED' });
+
+    expect(chunks.join('')).toBe('Partial implementation');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
 });
