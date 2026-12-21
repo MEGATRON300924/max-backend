@@ -307,8 +307,19 @@ router.patch('/:schoolId/membership-applications/:applicationId', async (req: Au
         });
         await tx.studentProfile.upsert({
           where: { membershipId: membership.id },
-          create: { membershipId: membership.id },
-          update: {}
+          create: {
+            membershipId: membership.id,
+            studentNumber: application.schoolIdentifier ?? application.matriculationNumber ?? null,
+            matriculationNumber: application.matriculationNumber ?? null
+          },
+          update: {
+            ...(application.schoolIdentifier || application.matriculationNumber
+              ? { studentNumber: application.schoolIdentifier ?? application.matriculationNumber }
+              : {}),
+            ...(application.matriculationNumber
+              ? { matriculationNumber: application.matriculationNumber }
+              : {})
+          }
         });
       }
       return { applicationId, status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', membershipId: membership?.id ?? null };
