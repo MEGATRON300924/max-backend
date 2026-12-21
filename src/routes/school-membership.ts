@@ -378,7 +378,7 @@ router.get('/suggestions/pending', async (req: AuthenticatedRequest, res, next) 
       orderBy: { createdAt: 'asc' },
       select: {
         id: true, schoolName: true, location: true, website: true, officialEmail: true,
-        contactName: true, explanation: true, requestOutreach: true, status: true, createdAt: true,
+        contactName: true, contactPhone: true, explanation: true, requestOutreach: true, status: true, createdAt: true,
         user: { select: { username: true, displayName: true } }
       }
     });
