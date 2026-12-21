@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, raw } from 'express';
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
@@ -8,6 +8,8 @@ import type { AuthenticatedRequest } from '../types/auth.js';
 import { requireSchoolMembership } from '../services/school-access.service.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { recordAuditEvent } from '../services/audit.service.js';
+import { saveCloudFile, readSchoolAssignmentAttachmentFile, deleteCloudFile } from '../services/cloud.service.js';
+import { maxAuthService } from '../services/max-auth.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -95,11 +97,78 @@ router.get('/:schoolId/assignments', async (req: AuthenticatedRequest, res, next
     const assignments = await prisma.schoolAssignment.findMany({
       where: { schoolId, ...schoolAssignmentVisibilityFilter(membership.role, classroomId, teachingScopes) },
       orderBy: [{ dueAt: 'asc' }, { createdAt: 'desc' }], take: 100,
-      include: { subject: { select: { id: true, name: true } }, classroom: { select: { id: true, name: true } } }
+      include: {
+        subject: { select: { id: true, name: true } },
+        classroom: { select: { id: true, name: true } },
+        attachments: { include: { cloudFile: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true } } }, orderBy: { createdAt: 'asc' } }
+      }
     });
-    res.json({ data: assignments });
+    res.json({ data: assignments.map(({ attachments, ...assignment }) => ({
+      ...assignment,
+      attachments: attachments.map(({ id, cloudFile, createdAt }) => ({
+        id, name: cloudFile.originalName, mimeType: cloudFile.mimeType, sizeBytes: Number(cloudFile.sizeBytes), createdAt,
+        downloadPath: `/api/v1/schools/${schoolId}/assignments/${assignment.id}/attachments/${id}`
+      }))
+    })) });
   } catch (error) { next(error); }
 });
+
+router.put('/:schoolId/assignments/:assignmentId/attachments/upload', raw({ type: 'application/octet-stream', limit: '25mb' }), async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = uuid.parse(req.params.schoolId), assignmentId = uuid.parse(req.params.assignmentId);
+    const auth = principal(req);
+    const membership = await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN', 'TEACHER']);
+    await ensureActiveSchool(schoolId);
+    const assignment = await prisma.schoolAssignment.findFirst({ where: { id: assignmentId, schoolId }, select: { id: true, classroomId: true, subjectId: true } });
+    if (!assignment) throw new ApiError(404, 'ASSIGNMENT_NOT_FOUND', 'This assignment was not found');
+    if (membership.role === 'TEACHER') await ensureTeachingAssignment(schoolId, assignment.classroomId, assignment.subjectId, membership.id);
+    if (!Buffer.isBuffer(req.body)) throw new ApiError(400, 'ASSIGNMENT_ATTACHMENT_BODY_REQUIRED', 'Upload the file as a binary request body');
+    const filename = z.string().trim().min(1).max(255).parse(req.query.filename);
+    const mimeType = z.string().trim().min(1).max(255).default('application/octet-stream').parse(req.query.mimeType ?? 'application/octet-stream');
+    const user = await resolveEcosystemUser(auth);
+    const entitlement = await maxAuthService.subscriptionEntitlements<{ tier?: string }>(auth.subject);
+    const file = await saveCloudFile(user.id, entitlement.tier, auth.subject, { originalName: filename, mimeType, content: req.body });
+    try {
+      await prisma.cloudFile.update({ where: { id: file.id }, data: { expiresAt: null } });
+      const attachment = await prisma.schoolAssignmentAttachment.create({
+        data: { assignmentId, cloudFileId: file.id, uploadedByMembershipId: membership.id },
+        include: { cloudFile: { select: { originalName: true, mimeType: true, sizeBytes: true } } }
+      });
+      res.status(201).json({ data: {
+        id: attachment.id, name: attachment.cloudFile.originalName, mimeType: attachment.cloudFile.mimeType,
+        sizeBytes: Number(attachment.cloudFile.sizeBytes), createdAt: attachment.createdAt
+      } });
+    } catch (error) {
+      await deleteCloudFile(user.id, file.id).catch(() => undefined);
+      throw error;
+    }
+  } catch (error) { next(error); }
+});
+
+router.get('/:schoolId/assignments/:assignmentId/attachments/:attachmentId', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = uuid.parse(req.params.schoolId), assignmentId = uuid.parse(req.params.assignmentId), attachmentId = uuid.parse(req.params.attachmentId);
+    const auth = principal(req);
+    const membership = await requireSchoolMembership(schoolId, auth.subject, ['OWNER', 'ADMIN', 'TEACHER', 'STUDENT']);
+    await ensureActiveSchool(schoolId);
+    const assignment = await prisma.schoolAssignment.findFirst({ where: { id: assignmentId, schoolId }, select: { id: true, classroomId: true, subjectId: true, status: true } });
+    if (!assignment) throw new ApiError(404, 'ASSIGNMENT_NOT_FOUND', 'This assignment was not found');
+    if (membership.role === 'STUDENT') {
+      const classroomId = await studentClassroom(schoolId, membership.id);
+      if (assignment.status !== 'PUBLISHED' || assignment.classroomId !== classroomId) {
+        throw new ApiError(404, 'ASSIGNMENT_ATTACHMENT_NOT_FOUND', 'This assignment attachment is unavailable');
+      }
+    } else if (membership.role === 'TEACHER') {
+      await ensureTeachingAssignment(schoolId, assignment.classroomId, assignment.subjectId, membership.id);
+    }
+    const { file, content } = await readSchoolAssignmentAttachmentFile(schoolId, assignmentId, attachmentId);
+    res.type(file.mimeType);
+    res.setHeader('Content-Length', String(content.length));
+    res.setHeader('Content-Disposition', `attachment; filename="${file.originalName.replace(/["\\r\\n]/g, '')}"`);
+    res.send(content);
+  } catch (error) { next(error); }
+});
+
 
 router.post('/:schoolId/assignments/:assignmentId/publish', async (req: AuthenticatedRequest, res, next) => {
   try {
