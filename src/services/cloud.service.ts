@@ -123,7 +123,26 @@ export async function readCloudFile(userId: string, id: string) {
   return { file, content };
 }
 
+export async function readSchoolAssignmentAttachmentFile(schoolId: string, assignmentId: string, attachmentId: string) {
+  const attachment = await prisma.schoolAssignmentAttachment.findFirst({
+    where: { id: attachmentId, assignmentId, assignment: { schoolId } },
+    include: { cloudFile: { include: { user: { select: { authSubject: true } } } } }
+  });
+  if (!attachment) throw new ApiError(404, 'ASSIGNMENT_ATTACHMENT_NOT_FOUND', 'This assignment attachment was not found');
+  const file = attachment.cloudFile;
+  if (file.expiresAt && file.expiresAt.getTime() <= Date.now()) {
+    throw new ApiError(410, 'ASSIGNMENT_ATTACHMENT_EXPIRED', 'This assignment attachment is no longer available');
+  }
+  const storageProvider = providerForStoredFile(file.storageProvider);
+  const content = await storageProvider.download(file.storageKey, file.user.authSubject);
+  const actualHash = crypto.createHash('sha256').update(content).digest('hex');
+  if (actualHash !== file.sha256) throw new ApiError(502, 'CLOUD_INTEGRITY_ERROR', 'Assignment attachment integrity verification failed');
+  return { file, content };
+}
+
 export async function deleteCloudFile(userId: string, id: string) {
+  const attached = await prisma.schoolAssignmentAttachment.findUnique({ where: { cloudFileId: id }, select: { id: true } });
+  if (attached) throw new ApiError(409, 'CLOUD_FILE_ATTACHED_TO_ASSIGNMENT', 'This file is attached to a school assignment and cannot be deleted from personal cloud storage.');
   const file = await prisma.cloudFile.findFirst({ where: { id, userId } });
   if (!file) throw new ApiError(404, 'CLOUD_FILE_NOT_FOUND', 'Cloud file not found');
 
