@@ -113,7 +113,7 @@ router.get('/:schoolId/assignments', async (req: AuthenticatedRequest, res, next
   } catch (error) { next(error); }
 });
 
-router.put('/:schoolId/assignments/:assignmentId/attachments/upload', raw({ type: 'application/octet-stream', limit: '25mb' }), async (req: AuthenticatedRequest, res, next) => {
+router.put('/:schoolId/assignments/:assignmentId/attachments/upload', raw({ type: '*/*', limit: '25mb' }), async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = uuid.parse(req.params.schoolId), assignmentId = uuid.parse(req.params.assignmentId);
     const auth = principal(req);
