@@ -59,8 +59,9 @@ function geminiCredentials(profile: GeminiModelProfile = 'general'): GeminiCrede
     env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'student' } : null,
     env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'student-general-fallback' } : null
   ] : [
-    env.GEMINI_TERTIARY_API_KEY ? { apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL, label: 'code' } : null,
-    env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'code-general-fallback' } : null
+    env.GEMINI_TERTIARY_API_KEY ? { apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL, label: 'code-primary' } : null,
+    env.GEMINI_CODE_SECONDARY_API_KEY && env.GEMINI_CODE_SECONDARY_MODEL ? { apiKey: env.GEMINI_CODE_SECONDARY_API_KEY, model: env.GEMINI_CODE_SECONDARY_MODEL, label: 'code-secondary' } : null,
+    env.GEMINI_CODE_TERTIARY_API_KEY && env.GEMINI_CODE_TERTIARY_MODEL ? { apiKey: env.GEMINI_CODE_TERTIARY_API_KEY, model: env.GEMINI_CODE_TERTIARY_MODEL, label: 'code-tertiary' } : null
   ];
   const seen = new Set<string>();
   return configured.filter((item): item is GeminiCredential => {
