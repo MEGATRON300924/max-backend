@@ -79,7 +79,7 @@ async function getAffiliations(authSubject: string) {
     if (!env.MAX_AUTH_SERVICE_TOKEN) return { items: [] as OrganisationAffiliation[], available: false };
     try {
       const response = await fetch(
-        `${env.MAX_AUTH_INTERNAL_URL.replace(/\\/$/, '')}/users/${encodeURIComponent(authSubject)}/organisations`,
+        `${env.MAX_AUTH_INTERNAL_URL.replace(/\/$/, '')}/users/${encodeURIComponent(authSubject)}/organisations`,
         {
           headers: {
             Accept: 'application/json',
