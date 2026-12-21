@@ -1221,8 +1221,8 @@ model StudentProfile {
   id            String           @id @default(uuid()) @db.Uuid
   membershipId  String           @unique @map("membership_id") @db.Uuid
   classroomId   String?          @map("classroom_id") @db.Uuid
-  studentNumber String?          @map("student_number") @db.VarChar(80)
-  matriculationNumber String?    @map("matriculation_number") @db.VarChar(80)
+  studentNumber String?          @map("student_number") @db.VarChar(100)
+  matriculationNumber String?    @map("matriculation_number") @db.VarChar(100)
   dateOfBirth   DateTime?        @map("date_of_birth")
   createdAt     DateTime         @default(now()) @map("created_at")
   updatedAt     DateTime         @updatedAt @map("updated_at")
