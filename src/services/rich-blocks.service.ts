@@ -183,6 +183,14 @@ export function hasDisambiguatingWebEvidence(research: IdentityResearchResult | 
   return hosts.size >= 2;
 }
 
+/** Exact canonical Wikipedia page used only as a key-free emergency fallback. */
+export function hasExactWikipediaFallback(research: IdentityResearchResult | null, subject: string): research is IdentityResearchResult {
+  if (!research || research.confidence !== 'supported' || !research.summary || research.summary === NO_INFO_SUMMARY) return false;
+  const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\\p{L}\\p{N}]+/gu, ' ').trim();
+  return normalize(research.displayName) === normalize(subject)
+    && research.sources.some(source => source.host.toLowerCase().replace(/^www\\./, '') === 'en.wikipedia.org');
+}
+
 export function buildProfileBlock(research: IdentityResearchResult, images: BlockImage[]): ProfileBlock | null {
   const hasEvidence = research.sources.length > 0 && (research.facts.length > 0 || (Boolean(research.summary) && research.summary !== NO_INFO_SUMMARY));
   if (!hasEvidence) return null;
@@ -222,7 +230,7 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
   // available as the fast fallback when Google has no exact result or is unavailable.
   let research = aiResearch && buildProfileBlock(aiResearch, images) ? aiResearch : null;
   const webSourceCount = research?.sources.length ?? 0;
-  if (graphAmbiguous && !hasDisambiguatingWebEvidence(research)) {
+  if (graphAmbiguous && !hasDisambiguatingWebEvidence(research) && !hasExactWikipediaFallback(research, subject)) {
     logger.info({ subject, exactMatchCount: exactGraphMatches.length, webSourceCount }, 'Knowledge Graph matches remained ambiguous after public-web research');
     images.splice(0, images.length);
     return {
@@ -234,7 +242,9 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
   if (graphAmbiguous && research) {
     logger.info({ subject, exactMatchCount: exactGraphMatches.length, webSourceHosts: [...new Set(research.sources.map(source => source.host))] }, 'Public-web evidence disambiguated Knowledge Graph matches');
   }
-  if (!research && !graphAmbiguous) {
+  // Always try the key-free Wikipedia fallback when AI research is unavailable,
+  // even when Knowledge Graph returns multiple exact-name Person entities.
+  if (!research) {
     research = await withTimeout(researchViaWikipedia(subject), 12000).catch((error: Error) => {
       logger.warn({ message: error.message, subject }, 'Wikipedia fallback was unavailable');
       return null;
