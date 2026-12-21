@@ -65,6 +65,18 @@ async function getOrCreateProfile(userId: string): Promise<PublicProfileRow> {
   return profile;
 }
 
+function ownerProfileView(profile: PublicProfileRow) {
+  return {
+    bio: profile.bio,
+    socialLinks: profile.socialLinks,
+    visibility: profile.visibility,
+    isPublic: profile.isPublic,
+    username: profile.username,
+    displayName: profile.displayName,
+    avatarUrl: profile.avatarUrl
+  };
+}
+
 type OrganisationAffiliation = {
   id: string;
   name: string;
@@ -143,7 +155,7 @@ publicProfilesRouter.get('/me', requireAuth, async (req: AuthenticatedRequest, r
     const profile = await getOrCreateProfile(user.id);
     const affiliations = await getAffiliations(user.authSubject);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ data: { ...profile, ...affiliations } });
+    res.json({ data: { ...ownerProfileView(profile), ...affiliations } });
   } catch (error) { next(error); }
 });
 
@@ -174,7 +186,7 @@ publicProfilesRouter.put('/me', requireAuth, async (req: AuthenticatedRequest, r
     const updated = await getOrCreateProfile(user.id);
     const affiliations = await getAffiliations(user.authSubject);
     res.setHeader('Cache-Control', 'private, no-store');
-    res.json({ data: { ...updated, ...affiliations } });
+    res.json({ data: { ...ownerProfileView(updated), ...affiliations } });
   } catch (error) { next(error); }
 });
 
@@ -207,7 +219,6 @@ publicProfilesRouter.get('/:username', async (req, res, next) => {
       bio: profile.bio,
       socialLinks: profile.socialLinks,
       visibility: profile.visibility,
-      createdAt: profile.createdAt,
       organisations: showOrganisations ? affiliations?.organisations ?? [] : [],
       schools: showSchools ? affiliations?.schools ?? [] : [],
       affiliationsAvailable: affiliations?.affiliationsAvailable ?? true
