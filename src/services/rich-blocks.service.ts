@@ -188,7 +188,7 @@ export function hasExactWikipediaFallback(research: IdentityResearchResult | nul
   if (!research || research.confidence !== 'supported' || !research.summary || research.summary === NO_INFO_SUMMARY) return false;
   const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('en').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   return normalize(research.displayName) === normalize(subject)
-    && research.sources.some(source => source.host.toLowerCase().replace(/^www\\./, '') === 'en.wikipedia.org');
+    && research.sources.some(source => source.host.toLowerCase().replace(/^www\./, '') === 'en.wikipedia.org');
 }
 
 export function buildProfileBlock(research: IdentityResearchResult, images: BlockImage[]): ProfileBlock | null {
