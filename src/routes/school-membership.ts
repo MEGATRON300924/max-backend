@@ -322,9 +322,10 @@ router.post('/suggestions', async (req: AuthenticatedRequest, res, next) => {
     const input = z.object({
       schoolName: z.string().trim().min(2).max(200),
       location: z.string().trim().max(300).optional(),
+      address: z.string().trim().max(300).optional(),
       website: z.string().trim().url().max(500).optional(),
       officialEmail: z.string().trim().email().max(255).optional(),
-      contactPhone: z.string().trim().min(5).max(40).optional(),
+      phone: z.string().trim().min(5).max(40).optional(),
       contactName: z.string().trim().max(200).optional(),
       explanation: z.string().trim().max(2000).optional(),
       requestOutreach: z.boolean().default(false)
@@ -339,21 +340,31 @@ router.post('/suggestions', async (req: AuthenticatedRequest, res, next) => {
     });
     if (duplicate) throw new ApiError(409, 'SCHOOL_SUGGESTION_PENDING', 'You already have a pending suggestion for this school');
     const suggestion = await prisma.schoolSuggestion.create({
-      data: { ...input, location: input.location || 'Not provided', suggestedBySubject: principal.subject },
-      select: { id: true, schoolName: true, location: true, requestOutreach: true, status: true, createdAt: true }
+      data: { ...input, location: input.location || input.address || 'Not provided', address: input.address || input.location || null, suggestedBySubject: principal.subject },
+      select: { id: true, schoolName: true, location: true, address: true, phone: true, requestOutreach: true, status: true, createdAt: true }
     });
-    const notificationStatus = await notifySchoolSuggestionAdmins({
+    const notification = await notifySchoolSuggestionAdmins({
       suggestionId: suggestion.id,
       schoolName: suggestion.schoolName,
-      location: suggestion.location,
+      address: suggestion.address || suggestion.location,
+      phone: suggestion.phone || undefined,
       website: input.website,
-      officialEmail: input.officialEmail,
-      contactPhone: input.contactPhone,
+      schoolEmail: input.officialEmail,
       explanation: input.explanation,
-      requestOutreach: suggestion.requestOutreach,
+      requesterName: principal.name,
+      requesterEmail: principal.email,
+      requesterSubject: principal.subject,
       submittedAt: suggestion.createdAt
     });
-    res.status(201).json({ data: { ...suggestion, notificationStatus } });
+    const updatedSuggestion = await prisma.schoolSuggestion.update({
+      where: { id: suggestion.id },
+      data: {
+        adminNotifiedAt: notification.status === 'sent' ? new Date() : null,
+        notifyError: notification.status === 'sent' ? null : notification.error
+      },
+      select: { id: true, schoolName: true, location: true, address: true, phone: true, requestOutreach: true, status: true, createdAt: true, adminNotifiedAt: true, notifyError: true }
+    });
+    res.status(201).json({ data: { ...updatedSuggestion, notificationStatus: notification.status } });
   } catch (error) { next(error); }
 });
 
@@ -378,7 +389,7 @@ router.get('/suggestions/pending', async (req: AuthenticatedRequest, res, next) 
       orderBy: { createdAt: 'asc' },
       select: {
         id: true, schoolName: true, location: true, website: true, officialEmail: true,
-        contactName: true, contactPhone: true, explanation: true, requestOutreach: true, status: true, createdAt: true,
+        contactName: true, phone: true, address: true, explanation: true, requestOutreach: true, status: true, createdAt: true, adminNotifiedAt: true, notifyError: true,
         user: { select: { username: true, displayName: true } }
       }
     });
