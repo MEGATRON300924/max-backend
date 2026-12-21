@@ -1497,3 +1497,7 @@ MAX CODE PRIORITY 2 — PROVIDER HEALTH TELEMETRY AND STREAM INTERRUPTION SAFETY
 - Added a regression test proving partial output is preserved and no second provider request is issued after a mid-stream failure.
 - Branch: feat/max-code-provider-telemetry. CI and review pending; this is not merged or production-validated.
 - Remaining Priority 2 work: verify dedicated Code profile coverage across every MAX Code model invocation, inspect retry/failover semantics for non-stream and streaming tool continuations, and add provider health/latency evaluation before declaring Priority 2 complete.
+
+- Additional audit: confirmed MAX Code chat requests reserve usage in MAX Auth, resolve the dedicated `code` model profile, and pass that profile through both normal and streamed orchestration, including tool continuations.
+- Found and fixed a pre-output streaming fallback edge case: Gemini can return HTTP 200 without a response body. The stream layer now classifies that as a gateway failure and may try the next dedicated Code credential because no output has been emitted.
+- Added a regression test for HTTP 200 with an empty body followed by successful Code-secondary streaming.
