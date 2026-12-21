@@ -162,6 +162,7 @@ router.get('/:schoolId/assignments/:assignmentId/attachments/:attachmentId', asy
       await ensureTeachingAssignment(schoolId, assignment.classroomId, assignment.subjectId, membership.id);
     }
     const { file, content } = await readSchoolAssignmentAttachmentFile(schoolId, assignmentId, attachmentId);
+    res.setHeader('Cache-Control', 'private, no-store');
     res.type(file.mimeType);
     res.setHeader('Content-Length', String(content.length));
     res.setHeader('Content-Disposition', `attachment; filename="${file.originalName.replace(/["\\r\\n]/g, '')}"`);
