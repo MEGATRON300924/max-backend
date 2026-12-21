@@ -520,13 +520,14 @@ router.post('/:schoolId/classrooms', async (req: AuthenticatedRequest, res, next
       academicYearId: idSchema,
       name: z.string().trim().min(1).max(120),
       gradeLevel: z.string().trim().max(80).optional(),
-      section: z.string().trim().max(80).optional()
+      section: z.string().trim().max(80).optional(),
+      department: z.string().trim().max(120).optional()
     }).parse(req.body);
     await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER']);
     const year = await prisma.academicYear.findFirst({ where: { id: input.academicYearId, schoolId } });
     if (!year) throw new ApiError(404, 'ACADEMIC_YEAR_NOT_FOUND', 'The selected academic year does not belong to this school');
     const classroom = await prisma.classroom.create({
-      data: { schoolId, academicYearId: input.academicYearId, name: input.name, gradeLevel: input.gradeLevel, section: input.section }
+      data: { schoolId, academicYearId: input.academicYearId, name: input.name, gradeLevel: input.gradeLevel, section: input.section, department: input.department }
     });
     res.status(201).json({ data: classroom });
   } catch (error) { next(error); }
