@@ -1501,3 +1501,11 @@ MAX CODE PRIORITY 2 — PROVIDER HEALTH TELEMETRY AND STREAM INTERRUPTION SAFETY
 - Additional audit: confirmed MAX Code chat requests reserve usage in MAX Auth, resolve the dedicated `code` model profile, and pass that profile through both normal and streamed orchestration, including tool continuations.
 - Found and fixed a pre-output streaming fallback edge case: Gemini can return HTTP 200 without a response body. The stream layer now classifies that as a gateway failure and may try the next dedicated Code credential because no output has been emitted.
 - Added a regression test for HTTP 200 with an empty body followed by successful Code-secondary streaming.
+
+
+MAX CODE PRIORITY 2 — PROJECT WORKSPACE GENERATION ROUTING AUDIT
+- Audited the authenticated project workspace generation endpoint (`POST /projects/:projectId/generate`). It was using a separate Gemini provider helper whose default chain still pointed to MAX General credentials, bypassing the dedicated Code profile introduced for chat interactions.
+- Updated the project-generation helper to use the same dedicated Code chain: existing `GEMINI_TERTIARY_*` as Code primary, then `GEMINI_CODE_SECONDARY_*`, then `GEMINI_CODE_TERTIARY_*`.
+- Project generation no longer silently falls back to `GEMINI_API_KEY`, `GEMINI_FALLBACK_*`, or general-only credentials. If no Code credentials are configured, it fails closed with the existing provider-not-configured error.
+- Added unit tests for Code chain ordering and absence of General credential substitution.
+- Branch: `fix/max-code-project-generation-routing`. CI pending; not merged or live-provider validated.
