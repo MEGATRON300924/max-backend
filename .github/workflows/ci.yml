@@ -24,6 +24,7 @@ jobs:
         run: |
           node --check build-runner/worker.mjs
           node --check build-runner/node-worker.mjs
+          node --check build-runner/python-worker.mjs
       - name: Typecheck
         run: npm run typecheck
       - name: Test

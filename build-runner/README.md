@@ -76,4 +76,13 @@ Worker-authenticated:
 - `POST /api/v1/internal/code-execution/:jobId/events`
 - `POST /api/v1/internal/code-execution/:jobId/complete`
 
-The current Node worker reports command results and bounded log tails. It does not yet return modified source files or build artifacts to the workspace. Agent-driven patch application, artifact delivery, Python runtime support, concurrency/fairness controls and end-to-end VPS verification remain follow-up work. Android builds continue through the existing Android worker.
+The generic Node worker reports command results, bounded logs, source changes and downloadable build artifacts. The initial Python worker is now implemented as a separate runtime adapter; agent-driven patch application, concurrency/fairness controls and end-to-end VPS verification remain follow-up work. Android builds continue through the existing Android worker.
+
+
+## MAX Code Python execution worker (initial adapter)
+
+The Python worker is a separate trusted infrastructure process and claims only `PYTHON` jobs. Configure `MAX_CODE_EXECUTION_PYTHON_IMAGE` to an immutable image reference (`image@sha256:...`) built from a supported Python 3.12 base. The job image must include Python, pip, `build`, `pytest`, `ruff`, and `mypy`; pin the image by digest. Do not use a floating tag.
+
+Python project detection accepts a root `requirements.txt` and/or `pyproject.toml`. The first adapter does not support Pipenv or Poetry. BUILD requires `pyproject.toml`; TEST uses pytest, LINT uses Ruff, and TYPECHECK uses mypy. The worker selects only fixed commands and does not accept shell commands from the client.
+
+Add the Python worker to the same dedicated restricted-egress network as the Node worker. Package downloads must use the approved dependency proxy. The worker's `MAX_CODE_EXECUTION_EGRESS_RESTRICTED=true` setting is an operator assertion only; it does not configure or prove firewall policy. Keep the backend feature flags disabled until host-level default-deny egress, dependency proxy allowlisting, and private/metadata destination blocking are independently tested.

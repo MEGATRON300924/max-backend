@@ -8,7 +8,7 @@ import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-usage.service.js';
 import { env } from '../config/env.js';
-import { detectNodePackageManager, requiredNodeScript } from '../services/code-execution-policy.js';
+import { detectNodePackageManager, requiredNodeScript, validatePythonProject } from '../services/code-execution-policy.js';
 import { validateExecutionOutput, mimeTypeForExecutionPath } from '../services/code-execution-output.js';
 import { createCloudStorageProvider } from '../services/cloud-storage.provider.js';
 
@@ -64,7 +64,7 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
       throw new ApiError(503, 'CODE_EXECUTION_NOT_ENABLED', 'General-purpose execution is not enabled yet. Android builds continue to use the existing build service.');
     }
     const workspaceId = uuid.parse(req.params.workspaceId);
-    const input = z.object({ operation: z.enum(operations) }).parse(req.body);
+    const input = z.object({ runtime: z.enum(['NODE', 'PYTHON']).default('NODE'), operation: z.enum(operations) }).parse(req.body);
     const requestKey = z.string().trim().min(8).max(120).regex(/^[A-Za-z0-9._:-]+$/).parse(req.header('idempotency-key'));
     const user = await resolveEcosystemUser(req.auth!);
     const idempotencyKey = user.id + ':' + requestKey;
@@ -85,26 +85,35 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
     if (!files.length) throw new ApiError(400, 'PROJECT_EMPTY', 'Add project files before starting an execution job.');
     const sourceBytes = files.reduce((sum, file) => sum + file.sizeBytes, 0);
     if (sourceBytes > env.MAX_CODE_BUILD_MAX_SOURCE_BYTES) throw new ApiError(413, 'CODE_EXECUTION_SOURCE_TOO_LARGE', 'This project exceeds the 5 MB execution source limit.');
-    const packageFile = files.find(file => file.path === 'package.json');
-    if (!packageFile) throw new ApiError(422, 'NODE_PROJECT_NOT_DETECTED', 'A root package.json is required for Node.js/TypeScript execution.');
-    let packageJson: Record<string, unknown>;
-    try {
-      packageJson = JSON.parse(packageFile.content) as Record<string, unknown>;
-    } catch {
-      throw new ApiError(422, 'PACKAGE_JSON_INVALID', 'The project package.json is not valid JSON.');
-    }
-    let packageManager: 'npm' | 'pnpm' | 'yarn';
-    try {
-      packageManager = detectNodePackageManager(packageJson, new Set(files.map(file => file.path)));
-    } catch (error) {
-      throw new ApiError(422, 'CODE_EXECUTION_PACKAGE_MANAGER_INVALID', error instanceof Error ? error.message : 'The project package manager is invalid.');
-    }
-    const scripts = packageJson.scripts && typeof packageJson.scripts === 'object'
-      ? packageJson.scripts as Record<string, unknown>
-      : {};
-    const scriptName = requiredNodeScript(input.operation);
-    if (scriptName && (typeof scripts[scriptName] !== 'string' || !String(scripts[scriptName]).trim())) {
-      throw new ApiError(422, 'PROJECT_SCRIPT_MISSING', 'The project package.json must define the "' + scriptName + '" script before this operation can run.');
+    let packageManager = 'none';
+    if (input.runtime === 'NODE') {
+      const packageFile = files.find(file => file.path === 'package.json');
+      if (!packageFile) throw new ApiError(422, 'NODE_PROJECT_NOT_DETECTED', 'A root package.json is required for Node.js/TypeScript execution.');
+      let packageJson: Record<string, unknown>;
+      try {
+        packageJson = JSON.parse(packageFile.content) as Record<string, unknown>;
+      } catch {
+        throw new ApiError(422, 'PACKAGE_JSON_INVALID', 'The project package.json is not valid JSON.');
+      }
+      try {
+        packageManager = detectNodePackageManager(packageJson, new Set(files.map(file => file.path)));
+      } catch (error) {
+        throw new ApiError(422, 'CODE_EXECUTION_PACKAGE_MANAGER_INVALID', error instanceof Error ? error.message : 'The project package manager is invalid.');
+      }
+      const scripts = packageJson.scripts && typeof packageJson.scripts === 'object'
+        ? packageJson.scripts as Record<string, unknown>
+        : {};
+      const scriptName = requiredNodeScript(input.operation);
+      if (scriptName && (typeof scripts[scriptName] !== 'string' || !String(scripts[scriptName]).trim())) {
+        throw new ApiError(422, 'PROJECT_SCRIPT_MISSING', 'The project package.json must define the "' + scriptName + '" script before this operation can run.');
+      }
+    } else {
+      try {
+        validatePythonProject(files.map(file => file.path), input.operation);
+      } catch (error) {
+        throw new ApiError(422, 'PYTHON_PROJECT_INVALID', error instanceof Error ? error.message : 'The Python project is invalid.');
+      }
+      packageManager = 'pip';
     }
     const activeCount = await prisma.codeExecutionJob.count({
       where: { userId: user.id, status: { in: ['QUEUED', 'CLAIMED', 'RUNNING', 'CANCEL_REQUESTED'] } }
@@ -114,10 +123,10 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
     const job = await prisma.codeExecutionJob.create({
       data: {
         workspaceId, userId: user.id, authSubject: req.auth!.subject,
-        runtime: 'NODE', operation: input.operation, packageManager,
+        runtime: input.runtime, operation: input.operation, packageManager,
         sourceSnapshot: files.map(file => ({ path: file.path, content: file.content })),
         idempotencyKey, usageIdempotencyKey: reservation.idempotencyKey,
-        stage: 'Queued for isolated Node.js execution'
+        stage: input.runtime === 'PYTHON' ? 'Queued for isolated Python execution' : 'Queued for isolated Node.js execution'
       },
       select: { id: true, status: true, runtime: true, operation: true, packageManager: true, progress: true, stage: true, createdAt: true }
     });
@@ -208,7 +217,7 @@ userRouter.post('/jobs/:jobId/cancel', async (req: AuthenticatedRequest, res, ne
 // Internal worker API. All mutations are fenced by the current worker ID, lease token and expiry.
 workerRouter.post('/claim', async (req, res, next) => {
   try {
-    const input = z.object({ workerId: workerIdSchema, runtimes: z.array(z.literal('NODE')).min(1) }).parse(req.body);
+    const input = z.object({ workerId: workerIdSchema, runtimes: z.array(z.enum(['NODE', 'PYTHON'])).min(1) }).parse(req.body);
     const now = new Date();
     const expired = await prisma.codeExecutionJob.findMany({
       where: { status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { lt: now } },
@@ -257,7 +266,7 @@ workerRouter.post('/claim', async (req, res, next) => {
       data: {
         status: 'CLAIMED', workerId: input.workerId, leaseToken,
         leaseExpiresAt: new Date(Date.now() + env.MAX_CODE_BUILD_LEASE_SECONDS * 1000),
-        stage: 'Worker claimed Node.js execution job', attempt: { increment: 1 }
+        stage: 'Worker claimed ' + candidate.runtime + ' execution job', attempt: { increment: 1 }
       }
     });
     if (claimed.count !== 1) { res.status(204).send(); return; }
