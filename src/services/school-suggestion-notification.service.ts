@@ -43,7 +43,7 @@ export async function notifySchoolSuggestionAdmins(input: SchoolSuggestionNotifi
   }
 
   try {
-    const response = await fetch(env.MAX_AUTH_INTERNAL_URL.replace(/\\/$/, '') + '/school-requests/notify', {
+    const response = await fetch(env.MAX_AUTH_INTERNAL_URL.replace(/\/$/, '') + '/school-requests/notify', {
       method: 'POST',
       headers: {
         Accept: 'application/json',
