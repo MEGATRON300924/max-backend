@@ -319,13 +319,14 @@ describe('MAX model profile routing', () => {
 
   it('does not replay a MAX Code request when a stream fails after emitting output', async () => {
     const encoder = new TextEncoder();
+    let emittedChunk = false;
     const brokenStream = new ReadableStream<Uint8Array>({
       pull(controller) {
-        if (this.sent) {
+        if (emittedChunk) {
           controller.error(new Error('upstream connection reset'));
           return;
         }
-        this.sent = true;
+        emittedChunk = true;
         controller.enqueue(encoder.encode([
           'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'interrupted-code-stream', status: 'in_progress' } }),
           'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Partial implementation' } }),
