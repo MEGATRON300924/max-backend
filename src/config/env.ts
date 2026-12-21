@@ -7,7 +7,6 @@ const schema = z.object({
   API_PREFIX: z.string().startsWith('/').default('/api/v1'),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
-  MAX_AUTH_INTERNAL_URL: z.string().url().default('https://auth.max-ai.name.ng/api/v1/internal'),
   DATABASE_URL: z.string().optional(),
   GEMINI_API_KEY: z.string().optional(),
   GOOGLE_KNOWLEDGE_GRAPH_API_KEY: z.string().optional(),
