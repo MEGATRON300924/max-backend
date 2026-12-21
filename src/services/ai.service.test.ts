@@ -354,7 +354,7 @@ describe('MAX model profile routing', () => {
       'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'code-empty-body-fallback', status: 'in_progress' } }),
       'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Recovered Code response.' } }),
       ''
-    ].join('\\n');
+    ].join('\n');
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(null, { status: 200 }))
       .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
