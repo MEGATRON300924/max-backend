@@ -460,7 +460,8 @@ async function streamGemini(
       if (done) break;
       consume(decoder.decode(value, { stream: true }));
     }
-    consume(decoder.decode());
+    // Flush a final unterminated SSE data line after the reader closes.
+    consume(`${decoder.decode()}\n`);
   } catch {
     logger.warn({ event: 'ai.provider.stream_interrupted', profile, provider: 'gemini', model: selectedModel, elapsedMs: Date.now() - requestStartedAt, emittedTextCharacters: fullText.length, emittedToolCalls: calls.size }, 'AI provider stream interrupted after stream start; request was not replayed');
     throw new ApiError(502, 'AI_STREAM_INTERRUPTED', 'The AI response stream was interrupted. Please retry your message.');

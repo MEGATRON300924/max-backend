@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  createGeminiCodeProjectProviders,
   extractGeminiProviderError,
   generateGeminiProjectContent,
   type ProviderConfig
@@ -26,6 +27,38 @@ function unavailableResponse(message = 'The service is temporarily unavailable.'
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+describe('MAX Code project-generation provider routing', () => {
+  it('uses only the dedicated Code provider chain and never MAX General credentials', () => {
+    const configured = createGeminiCodeProjectProviders({
+      GEMINI_TERTIARY_API_KEY: 'code-primary-secret',
+      GEMINI_TERTIARY_MODEL: 'code-primary-model',
+      GEMINI_CODE_SECONDARY_API_KEY: 'code-secondary-secret',
+      GEMINI_CODE_SECONDARY_MODEL: 'code-secondary-model',
+      GEMINI_CODE_TERTIARY_API_KEY: 'code-tertiary-secret',
+      GEMINI_CODE_TERTIARY_MODEL: 'code-tertiary-model'
+    });
+
+    expect(configured).toEqual([
+      { name: 'primary', apiKey: 'code-primary-secret', model: 'code-primary-model' },
+      { name: 'secondary', apiKey: 'code-secondary-secret', model: 'code-secondary-model' },
+      { name: 'tertiary', apiKey: 'code-tertiary-secret', model: 'code-tertiary-model' }
+    ]);
+    expect(configured.map(provider => provider.apiKey)).not.toContain('general-primary-secret');
+  });
+
+  it('does not substitute General providers when dedicated Code providers are absent', () => {
+    const configured = createGeminiCodeProjectProviders({
+      GEMINI_TERTIARY_API_KEY: undefined,
+      GEMINI_TERTIARY_MODEL: 'code-primary-model',
+      GEMINI_CODE_SECONDARY_API_KEY: undefined,
+      GEMINI_CODE_SECONDARY_MODEL: 'code-secondary-model',
+      GEMINI_CODE_TERTIARY_API_KEY: undefined,
+      GEMINI_CODE_TERTIARY_MODEL: 'code-tertiary-model'
+    });
+    expect(configured.filter(provider => provider.apiKey)).toHaveLength(0);
+  });
 });
 
 describe('Gemini project-generation provider errors', () => {
