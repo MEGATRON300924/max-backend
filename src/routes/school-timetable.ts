@@ -84,7 +84,7 @@ router.get('/:schoolId/timetable', async (req: AuthenticatedRequest, res, next) 
         where: { schoolId, teacherMembershipId: membership.id },
         select: { classroomId: true, subjectId: true }
       });
-      where = scopes.length ? { schoolId, OR: scopes.map(scope => ({ classroomId: scope.classroomId, subjectId: scope.subjectId })) } : { schoolId, id: '__no_teaching_scope__' };
+      where = scopes.length ? { schoolId, OR: scopes.map(scope => ({ classroomId: scope.classroomId, subjectId: scope.subjectId })) } : { schoolId, id: { in: [] } };
     } else if (req.query.classroomId) {
       classroomId = uuid.parse(req.query.classroomId);
       const classroom = await prisma.classroom.findFirst({ where: { id: classroomId, schoolId }, select: { id: true } });
