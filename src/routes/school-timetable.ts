@@ -111,7 +111,7 @@ router.get('/:schoolId/timetable', async (req: AuthenticatedRequest, res, next) 
   } catch (error) { next(error); }
 });
 
-const entrySchema = z.object({
+const entryFields = z.object({
   classroomId: uuid,
   subjectId: uuid,
   teacherMembershipId: uuid.nullable().optional(),
@@ -120,7 +120,8 @@ const entrySchema = z.object({
   endTime: time,
   venue: z.string().trim().max(120).nullable().optional(),
   academicYearId: uuid.nullable().optional()
-}).strict().refine(value => value.endTime > value.startTime, {
+}).strict();
+const entrySchema = entryFields.refine(value => value.endTime > value.startTime, {
   message: 'End time must be later than start time', path: ['endTime']
 });
 
@@ -157,7 +158,7 @@ router.patch('/:schoolId/timetable/:entryId', async (req: AuthenticatedRequest, 
     await requireSchoolMembership(schoolId, subject, ['OWNER', 'ADMIN']);
     const current = await prisma.schoolTimetableEntry.findFirst({ where: { id: entryId, schoolId } });
     if (!current) throw new ApiError(404, 'TIMETABLE_ENTRY_NOT_FOUND', 'This timetable entry was not found');
-    const patch = entrySchema.partial().parse(req.body);
+    const patch = entryFields.partial().parse(req.body);
     const input = entrySchema.parse({
       classroomId: patch.classroomId ?? current.classroomId,
       subjectId: patch.subjectId ?? current.subjectId,
@@ -168,7 +169,7 @@ router.patch('/:schoolId/timetable/:entryId', async (req: AuthenticatedRequest, 
       venue: patch.venue === null ? null : patch.venue ?? current.venue,
       academicYearId: patch.academicYearId === null ? null : patch.academicYearId ?? current.academicYearId
     });
-    await assertTimetableReferences({ schoolId, ...input });
+    await assertTimetableReferences({ schoolId, ...input, teacherMembershipId: input.teacherMembershipId ?? undefined, academicYearId: input.academicYearId ?? undefined });
     await assertNoTimetableOverlap({ schoolId, ...input, excludeId: entryId });
     const entry = await prisma.schoolTimetableEntry.update({
       where: { id: entryId },
