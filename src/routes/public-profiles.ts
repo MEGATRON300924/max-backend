@@ -185,7 +185,8 @@ publicProfilesRouter.get('/:username', async (req, res, next) => {
       SELECT p."id", p."user_id" AS "userId", p."bio",
         p."social_links" AS "socialLinks", p."visibility", p."is_public" AS "isPublic",
         p."created_at" AS "createdAt", p."updated_at" AS "updatedAt",
-        u."username", u."display_name" AS "displayName", u."avatar_url" AS "avatarUrl"
+        u."username", u."display_name" AS "displayName", u."avatar_url" AS "avatarUrl",
+        u."auth_subject" AS "authSubject"
       FROM "max_backend"."public_profiles" p
       INNER JOIN "max_backend"."ecosystem_users" u ON u."id" = p."user_id"
       WHERE LOWER(u."username") = LOWER(${username}) AND p."is_public" = TRUE
