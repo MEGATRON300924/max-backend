@@ -8,6 +8,7 @@ import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { requireSchoolMembership, type SchoolRole } from '../services/school-access.service.js';
 import { env } from '../config/env.js';
+import { publicSchoolLogoUrl } from '../services/school-settings.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -125,7 +126,7 @@ async function requireSchoolRole(schoolId: string, req: AuthenticatedRequest, ro
   const membership = await requireSchoolMembership(schoolId, principal.subject, roles);
   const school = await prisma.school.findFirst({
     where: { id: schoolId, ...(allowPending ? { status: { in: ['ACTIVE', 'PENDING_REVIEW'] } } : { status: 'ACTIVE' }) },
-    select: { id: true, name: true, slug: true, status: true, deploymentMode: true }
+    select: { id: true, name: true, slug: true, status: true, deploymentMode: true, settings: true }
   });
   if (!school) throw new ApiError(404, 'SCHOOL_NOT_FOUND', 'This school is unavailable');
   return { principal, membership, school };
@@ -147,7 +148,7 @@ router.get('/', async (req: AuthenticatedRequest, res, next) => {
       const organisation = settings && typeof settings === 'object' && !Array.isArray(settings)
         ? (settings as Record<string, unknown>).organisation ?? null
         : null;
-      return { ...membership, school: { ...school, organisation } };
+      return { ...membership, school: { ...school, organisation, logoUrl: publicSchoolLogoUrl(settings) } };
     }) });
   } catch (error) { next(error); }
 });
@@ -273,10 +274,19 @@ router.post('/join/:token', async (req: AuthenticatedRequest, res, next) => {
         update: { role: 'STUDENT', status: 'ACTIVE' }
       });
       await tx.studentProfile.upsert({
-        where: { membershipId: membership.id },
-        create: { membershipId: membership.id },
-        update: {}
-      });
+          where: { membershipId: membership.id },
+          create: {
+            membershipId: membership.id,
+            studentNumber: application.schoolIdentifier ?? application.matriculationNumber ?? null,
+            matriculationNumber: application.matriculationNumber ?? null
+          },
+          update: {
+            ...(application.schoolIdentifier || application.matriculationNumber
+              ? { studentNumber: application.schoolIdentifier ?? application.matriculationNumber }
+              : {}),
+            ...(application.matriculationNumber ? { matriculationNumber: application.matriculationNumber } : {})
+          }
+        });
       return membership;
     });
     res.status(200).json({ data: { school: link.school, membership: { id: joined.id, role: joined.role, status: joined.status }, accountId: user.id } });
@@ -368,7 +378,30 @@ router.get('/:schoolId', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
     const { membership, school } = await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN', 'TEACHER', 'STUDENT', 'STAFF', 'PARENT']);
-    res.json({ data: { ...school, membership: { id: membership.id, role: membership.role, status: membership.status } } });
+    const { settings, ...publicSchool } = school;
+    const student = membership.role === 'STUDENT'
+      ? await prisma.studentProfile.findUnique({
+          where: { membershipId: membership.id },
+          select: {
+            studentNumber: true,
+            matriculationNumber: true,
+            classroom: { select: { id: true, name: true, department: true } }
+          }
+        })
+      : null;
+    res.json({ data: {
+      ...publicSchool,
+      logoUrl: publicSchoolLogoUrl(settings),
+      membership: { id: membership.id, role: membership.role, status: membership.status },
+      ...(membership.role === 'STUDENT' ? {
+        student: {
+          studentNumber: student?.studentNumber ?? null,
+          matriculationNumber: student?.matriculationNumber ?? null,
+          department: student?.classroom?.department ?? null,
+          classroom: student?.classroom ? { id: student.classroom.id, name: student.classroom.name } : null
+        }
+      } : {})
+    } });
   } catch (error) { next(error); }
 });
 
