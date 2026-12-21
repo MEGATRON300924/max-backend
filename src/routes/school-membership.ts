@@ -8,6 +8,9 @@ import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { requireSchoolMembership } from '../services/school-access.service.js';
+import { logger } from '../config/logger.js';
+import { notifySchoolSuggestionAdmins } from '../services/school-suggestion-notification.service.js';
+import { publicSchoolLogoUrl } from '../services/school-settings.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -125,9 +128,9 @@ router.get('/membership/directory', async (req: AuthenticatedRequest, res, next)
       orderBy: { name: 'asc' },
       skip: cursor,
       take: 20,
-      select: { id: true, name: true, slug: true, applicationAddress: true, institutionType: true }
+      select: { id: true, name: true, slug: true, applicationAddress: true, institutionType: true, settings: true }
     });
-    res.json({ data: schools, pagination: { offset: cursor, limit: 20, hasMore: schools.length === 20 } });
+    res.json({ data: schools.map(({ settings, ...school }) => ({ ...school, logoUrl: publicSchoolLogoUrl(settings) })), pagination: { offset: cursor, limit: 20, hasMore: schools.length === 20 } });
   } catch (error) { next(error); }
 });
 
@@ -304,8 +307,19 @@ router.patch('/:schoolId/membership-applications/:applicationId', async (req: Au
         });
         await tx.studentProfile.upsert({
           where: { membershipId: membership.id },
-          create: { membershipId: membership.id },
-          update: {}
+          create: {
+            membershipId: membership.id,
+            studentNumber: application.schoolIdentifier ?? application.matriculationNumber ?? null,
+            matriculationNumber: application.matriculationNumber ?? null
+          },
+          update: {
+            ...(application.schoolIdentifier || application.matriculationNumber
+              ? { studentNumber: application.schoolIdentifier ?? application.matriculationNumber }
+              : {}),
+            ...(application.matriculationNumber
+              ? { matriculationNumber: application.matriculationNumber }
+              : {})
+          }
         });
       }
       return { applicationId, status: input.decision === 'APPROVE' ? 'APPROVED' : 'REJECTED', membershipId: membership?.id ?? null };
@@ -319,9 +333,11 @@ router.post('/suggestions', async (req: AuthenticatedRequest, res, next) => {
     const principal = principalOf(req);
     const input = z.object({
       schoolName: z.string().trim().min(2).max(200),
-      location: z.string().trim().min(2).max(300),
+      location: z.string().trim().max(300).optional(),
+      address: z.string().trim().max(300).optional(),
       website: z.string().trim().url().max(500).optional(),
       officialEmail: z.string().trim().email().max(255).optional(),
+      phone: z.string().trim().min(5).max(40).optional(),
       contactName: z.string().trim().max(200).optional(),
       explanation: z.string().trim().max(2000).optional(),
       requestOutreach: z.boolean().default(false)
@@ -336,10 +352,31 @@ router.post('/suggestions', async (req: AuthenticatedRequest, res, next) => {
     });
     if (duplicate) throw new ApiError(409, 'SCHOOL_SUGGESTION_PENDING', 'You already have a pending suggestion for this school');
     const suggestion = await prisma.schoolSuggestion.create({
-      data: { ...input, suggestedBySubject: principal.subject },
-      select: { id: true, schoolName: true, location: true, requestOutreach: true, status: true, createdAt: true }
+      data: { ...input, location: input.location || input.address || 'Not provided', address: input.address || input.location || null, suggestedBySubject: principal.subject },
+      select: { id: true, schoolName: true, location: true, address: true, phone: true, requestOutreach: true, status: true, createdAt: true }
     });
-    res.status(201).json({ data: suggestion });
+    const notification = await notifySchoolSuggestionAdmins({
+      suggestionId: suggestion.id,
+      schoolName: suggestion.schoolName,
+      address: suggestion.address || suggestion.location,
+      phone: suggestion.phone || undefined,
+      website: input.website,
+      schoolEmail: input.officialEmail,
+      explanation: input.explanation,
+      requesterName: principal.name,
+      requesterEmail: principal.email,
+      requesterSubject: principal.subject,
+      submittedAt: suggestion.createdAt
+    });
+    const updatedSuggestion = await prisma.schoolSuggestion.update({
+      where: { id: suggestion.id },
+      data: {
+        adminNotifiedAt: notification.status === 'sent' ? new Date() : null,
+        notifyError: notification.status === 'sent' ? null : notification.error
+      },
+      select: { id: true, schoolName: true, location: true, address: true, phone: true, requestOutreach: true, status: true, createdAt: true, adminNotifiedAt: true, notifyError: true }
+    });
+    res.status(201).json({ data: { ...updatedSuggestion, notificationStatus: notification.status } });
   } catch (error) { next(error); }
 });
 
@@ -364,13 +401,52 @@ router.get('/suggestions/pending', async (req: AuthenticatedRequest, res, next) 
       orderBy: { createdAt: 'asc' },
       select: {
         id: true, schoolName: true, location: true, website: true, officialEmail: true,
-        contactName: true, explanation: true, requestOutreach: true, status: true, createdAt: true,
+        contactName: true, phone: true, address: true, explanation: true, requestOutreach: true, status: true, createdAt: true, adminNotifiedAt: true, notifyError: true,
         user: { select: { username: true, displayName: true } }
       }
     });
     res.json({ data: suggestions });
   } catch (error) { next(error); }
 });
+
+router.post('/suggestions/:suggestionId/notify', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    requirePlatformSchoolAdmin(req);
+    const suggestionId = idSchema.parse(req.params.suggestionId);
+    const suggestion = await prisma.schoolSuggestion.findUnique({
+      where: { id: suggestionId },
+      include: { user: { select: { displayName: true, email: true } } }
+    });
+    if (!suggestion) throw new ApiError(404, 'SCHOOL_SUGGESTION_NOT_FOUND', 'This school suggestion was not found');
+    if (suggestion.adminNotifiedAt) {
+      throw new ApiError(409, 'SCHOOL_SUGGESTION_ALREADY_NOTIFIED', 'The administrators have already been notified about this suggestion');
+    }
+
+    const notification = await notifySchoolSuggestionAdmins({
+      suggestionId: suggestion.id,
+      schoolName: suggestion.schoolName,
+      address: suggestion.address || suggestion.location,
+      phone: suggestion.phone || undefined,
+      website: suggestion.website || undefined,
+      schoolEmail: suggestion.officialEmail || undefined,
+      explanation: suggestion.explanation || undefined,
+      requesterName: suggestion.user.displayName || undefined,
+      requesterEmail: suggestion.user.email || undefined,
+      requesterSubject: suggestion.suggestedBySubject,
+      submittedAt: suggestion.createdAt
+    });
+    const updated = await prisma.schoolSuggestion.update({
+      where: { id: suggestion.id },
+      data: {
+        adminNotifiedAt: notification.status === 'sent' ? new Date() : null,
+        notifyError: notification.status === 'sent' ? null : notification.error
+      },
+      select: { id: true, adminNotifiedAt: true, notifyError: true }
+    });
+    res.json({ data: { ...updated, notificationStatus: notification.status } });
+  } catch (error) { next(error); }
+});
+
 
 router.patch('/suggestions/:suggestionId', async (req: AuthenticatedRequest, res, next) => {
   try {

@@ -220,6 +220,7 @@ model CloudFile {
   createdAt   DateTime      @default(now()) @map("created_at")
   updatedAt   DateTime      @updatedAt @map("updated_at")
   user        EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schoolAssignmentAttachment SchoolAssignmentAttachment?
 
   @@index([userId, createdAt])
   @@map("cloud_files")
@@ -1040,6 +1041,7 @@ model School {
   learningMaterials SchoolLearningMaterial[]
   assignments SchoolAssignment[]
   announcements SchoolAnnouncement[]
+  timetableEntries SchoolTimetableEntry[]
   notifications SchoolNotification[]
   quizzes SchoolQuiz[]
 
@@ -1069,6 +1071,9 @@ model SchoolMembership {
   directMessages SchoolDirectMessage[]
   projectMessages SchoolProjectMessage[]
   teachingAssignments SchoolTeachingAssignment[]
+  uploadedAssignmentAttachments SchoolAssignmentAttachment[]
+  timetableEntriesAsTeacher SchoolTimetableEntry[] @relation("SchoolTimetableTeacher")
+  timetableEntriesCreated SchoolTimetableEntry[] @relation("SchoolTimetableCreator")
   authoredLessons SchoolLesson[]
   authoredMaterials SchoolLearningMaterial[]
   createdAssignments SchoolAssignment[] @relation("SchoolAssignmentAuthor")
@@ -1138,6 +1143,7 @@ model AcademicYear {
   updatedAt  DateTime           @updatedAt @map("updated_at")
   school     School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   classrooms Classroom[]
+  timetableEntries SchoolTimetableEntry[]
 
   @@unique([schoolId, name])
   @@index([schoolId, status])
@@ -1152,6 +1158,7 @@ model Classroom {
   name           String       @db.VarChar(120)
   gradeLevel     String?      @map("grade_level") @db.VarChar(80)
   section        String?      @db.VarChar(80)
+  department     String?      @db.VarChar(120)
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
   school         School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
@@ -1165,6 +1172,7 @@ model Classroom {
   assignments SchoolAssignment[]
   announcements SchoolAnnouncement[]
   quizzes SchoolQuiz[]
+  timetableEntries SchoolTimetableEntry[]
 
   @@unique([schoolId, academicYearId, name, section])
   @@index([schoolId, academicYearId])
@@ -1186,6 +1194,7 @@ model Subject {
   lessons SchoolLesson[]
   assignments SchoolAssignment[]
   quizzes SchoolQuiz[]
+  timetableEntries SchoolTimetableEntry[]
 
   @@unique([schoolId, code])
   @@index([schoolId, name])
@@ -1212,7 +1221,8 @@ model StudentProfile {
   id            String           @id @default(uuid()) @db.Uuid
   membershipId  String           @unique @map("membership_id") @db.Uuid
   classroomId   String?          @map("classroom_id") @db.Uuid
-  studentNumber String?          @map("student_number") @db.VarChar(80)
+  studentNumber String?          @map("student_number") @db.VarChar(100)
+  matriculationNumber String?    @map("matriculation_number") @db.VarChar(100)
   dateOfBirth   DateTime?        @map("date_of_birth")
   createdAt     DateTime         @default(now()) @map("created_at")
   updatedAt     DateTime         @updatedAt @map("updated_at")
@@ -1289,6 +1299,7 @@ model SchoolProject {
   name                String              @db.VarChar(120)
   description         String?             @db.Text
   objectives          String?             @db.Text
+  dueAt               DateTime?           @map("due_at")
   status              SchoolProjectStatus @default(ACTIVE)
   createdAt           DateTime            @default(now()) @map("created_at")
   updatedAt           DateTime            @updatedAt @map("updated_at")
@@ -1642,6 +1653,34 @@ enum SchoolMaterialType {
   @@schema("max_backend")
 }
 
+model SchoolTimetableEntry {
+  id                  String           @id @default(uuid()) @db.Uuid
+  schoolId            String           @map("school_id") @db.Uuid
+  classroomId         String           @map("classroom_id") @db.Uuid
+  subjectId           String           @map("subject_id") @db.Uuid
+  teacherMembershipId String?          @map("teacher_membership_id") @db.Uuid
+  dayOfWeek           Int              @map("day_of_week")
+  startTime           String           @map("start_time") @db.VarChar(5)
+  endTime             String           @map("end_time") @db.VarChar(5)
+  venue               String?          @db.VarChar(120)
+  academicYearId      String?          @map("academic_year_id") @db.Uuid
+  createdByMembershipId String         @map("created_by_membership_id") @db.Uuid
+  createdAt           DateTime         @default(now()) @map("created_at")
+  updatedAt           DateTime         @updatedAt @map("updated_at")
+  school              School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classroom           Classroom        @relation(fields: [classroomId], references: [id], onDelete: Cascade)
+  subject             Subject          @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+  teacherMembership   SchoolMembership? @relation("SchoolTimetableTeacher", fields: [teacherMembershipId], references: [id], onDelete: SetNull)
+  academicYear        AcademicYear?    @relation(fields: [academicYearId], references: [id], onDelete: SetNull)
+  createdByMembership SchoolMembership @relation("SchoolTimetableCreator", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, classroomId, dayOfWeek])
+  @@index([teacherMembershipId, dayOfWeek])
+  @@map("school_timetable_entries")
+  @@schema("max_backend")
+}
+
+
 model SchoolTeachingAssignment {
   id                  String           @id @default(uuid()) @db.Uuid
   schoolId            String           @map("school_id") @db.Uuid
@@ -1746,12 +1785,29 @@ model SchoolAssignment {
   subject            Subject               @relation(fields: [subjectId], references: [id], onDelete: Cascade)
   author             SchoolMembership      @relation("SchoolAssignmentAuthor", fields: [authorMembershipId], references: [id], onDelete: Restrict)
   submissions        SchoolSubmission[]
+  attachments        SchoolAssignmentAttachment[]
 
   @@index([schoolId, classroomId, status, dueAt])
   @@index([authorMembershipId, updatedAt])
   @@map("school_assignments")
   @@schema("max_backend")
 }
+
+model SchoolAssignmentAttachment {
+  id                    String           @id @default(uuid()) @db.Uuid
+  assignmentId          String           @map("assignment_id") @db.Uuid
+  cloudFileId           String           @unique @map("cloud_file_id") @db.Uuid
+  uploadedByMembershipId String          @map("uploaded_by_membership_id") @db.Uuid
+  createdAt             DateTime         @default(now()) @map("created_at")
+  assignment            SchoolAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  cloudFile             CloudFile        @relation(fields: [cloudFileId], references: [id], onDelete: Cascade)
+  uploadedBy            SchoolMembership @relation(fields: [uploadedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([assignmentId, createdAt])
+  @@map("school_assignment_attachments")
+  @@schema("max_backend")
+}
+
 
 model SchoolSubmission {
   id                 String                 @id @default(uuid()) @db.Uuid
@@ -1827,6 +1883,10 @@ model SchoolSuggestion {
   location           String @db.VarChar(300)
   website            String? @db.VarChar(500)
   officialEmail      String? @map("official_email") @db.VarChar(255)
+  phone              String? @db.VarChar(40)
+  address            String? @db.VarChar(300)
+  adminNotifiedAt    DateTime? @map("admin_notified_at")
+  notifyError        String? @map("notify_error") @db.VarChar(500)
   contactName        String? @map("contact_name") @db.VarChar(200)
   explanation        String? @db.VarChar(2000)
   requestOutreach    Boolean @default(false) @map("request_outreach")
