@@ -1827,6 +1827,7 @@ model SchoolSuggestion {
   location           String @db.VarChar(300)
   website            String? @db.VarChar(500)
   officialEmail      String? @map("official_email") @db.VarChar(255)
+  contactPhone       String? @map("contact_phone") @db.VarChar(40)
   contactName        String? @map("contact_name") @db.VarChar(200)
   explanation        String? @db.VarChar(2000)
   requestOutreach    Boolean @default(false) @map("request_outreach")
