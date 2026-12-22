@@ -187,6 +187,7 @@ function classifyIntent(content: string) {
   // Named account/product context takes priority over generic nouns such as 'device'.
   if (/\b(tiktok|my tiktok|tiktok profile|my tiktok videos|videos i posted on tiktok)\b/.test(value)) return 'tiktok';
   if (/\b(max auth|my max account|account devices|devices on my account|logged[- ]in devices|active sessions|login history)\b/.test(value)) return 'account';
+  if (/\b(register me|sign me up|create (?:an )?account (?:for me|on|with)|make me an account|connect me to (?:a )?(?:service|partner)|join (?:the )?(?:service|platform))\b/.test(value)) return 'connect';
   if (/\b(github|git hub|repositories|repository|repos?\b|pull requests?|github actions|codebase)\b/.test(value)) return 'github';
   if (/\b(code|coding|programming|script|function|bug|debug|refactor|compile|implement|source code)\b/.test(value)
       || /\b(write|create|build|debug|fix|refactor|implement|edit)\b.{0,40}\b(app|website|api|file|software)\b/.test(value)) return 'coding';
