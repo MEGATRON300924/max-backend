@@ -62,8 +62,10 @@ export async function requireAuth(req: AuthenticatedRequest, _res: Response, nex
         ? '__Secure-max_schools_access'
         : '';
     const cookieToken = cookieName ? readCookie(req.header('cookie'), cookieName) : '';
-    const usingCookieSession = !bearerToken && Boolean(cookieToken);
-    const token = bearerToken || cookieToken;
+    // First-party MAX browser applications authenticate with the shared HttpOnly
+    // domain cookie. Prefer it over any stale in-memory bearer token when present.
+    const usingCookieSession = Boolean(cookieToken);
+    const token = usingCookieSession ? cookieToken : bearerToken;
     if (!token) {
       throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth browser session or access token is required');
     }
