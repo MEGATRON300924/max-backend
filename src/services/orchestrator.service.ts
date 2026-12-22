@@ -84,6 +84,8 @@ const capabilities = {
 
 const MAX_MENTION_INTENTS: Record<string, string> = {
   github: 'github',
+  maxconnect: 'connect',
+  connect: 'connect',
   maxhome: 'home',
   home: 'home',
   maxmusic: 'music',
@@ -155,6 +157,7 @@ function buildMentionRoutingContext(targets: string[]): string {
     'The user explicitly selected these integration targets: ' + targets.map(target => '@' + target).join(', ') + '.',
     'Treat these targets as authoritative routing constraints, not decorative text. Prefer the registered tools belonging to the selected target(s), and do not route the request to MAX Project Workspace or answer as if a local project preview is being updated.',
     'For @github: resolve the exact connected repository with github_repositories, inspect it with github_repository_inspect, read relevant files with github_file_get, and propose repository changes using github_create_pull_request only after the user approves the confirmation.',
+    'For @maxconnect or @connect: discover only approved services with max_connect_services_search. Use the exact applicationId returned by discovery. Explain which partner will receive the user's MAX display name, and call max_connect_account_provision only after the user explicitly confirms. Never claim an account exists until the partner connector confirms provisioning and MAX Auth confirms the account link.',
     'For @maxhome: use home_devices_list for live device and home information; use home_family_members to resolve household recipients; use home_family_message only after explicit confirmation. Never use home_execute for family messages.',
     'For @maxmusic or @spotify: use the registered Spotify tools for music-library and playback actions.',
     'For @maxcloud: use the registered cloud tools for the user\'s MAX Cloud files and storage.',
