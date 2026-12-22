@@ -99,6 +99,27 @@ export const maxAuthService = {
   }) {
     return request<T>(userId, '/partner-connector-token', { method: 'POST', body });
   },
+  partnerServices<T = unknown>(userId: string, query?: string) {
+    return request<T>(userId, '/partner-services' + (query ? '?q=' + encodeURIComponent(query) : ''));
+  },
+
+  partnerProvisionToken<T = unknown>(userId: string, body: {
+    applicationId: string;
+    conversationId: string;
+    confirmed: true;
+    displayName?: string;
+  }) {
+    return request<T>(userId, '/partner-provision-token', { method: 'POST', body });
+  },
+
+  createPartnerAccountLink<T = unknown>(userId: string, body: {
+    applicationId: string;
+    partnerCustomerId: string;
+    externalAccountId?: string;
+    confirmed: true;
+  }) {
+    return request<T>(userId, '/partner-account-links', { method: 'POST', body });
+  },
 
   personalization<T = unknown>(userId: string) {
     return request<T>(userId, '/personalization');

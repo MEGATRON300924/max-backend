@@ -17,6 +17,7 @@ import { tvSearch, tvAssistant } from './tv.service.js';
 import { getGithubFile, inspectGithubRepository, createGithubPullRequest } from './github.service.js';
 import { getHotelOverview, listHotelGuests, listHotelRegistrations, listHotelRequests } from './hotels.service.js';
 import { maxAuthService } from './max-auth.service.js';
+import { discoverMaxConnectServices, provisionMaxConnectAccount } from './max-connect.service.js';
 
 async function maxAuthUserGet(accessToken: string | undefined, path: string) {
   if (!accessToken) throw new ApiError(401, 'MAX_AUTH_REQUIRED', 'Sign in with your MAX Auth account to use this connected service.');
@@ -35,6 +36,7 @@ type ToolContext = {
   userId: string;
   conversationId?: string;
   authSubject?: string;
+  displayName?: string | null;
   confirmed?: boolean;
   authAccessToken?: string;
   scopes?: string[];
@@ -203,6 +205,10 @@ export type MaxTool = {
 const githubFileInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), path: z.string().trim().min(1).max(400), ref: z.string().trim().max(200).optional() });
 const githubRepositoryInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100) });
 const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github']) });
+const maxConnectSearchInput = z.object({ query: z.string().trim().min(1).max(100) }).strict();
+const maxConnectProvisionInput = z.object({
+  applicationId: z.string().uuid()
+}).strict();
 const githubPullRequestInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), baseBranch: z.string().trim().min(1).max(200), branchName: z.string().trim().min(1).max(200), title: z.string().trim().min(1).max(250), body: z.string().max(10000).default(''), files: z.array(z.object({ path: z.string().min(1).max(400), content: z.string().max(100000) })).min(1).max(30) });
 
 const memoryInput = z.object({
@@ -855,6 +861,30 @@ const tools: MaxTool[] = [
   }
 ,
   {
+    name: "max_connect.services.search",
+    capability: "connect",
+    description: "Find verified third-party services that have been approved for MAX Connect account provisioning.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: false,
+    declaration: {
+      name: "max_connect_services_search",
+      description: "Search the MAX Connect directory for partner services. Use the returned applicationId; never invent a service or identifier. Explain that only verified, approved services appear.",
+      parameters: { type: "object", properties: { query: { type: "string", description: "The service or category the user wants, such as restaurant delivery or hotel booking." } }, required: ["query"] }
+    }
+  },
+  {
+    name: "max_connect.account.provision",
+    capability: "connect",
+    description: "Create and link an account with a MAX Connect partner after explicit user confirmation.",
+    enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN),
+    requiresConfirmation: true,
+    declaration: {
+      name: "max_connect_account_provision",
+      description: "Create an account with the exact partner selected from max_connect_services_search. Before calling, tell the user which service will receive their MAX identity display name and obtain explicit confirmation. Never send a password, payment details, address, phone number or email through this tool. The partner may return an existing account instead of creating a duplicate.",
+      parameters: { type: "object", properties: { applicationId: { type: "string", description: "Exact applicationId returned by max_connect_services_search." } }, required: ["applicationId"] }
+    }
+  },
+  {
     name: "hosting.links.list",
     capability: "hosting",
     description: "List active hosting accounts explicitly linked to the authenticated MAX user.",
@@ -940,6 +970,8 @@ export function resolveGeminiTool(name: string) {
 }
 
 export function validateToolInput(name: string, input: unknown) {
+  if (name === 'max_connect.services.search') return maxConnectSearchInput.parse(input);
+  if (name === 'max_connect.account.provision') return maxConnectProvisionInput.parse(input);
   if (name === 'hosting.links.list') return hostingLinkListInput.parse(input);
   if (name === 'hosting.servers.list') return hostingLinkInput.parse(input);
   if (name === 'hosting.server.inspect') return hostingServerInput.parse(input);
@@ -1071,6 +1103,22 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         throw new ApiError(502, 'MAX_AUTH_CONNECT_URL_MISSING', 'MAX Auth did not return a valid authorization URL.');
       }
       result = { success: false, tool: name, connectionRequired: true, provider, authorizationUrl, message: 'A MAX Auth authorization session is ready. Ask the user to continue in the connection card.' };
+    } else if (name === 'max_connect.services.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof maxConnectSearchInput>;
+      result = { success: true, tool: name, services: await discoverMaxConnectServices(context.authSubject || context.userId, data.query) };
+    } else if (name === 'max_connect.account.provision') {
+      const data = validateToolInput(name, input) as z.infer<typeof maxConnectProvisionInput>;
+      if (!context.conversationId) throw new ApiError(400, 'CONVERSATION_CONTEXT_REQUIRED', 'A conversation context is required for MAX Connect account provisioning.');
+      result = {
+        success: true, tool: name,
+        ...(await provisionMaxConnectAccount({
+          userId: context.authSubject || context.userId,
+          applicationId: data.applicationId,
+          conversationId: context.conversationId,
+          ...(context.displayName ? { displayName: context.displayName } : {}),
+          confirmed: Boolean(context.confirmed)
+        }))
+      };
     } else if (name === 'media.continue') {
       const data = z.object({ contentId: z.string().max(500).optional(), limit: z.number().int().min(1).max(50).default(20) }).parse(input);
       const items = await prisma.mediaState.findMany({
