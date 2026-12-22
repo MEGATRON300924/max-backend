@@ -625,6 +625,7 @@ async function processToolCalls(
         conversationId,
         authSubject: user.authSubject,
         authAccessToken: user.authAccessToken,
+        displayName: user.displayName,
         scopes: user.scopes,
         timezone: user.timezone,
         tier: user.tier,
