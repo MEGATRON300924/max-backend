@@ -36,6 +36,7 @@ type ToolContext = {
   userId: string;
   conversationId?: string;
   authSubject?: string;
+  displayName?: string | null;
   confirmed?: boolean;
   authAccessToken?: string;
   scopes?: string[];
@@ -206,8 +207,7 @@ const githubRepositoryInput = z.object({ owner: z.string().trim().min(1).max(100
 const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github']) });
 const maxConnectSearchInput = z.object({ query: z.string().trim().min(1).max(100) }).strict();
 const maxConnectProvisionInput = z.object({
-  applicationId: z.string().uuid(),
-  displayName: z.string().trim().min(1).max(120).optional()
+  applicationId: z.string().uuid()
 }).strict();
 const githubPullRequestInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), baseBranch: z.string().trim().min(1).max(200), branchName: z.string().trim().min(1).max(200), title: z.string().trim().min(1).max(250), body: z.string().max(10000).default(''), files: z.array(z.object({ path: z.string().min(1).max(400), content: z.string().max(100000) })).min(1).max(30) });
 
@@ -881,7 +881,7 @@ const tools: MaxTool[] = [
     declaration: {
       name: "max_connect_account_provision",
       description: "Create an account with the exact partner selected from max_connect_services_search. Before calling, tell the user which service will receive their MAX identity display name and obtain explicit confirmation. Never send a password, payment details, address, phone number or email through this tool. The partner may return an existing account instead of creating a duplicate.",
-      parameters: { type: "object", properties: { applicationId: { type: "string", description: "Exact applicationId returned by max_connect_services_search." }, displayName: { type: "string", description: "The user's MAX display name, only when needed and explicitly approved." } }, required: ["applicationId"] }
+      parameters: { type: "object", properties: { applicationId: { type: "string", description: "Exact applicationId returned by max_connect_services_search." } }, required: ["applicationId"] }
     }
   },
   {
@@ -1115,7 +1115,7 @@ export async function executeTool(name: string, context: ToolContext, input: unk
           userId: context.authSubject || context.userId,
           applicationId: data.applicationId,
           conversationId: context.conversationId,
-          ...(data.displayName ? { displayName: data.displayName } : {}),
+          ...(context.displayName ? { displayName: context.displayName } : {}),
           confirmed: Boolean(context.confirmed)
         }))
       };
