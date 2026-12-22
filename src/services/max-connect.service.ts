@@ -116,7 +116,9 @@ export async function provisionMaxConnectAccount(input: {
     throw new ApiError(502, 'MAX_CONNECT_RESPONSE_INVALID', 'The partner returned an invalid account-provisioning response.');
   }
 
-  const linked = await maxAuthService.createPartnerAccountLink(input.userId, {
+  const linked = await maxAuthService.createPartnerAccountLink<{
+    link: { id: string; partnerCustomerId: string; externalAccountId?: string | null; linked: boolean };
+  }>(input.userId, {
     applicationId: input.applicationId,
     partnerCustomerId,
     ...(externalAccountId ? { externalAccountId } : {}),
