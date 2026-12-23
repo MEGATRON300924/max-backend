@@ -19,7 +19,7 @@ type Layer = { route?: { path: string; methods: Record<string, boolean>; stack: 
 
 async function getPublicProfile(username: string) {
   const layer = (publicProfilesRouter.stack as unknown as Layer[]).find(item => item.route?.path === '/:username' && item.route.methods.get);
-  const handler = layer!.route!.stack[0].handle;
+  const handler = layer!.route!.stack[0]!.handle;
   const res: { statusCode: number; body: unknown; headers: Record<string, string> } = { statusCode: 200, body: undefined, headers: {} };
   const response = {
     setHeader: (key: string, value: string) => { res.headers[key] = value; },
