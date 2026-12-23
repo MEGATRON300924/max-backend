@@ -19,6 +19,7 @@ type PublicProfileRow = {
   displayName: string | null;
   avatarUrl: string | null;
   authSubject: string;
+  memberSince: Date;
 };
 
 const socialLinksSchema = z.object({
@@ -52,7 +53,7 @@ async function getOrCreateProfile(userId: string): Promise<PublicProfileRow> {
       p."social_links" AS "socialLinks", p."visibility", p."is_public" AS "isPublic",
       p."created_at" AS "createdAt", p."updated_at" AS "updatedAt",
       u."username", u."display_name" AS "displayName", u."avatar_url" AS "avatarUrl",
-      u."auth_subject" AS "authSubject"
+      u."auth_subject" AS "authSubject", u."created_at" AS "memberSince"
     FROM "max_backend"."public_profiles" p
     INNER JOIN "max_backend"."ecosystem_users" u ON u."id" = p."user_id"
     WHERE p."user_id" = ${userId}::uuid
@@ -73,7 +74,8 @@ function ownerProfileView(profile: PublicProfileRow) {
     isPublic: profile.isPublic,
     username: profile.username,
     displayName: profile.displayName,
-    avatarUrl: profile.avatarUrl
+    avatarUrl: profile.avatarUrl,
+    memberSince: profile.memberSince
   };
 }
 
@@ -198,7 +200,7 @@ publicProfilesRouter.get('/:username', async (req, res, next) => {
         p."social_links" AS "socialLinks", p."visibility", p."is_public" AS "isPublic",
         p."created_at" AS "createdAt", p."updated_at" AS "updatedAt",
         u."username", u."display_name" AS "displayName", u."avatar_url" AS "avatarUrl",
-        u."auth_subject" AS "authSubject"
+        u."auth_subject" AS "authSubject", u."created_at" AS "memberSince"
       FROM "max_backend"."public_profiles" p
       INNER JOIN "max_backend"."ecosystem_users" u ON u."id" = p."user_id"
       WHERE LOWER(u."username") = LOWER(${username}) AND p."is_public" = TRUE
@@ -216,6 +218,7 @@ publicProfilesRouter.get('/:username', async (req, res, next) => {
       username: profile.username,
       displayName: profile.displayName,
       avatarUrl: profile.avatarUrl,
+      memberSince: profile.visibility?.membershipDuration === false ? null : profile.memberSince,
       bio: profile.bio,
       socialLinks: profile.socialLinks,
       visibility: profile.visibility,
