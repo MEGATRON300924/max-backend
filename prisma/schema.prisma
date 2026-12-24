@@ -70,6 +70,7 @@ model EcosystemUser {
 
   projectWorkspaces ProjectWorkspace[]
   projectBuildJobs ProjectBuildJob[]
+  projectGenerationJobs ProjectGenerationJob[]
   codeExecutionJobs CodeExecutionJob[]
   schoolMemberships SchoolMembership[]
   schoolMembershipApplications SchoolMembershipApplication[]
@@ -802,6 +803,7 @@ model ProjectWorkspace {
   conversation   Conversation? @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   files          ProjectFile[]
   builds         ProjectBuildJob[]
+  generationJobs ProjectGenerationJob[]
   codeExecutionJobs CodeExecutionJob[]
 
   @@index([userId, lastActivityAt])
@@ -1924,5 +1926,44 @@ model SchoolRosterEntry {
   @@index([schoolId, matriculationNumber])
   @@index([schoolId, importBatchId])
   @@map("school_roster_entries")
+  @@schema("max_backend")
+}
+
+
+enum ProjectGenerationStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  @@schema("max_backend")
+}
+
+model ProjectGenerationJob {
+  id                  String                  @id @default(uuid()) @db.Uuid
+  workspaceId         String                  @map("workspace_id") @db.Uuid
+  userId              String                  @map("user_id") @db.Uuid
+  authSubject         String                  @map("auth_subject")
+  status              ProjectGenerationStatus @default(QUEUED)
+  prompt              String                  @db.Text
+  codingMode          Boolean                 @default(false) @map("coding_mode")
+  sourceSnapshot      Json                    @map("source_snapshot")
+  progress            Int                     @default(0)
+  stage               String                  @default("Queued") @db.VarChar(120)
+  summary             String?                 @db.VarChar(1200)
+  errorCode           String?                 @map("error_code") @db.VarChar(80)
+  errorMessage        String?                 @map("error_message") @db.VarChar(500)
+  usageIdempotencyKey String                  @map("usage_idempotency_key") @db.VarChar(160)
+  leaseExpiresAt      DateTime?               @map("lease_expires_at")
+  startedAt           DateTime?               @map("started_at")
+  completedAt         DateTime?               @map("completed_at")
+  createdAt           DateTime                @default(now()) @map("created_at")
+  updatedAt           DateTime                @updatedAt @map("updated_at")
+  workspace           ProjectWorkspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user                EcosystemUser           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, createdAt])
+  @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@map("project_generation_jobs")
   @@schema("max_backend")
 }
