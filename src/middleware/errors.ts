@@ -96,7 +96,16 @@ export const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
     return;
   }
 
-  const candidate = error as { status?: unknown; statusCode?: unknown; code?: unknown };
+  const candidate = error as {
+    status?: unknown;
+    statusCode?: unknown;
+    code?: unknown;
+    meta?: { code?: unknown; message?: unknown };
+  };
+  const databaseErrorCode = safeErrorCode(candidate?.meta?.code);
+  const databaseErrorMessage = typeof candidate?.meta?.message === 'string'
+    ? candidate.meta.message.replace(/[\\r\\n\\t]+/g, ' ').slice(0, 300)
+    : undefined;
   const statusCandidate = candidate?.statusCode ?? candidate?.status;
   const status = typeof statusCandidate === 'number' && statusCandidate >= 400 && statusCandidate <= 599
     ? statusCandidate
@@ -108,7 +117,9 @@ export const errorHandler: ErrorRequestHandler = (error, req, res, _next) => {
     ...requestContext,
     statusCode: status,
     errorType: error instanceof Error ? error.name : typeof error,
-    code: safeErrorCode(candidate?.code)
+    code: safeErrorCode(candidate?.code),
+    ...(databaseErrorCode ? { databaseErrorCode } : {}),
+    ...(databaseErrorMessage ? { databaseErrorMessage } : {})
   }, isClientError ? 'Request rejected' : 'Unhandled request error');
 
   res.status(status).json({
