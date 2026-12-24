@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { env, corsOrigins } from '../config/env.js';
@@ -25,14 +25,14 @@ function sha256(value: string) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
-function readGuestCookie(req: Parameters<typeof guestChatRouter.post>[1] extends (req: infer T, ...args: any[]) => any ? T : never) {
+function readGuestCookie(req: Request) {
   const header = typeof req.headers.cookie === 'string' ? req.headers.cookie : '';
   const item = header.split(';').map(value => value.trim()).find(value => value.startsWith(GUEST_SESSION_COOKIE + '='));
   if (!item) return '';
   try { return decodeURIComponent(item.slice(GUEST_SESSION_COOKIE.length + 1)); } catch { return ''; }
 }
 
-function setGuestCookie(res: any, token: string, expiresAt: Date) {
+function setGuestCookie(res: Response, token: string, expiresAt: Date) {
   res.cookie(GUEST_SESSION_COOKIE, token, {
     httpOnly: true,
     secure: env.NODE_ENV === 'production',
