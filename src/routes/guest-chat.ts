@@ -10,7 +10,7 @@ import type { ChatTurn } from '../services/ai.service.js';
 export const guestChatRouter = Router();
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
-const GUEST_SESSION_COOKIE = '__Secure-max_guest_session';
+const GUEST_SESSION_COOKIE = env.NODE_ENV === 'production' ? '__Secure-max_guest_session' : 'max_guest_session';
 const MAX_MESSAGES_PER_SESSION = 60;
 const MAX_SESSIONS_PER_IP_PER_HOUR = 20;
 const messageSchema = z.object({
