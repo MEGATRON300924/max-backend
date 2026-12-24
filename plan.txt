@@ -1521,3 +1521,6 @@ MAX CODE PRIORITY 2 — PROVIDER HEALTH TELEMETRY AND STREAM INTERRUPTION SAFETY
 - Added focused tests for reservation success, expired sessions, quota exhaustion and rollback.
 - MAX Chat's Vercel proxy now forwards guest voice requests to this route rather than using a separate direct ElevenLabs integration.
 - Pending: apply the additive migration through the normal Render deployment path, run Prisma generation/build/tests, and verify guest voice on a live browser session. No PR has been merged or deployed yet.
+
+- Added a second atomic per-session limit of 20 guest voice requests, in addition to the 6,000-character allowance and 3,000-character per-request limit. This prevents repeated one-character requests from bypassing a character-only quota.
+- Follow-up security item: signed-in `POST /voice/speak` is authenticated but does not yet have an explicit per-user character/request quota. It needs a deliberate plan-aware allowance before being called fully abuse-resistant. The guest endpoint is protected by the new session quota.
