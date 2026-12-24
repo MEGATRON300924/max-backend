@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../config/logger.js';
 import { generateGeminiProjectContent, GeminiProjectGenerationError } from './project-generation.provider.js';
@@ -6,6 +7,7 @@ import { z } from 'zod';
 
 const POLL_INTERVAL_MS = 1500;
 const JOB_LEASE_MS = 180_000;
+const WORKER_ID = 'project-generation-' + process.pid + '-' + randomUUID();
 const MAX_FILES = 100;
 const MAX_FILE_BYTES = 512 * 1024;
 const MAX_PROJECT_BYTES = 5 * 1024 * 1024;
@@ -57,13 +59,14 @@ function systemInstruction(codingMode: boolean) {
 async function processJob(jobId: string) {
   const now = new Date();
   const leaseExpiresAt = new Date(now.getTime() + JOB_LEASE_MS);
+  const leaseToken = randomUUID().replace(/-/g, '') + randomUUID().replace(/-/g, '');
   const claimed = await prisma.projectGenerationJob.updateMany({
     where: { id: jobId, status: 'QUEUED' },
-    data: { status: 'RUNNING', stage: 'Generating project files', progress: 5, startedAt: now, leaseExpiresAt }
+    data: { status: 'RUNNING', stage: 'Generating project files', progress: 5, startedAt: now, leaseExpiresAt, workerId: WORKER_ID, leaseToken }
   });
   if (claimed.count !== 1) return;
 
-  const job = await prisma.projectGenerationJob.findUnique({ where: { id: jobId } });
+  const job = await prisma.projectGenerationJob.findFirst({ where: { id: jobId, workerId: WORKER_ID, leaseToken, status: 'RUNNING' } });
   if (!job) return;
   try {
     const source = Array.isArray(job.sourceSnapshot) ? job.sourceSnapshot as unknown as SourceFile[] : [];
@@ -113,7 +116,7 @@ async function processJob(jobId: string) {
 
     await prisma.$transaction(async tx => {
       const lease = await tx.projectGenerationJob.findFirst({
-        where: { id: job.id, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } },
+        where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING', leaseExpiresAt: { gt: new Date() } },
         select: { id: true }
       });
       if (!lease) throw Object.assign(new Error('The project generation job lease expired.'), { code: 'PROJECT_GENERATION_LEASE_EXPIRED' });
@@ -125,8 +128,8 @@ async function processJob(jobId: string) {
         });
       }
       await tx.projectGenerationJob.update({
-        where: { id: job.id },
-        data: { status: 'SUCCEEDED', stage: 'Project files saved', progress: 100, summary: result.summary, completedAt: new Date(), leaseExpiresAt: null }
+        where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING' },
+        data: { status: 'SUCCEEDED', stage: 'Project files saved', progress: 100, summary: result.summary, completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null }
       });
       await tx.projectWorkspace.update({
         where: { id: job.workspaceId },
@@ -166,8 +169,8 @@ async function processJob(jobId: string) {
       message = safeMessages[code] || message;
     }
     await prisma.projectGenerationJob.updateMany({
-      where: { id: job.id, status: 'RUNNING' },
-      data: { status: 'FAILED', stage: 'Project generation failed', errorCode: code, errorMessage: message, completedAt: new Date(), leaseExpiresAt: null }
+      where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING' },
+      data: { status: 'FAILED', stage: 'Project generation failed', errorCode: code, errorMessage: message, completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null }
     });
     if (job.codingMode) {
       await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
@@ -186,7 +189,7 @@ async function pollQueue() {
     const now = new Date();
     await prisma.projectGenerationJob.updateMany({
       where: { status: 'RUNNING', leaseExpiresAt: { lte: now } },
-      data: { status: 'QUEUED', stage: 'Requeued after worker restart', progress: 0, leaseExpiresAt: null, startedAt: null }
+      data: { status: 'QUEUED', stage: 'Requeued after worker restart', progress: 0, workerId: null, leaseToken: null, leaseExpiresAt: null, startedAt: null }
     });
     const candidate = await prisma.projectGenerationJob.findFirst({ where: { status: 'QUEUED' }, orderBy: { createdAt: 'asc' }, select: { id: true } });
     if (candidate) await processJob(candidate.id);
