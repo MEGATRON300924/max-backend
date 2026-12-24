@@ -12,6 +12,7 @@ vi.mock('../lib/prisma.js', () => ({
 import { prisma } from '../lib/prisma.js';
 import {
   MAX_GUEST_VOICE_CHARACTERS_PER_SESSION,
+  MAX_GUEST_VOICE_REQUESTS_PER_SESSION,
   reserveGuestVoiceCharacters,
   releaseGuestVoiceCharacters
 } from './guest-voice-quota.service.js';
@@ -31,9 +32,10 @@ describe('guest voice quota', () => {
     expect(db.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         tokenHash: 'hashed-session-token',
-        voiceCharacterCount: { lte: MAX_GUEST_VOICE_CHARACTERS_PER_SESSION - 1200 }
+        voiceCharacterCount: { lte: MAX_GUEST_VOICE_CHARACTERS_PER_SESSION - 1200 },
+        voiceRequestCount: { lt: MAX_GUEST_VOICE_REQUESTS_PER_SESSION }
       }),
-      data: expect.objectContaining({ voiceCharacterCount: { increment: 1200 } })
+      data: expect.objectContaining({ voiceCharacterCount: { increment: 1200 }, voiceRequestCount: { increment: 1 } })
     }));
     expect(db.findUnique).not.toHaveBeenCalled();
   });
@@ -49,7 +51,8 @@ describe('guest voice quota', () => {
     db.updateMany.mockResolvedValue({ count: 0 });
     db.findUnique.mockResolvedValue({
       expiresAt: new Date(Date.now() + 60_000),
-      voiceCharacterCount: MAX_GUEST_VOICE_CHARACTERS_PER_SESSION - 50
+      voiceCharacterCount: MAX_GUEST_VOICE_CHARACTERS_PER_SESSION - 50,
+      voiceRequestCount: MAX_GUEST_VOICE_REQUESTS_PER_SESSION
     });
     const result = await reserveGuestVoiceCharacters('valid-session', 100);
     expect(result).toEqual({ status: 'limit', remainingCharacters: 50 });
@@ -60,7 +63,7 @@ describe('guest voice quota', () => {
     await releaseGuestVoiceCharacters('valid-session', 500);
     expect(db.updateMany).toHaveBeenCalledWith({
       where: { tokenHash: 'valid-session', voiceCharacterCount: { gte: 500 } },
-      data: { voiceCharacterCount: { decrement: 500 } }
+      data: { voiceCharacterCount: { decrement: 500 }, voiceRequestCount: { decrement: 1 } }
     });
   });
 });
