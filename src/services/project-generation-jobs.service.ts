@@ -14,10 +14,13 @@ type SourceFile = { path: string; content: string; sizeBytes: number };
 type GeneratedFile = { path: string; content: string; sizeBytes: number; mimeType: string };
 
 function normalizePath(value: string) {
-  const path = value.trim().replace(/\\\\/g, '/').replace(/^\\.\\//, '');
+  const path = value.trim()
+    .replaceAll(String.fromCharCode(92), '/')
+    .replace(/^\.\//, '');
   const parts = path.split('/');
+  const hasControlCharacter = (part: string) => Array.from(part).some(character => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127);
   if (!path || path.length > 240 || path.startsWith('/') || /^[a-z]:/i.test(path) ||
-      parts.some(part => !part || part === '.' || part === '..' || part.length > 100 || /[\\u0000-\\u001f<>:"|?*]/.test(part))) {
+      parts.some(part => !part || part === '.' || part === '..' || part.length > 100 || hasControlCharacter(part) || /[<>:"|?*]/.test(part))) {
     throw new Error('MAX returned an invalid project file path.');
   }
   return parts.join('/');
