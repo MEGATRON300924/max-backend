@@ -1953,6 +1953,8 @@ model ProjectGenerationJob {
   errorCode           String?                 @map("error_code") @db.VarChar(80)
   errorMessage        String?                 @map("error_message") @db.VarChar(500)
   usageIdempotencyKey String                  @map("usage_idempotency_key") @db.VarChar(160)
+  workerId            String?                 @map("worker_id") @db.VarChar(120)
+  leaseToken          String?                 @map("lease_token") @db.VarChar(128)
   leaseExpiresAt      DateTime?               @map("lease_expires_at")
   startedAt           DateTime?               @map("started_at")
   completedAt         DateTime?               @map("completed_at")
