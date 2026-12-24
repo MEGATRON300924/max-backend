@@ -2,6 +2,7 @@ import { prisma } from '../lib/prisma.js';
 import { logger } from '../config/logger.js';
 import { generateGeminiProjectContent, GeminiProjectGenerationError } from './project-generation.provider.js';
 import { releaseMaxCodeUsage } from './max-code-usage.service.js';
+import { z } from 'zod';
 
 const POLL_INTERVAL_MS = 1500;
 const JOB_LEASE_MS = 180_000;
@@ -79,11 +80,11 @@ async function processJob(jobId: string) {
     try { parsed = JSON.parse(generation.text); }
     catch { throw Object.assign(new Error('MAX returned an invalid project-file response. Please retry.'), { code: 'PROJECT_GENERATION_INVALID' }); }
 
-    const result = (await import('zod')).z.object({
-      summary: (await import('zod')).z.string().max(1200).optional().default('Project files updated.'),
-      files: (await import('zod')).z.array((await import('zod')).z.object({
-        path: (await import('zod')).z.string().min(1).max(240),
-        content: (await import('zod')).z.string().max(MAX_FILE_BYTES)
+    const result = z.object({
+      summary: z.string().max(1200).optional().default('Project files updated.'),
+      files: z.array(z.object({
+        path: z.string().min(1).max(240),
+        content: z.string().max(MAX_FILE_BYTES)
       })).min(1).max(30)
     }).parse(parsed);
 
