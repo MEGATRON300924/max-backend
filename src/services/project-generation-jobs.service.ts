@@ -140,8 +140,31 @@ async function processJob(jobId: string) {
         logger.warn({ event: 'project.generation.provider_attempt_failed', jobId: job.id, provider: attempt.provider, model: attempt.model, providerHttpStatus: attempt.httpStatus, providerCode: attempt.providerCode, providerStatus: attempt.providerStatus, retryDelayMs: attempt.retryDelayMs, outcome: attempt.outcome }, 'Project generation provider attempt failed');
       }
     }
-    const code = typeof error === 'object' && error && 'code' in error && typeof error.code === 'string' ? error.code : 'PROJECT_GENERATION_FAILED';
-    const message = error instanceof Error ? error.message.slice(0, 500) : 'MAX could not complete this project generation.';
+    let code = 'PROJECT_GENERATION_FAILED';
+    let message = "MAX couldn't complete this project task. Please try again.";
+    if (error instanceof GeminiProjectGenerationError) {
+      if (error.httpStatus === 429) {
+        code = 'AI_PROVIDER_OVERLOADED';
+        message = 'MAX is receiving more requests than usual right now. Please try again shortly.';
+      } else if (error.httpStatus === 503) {
+        code = 'AI_PROVIDER_UNAVAILABLE';
+        message = 'MAX is temporarily unavailable. Please try again shortly.';
+      } else if (error.httpStatus === 408 || error.httpStatus === 504) {
+        code = 'AI_RESPONSE_TIMEOUT';
+        message = 'This is taking longer than expected. Please try again.';
+      }
+    } else if (error instanceof Error && 'code' in error && typeof error.code === 'string') {
+      code = error.code;
+      const safeMessages: Record<string, string> = {
+        PROJECT_GENERATION_INVALID: 'MAX returned an invalid project-file response. Please retry.',
+        PROJECT_GENERATION_DUPLICATE_PATH: 'MAX returned duplicate project file paths. Please retry.',
+        PROJECT_FILE_TOO_LARGE: 'A generated file exceeded the project file size limit.',
+        PROJECT_FILE_LIMIT: 'A project can contain up to 100 files.',
+        PROJECT_SIZE_LIMIT: 'A project can contain up to 5 MB of source files.',
+        PROJECT_GENERATION_LEASE_EXPIRED: 'This task was interrupted while the service restarted. Please retry.'
+      };
+      message = safeMessages[code] || message;
+    }
     await prisma.projectGenerationJob.updateMany({
       where: { id: job.id, status: 'RUNNING' },
       data: { status: 'FAILED', stage: 'Project generation failed', errorCode: code, errorMessage: message, completedAt: new Date(), leaseExpiresAt: null }
