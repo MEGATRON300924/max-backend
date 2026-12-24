@@ -6,7 +6,7 @@ import { requireAuth } from '../middleware/auth.js';
 import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
-import { reserveMaxCodeUsage, releaseMaxCodeUsage, type MaxCodeUsageReservation } from '../services/max-code-usage.service.js';
+import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-usage.service.js';
 
 const router = Router();
 router.use(requireAuth);
