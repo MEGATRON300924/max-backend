@@ -68,7 +68,7 @@ export async function observeConversationInterest(userId: string, content: strin
     const conversationCount = new Set(mentions.map((item) => item.conversationId)).size;
     if (mentions.length < 4 || conversationCount < 3) continue;
 
-    const clubName = clubKey.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join(' ');
+    const clubName = clubKey.split('-').map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(' ');
     const confidence = Math.min(0.9, 0.6 + (mentions.length - 4) * 0.04);
     const expiresAt = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
 
