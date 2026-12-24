@@ -17,6 +17,7 @@ import { env } from '../config/env.js';
 import { createUserMessageWithinAllowance } from '../services/message-limits.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage, type MaxCodeUsageReservation } from '../services/max-code-usage.service.js';
 import { resolveModelProfile } from '../services/model-routing.service.js';
+import { observeConversationInterest } from '../services/interest-learning.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
 const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100) });
@@ -816,6 +817,8 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
       metadata: { clientPlatform: clientPlatformFromRequest(req) },
       selectIdOnly: true
     });
+    void observeConversationInterest(user.id, input.content).catch(() => undefined);
+
     if (input.attachmentIds.length) {
       await prisma.conversationAttachment.updateMany({
         where: { id: { in: input.attachmentIds }, userId: user.id, conversationId: conversation.id, messageId: null },
@@ -904,6 +907,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       metadata: messageMetadata,
       selectIdOnly: true
     });
+    void observeConversationInterest(user.id, input.content).catch(() => undefined);
+
     if (input.attachmentIds.length) {
       await prisma.conversationAttachment.updateMany({
         where: { id: { in: input.attachmentIds }, userId: user.id, conversationId: conversation.id, messageId: null },

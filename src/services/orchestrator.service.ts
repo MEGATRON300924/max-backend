@@ -246,7 +246,7 @@ function unavailableCapability(intent: string) {
 
 async function getContext(user: UserContext) {
   return prisma.memory.findMany({
-    where: { userId: user.id },
+    where: { userId: user.id, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
     orderBy: { updatedAt: 'desc' },
     take: 50,
     select: { type: true, key: true, value: true }
