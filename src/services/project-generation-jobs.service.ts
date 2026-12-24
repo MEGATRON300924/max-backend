@@ -169,7 +169,9 @@ async function processJob(jobId: string) {
       where: { id: job.id, status: 'RUNNING' },
       data: { status: 'FAILED', stage: 'Project generation failed', errorCode: code, errorMessage: message, completedAt: new Date(), leaseExpiresAt: null }
     });
-    await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
+    if (job.codingMode) {
+      await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
+    }
     logger.error({ event: 'project.generation.job_failed', jobId: job.id, workspaceId: job.workspaceId, errorCode: code, errorType: error instanceof Error ? error.name : typeof error }, 'Background project generation failed');
   }
 }
