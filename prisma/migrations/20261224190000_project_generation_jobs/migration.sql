@@ -15,6 +15,8 @@ CREATE TABLE "max_backend"."project_generation_jobs" (
   "error_code" VARCHAR(80),
   "error_message" VARCHAR(500),
   "usage_idempotency_key" VARCHAR(160) NOT NULL,
+  "worker_id" VARCHAR(120),
+  "lease_token" VARCHAR(128),
   "lease_expires_at" TIMESTAMP(3),
   "started_at" TIMESTAMP(3),
   "completed_at" TIMESTAMP(3),
