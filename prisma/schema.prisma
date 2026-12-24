@@ -1435,6 +1435,7 @@ model GuestChatSession {
   ipHash      String   @map("ip_hash") @db.VarChar(64)
   messageCount       Int      @default(0) @map("message_count")
   voiceCharacterCount Int     @default(0) @map("voice_character_count")
+  voiceRequestCount   Int     @default(0) @map("voice_request_count")
   createdAt          DateTime @default(now()) @map("created_at")
   lastSeenAt  DateTime @default(now()) @map("last_seen_at")
   expiresAt   DateTime @map("expires_at")
