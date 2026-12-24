@@ -168,11 +168,11 @@ async function processJob(jobId: string) {
       };
       message = safeMessages[code] || message;
     }
-    await prisma.projectGenerationJob.updateMany({
+    const failed = await prisma.projectGenerationJob.updateMany({
       where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING' },
       data: { status: 'FAILED', stage: 'Project generation failed', errorCode: code, errorMessage: message, completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null }
     });
-    if (job.codingMode) {
+    if (failed.count === 1 && job.codingMode) {
       await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
     }
     logger.error({ event: 'project.generation.job_failed', jobId: job.id, workspaceId: job.workspaceId, errorCode: code, errorType: error instanceof Error ? error.name : typeof error }, 'Background project generation failed');
