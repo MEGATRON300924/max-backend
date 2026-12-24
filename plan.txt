@@ -1524,3 +1524,5 @@ MAX CODE PRIORITY 2 — PROVIDER HEALTH TELEMETRY AND STREAM INTERRUPTION SAFETY
 
 - Added a second atomic per-session limit of 20 guest voice requests, in addition to the 6,000-character allowance and 3,000-character per-request limit. This prevents repeated one-character requests from bypassing a character-only quota.
 - Follow-up security item: signed-in `POST /voice/speak` is authenticated but does not yet have an explicit per-user character/request quota. It needs a deliberate plan-aware allowance before being called fully abuse-resistant. The guest endpoint is protected by the new session quota.
+
+- Provider configuration note: guest voice uses the same shared provider manager as signed-in voice. The Render service-level environment-variable listing includes ElevenLabs configuration keys; it does not show the self-hosted Kokoro engine URL/token. Linked environment-group values are not included in the listing, so fallback availability must be confirmed from the Render environment configuration before claiming Kokoro is active.
