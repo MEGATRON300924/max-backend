@@ -399,7 +399,21 @@ async function streamGemini(
   }
   if (!response?.body) {
     const failure = lastFailure ?? { status: 502, message: '' };
-    throw new ApiError(502, 'AI_PROVIDER_ERROR', providerErrorMessage(failure.status, failure.message, 'Gemini could not start the stream'));
+    const status = failure.status === 429 ? 429
+      : failure.status === 503 ? 503
+        : failure.status === 408 ? 408
+          : failure.status === 504 ? 504 : 502;
+    const code = status === 429 ? 'AI_PROVIDER_OVERLOADED'
+      : status === 503 ? 'AI_PROVIDER_UNAVAILABLE'
+        : status === 408 || status === 504 ? 'AI_RESPONSE_TIMEOUT' : 'AI_PROVIDER_ERROR';
+    const message = status === 429
+      ? 'MAX is receiving more requests than usual right now. Please try again shortly.'
+      : status === 503
+        ? 'MAX is temporarily unavailable. Please try again shortly.'
+        : status === 408 || status === 504
+          ? 'This is taking longer than expected. Please try again.'
+          : "MAX couldn't complete that response. Please try again.";
+    throw new ApiError(status, code, message);
   }
   logger.info({ event: 'ai.provider.stream_started', profile, provider: 'gemini', model: selectedModel, elapsedMs: Date.now() - requestStartedAt, fallbackUsed: credentials.findIndex(item => item.model === selectedModel) > 0 }, 'AI provider stream started');
   const reader = response.body.getReader();

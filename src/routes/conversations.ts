@@ -1006,8 +1006,31 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
   } catch (error) {
     if (maxCodeReservation) await releaseMaxCodeUsage(maxCodeReservation);
     if (res.headersSent) {
-      const code = error instanceof ApiError ? error.code : 'AI_STREAM_ERROR';
-      const message = error instanceof Error ? error.message : 'The AI response failed';
+      const candidate = error as { status?: unknown; statusCode?: unknown; httpStatus?: unknown; code?: unknown };
+      const providerStatus = [candidate?.httpStatus, candidate?.statusCode, candidate?.status]
+        .find(value => typeof value === 'number' && value >= 400 && value <= 599);
+      let code = 'AI_RESPONSE_FAILED';
+      let message = "MAX couldn't complete that response. Please try again.";
+      if (error instanceof ApiError) {
+        code = error.code;
+        message = error.message;
+      } else if (providerStatus === 429) {
+        code = 'AI_PROVIDER_OVERLOADED';
+        message = 'MAX is receiving more requests than usual right now. Please try again shortly.';
+      } else if (providerStatus === 408 || providerStatus === 504) {
+        code = 'AI_RESPONSE_TIMEOUT';
+        message = 'This is taking longer than expected. Please try again.';
+      } else if (providerStatus === 503) {
+        code = 'AI_PROVIDER_UNAVAILABLE';
+        message = 'MAX is temporarily unavailable. Please try again shortly.';
+      }
+      logger.error({
+        event: 'conversation.stream.generation_failed',
+        correlationId: res.locals.correlationId,
+        errorType: error instanceof Error ? error.name : typeof error,
+        providerStatus: typeof providerStatus === 'number' ? providerStatus : undefined,
+        providerCode: typeof candidate?.code === 'string' ? candidate.code.slice(0, 64) : undefined
+      }, 'MAX conversation stream failed');
       res.write(`event: response_error\ndata: ${JSON.stringify({ code, message })}\n\n`);
       res.end();
       return;
