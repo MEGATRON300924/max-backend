@@ -233,6 +233,7 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     }
 
     if (input.codingMode) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
+    await touchWorkspace(projectId);
     const job = await prisma.projectGenerationJob.create({
       data: {
         workspaceId: projectId,
@@ -246,7 +247,6 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
       },
       select: { id: true, workspaceId: true, status: true, codingMode: true, progress: true, stage: true, createdAt: true }
     });
-    await touchWorkspace(projectId);
     res.status(202).json({ data: job, message: 'Your project task is running in the background.' });
   } catch (error) {
     if (maxCodeReservation) await releaseMaxCodeUsage(maxCodeReservation);
