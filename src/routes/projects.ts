@@ -215,6 +215,12 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     const projectId = projectIdSchema.parse(req.params.projectId);
     await getWorkspaceForUser(projectId, user.id);
 
+    const activeProjectJobs = await prisma.projectGenerationJob.count({
+      where: { workspaceId: projectId, userId: user.id, status: { in: ['QUEUED', 'RUNNING'] } }
+    });
+    if (activeProjectJobs > 0) {
+      throw new ApiError(409, 'PROJECT_GENERATION_ALREADY_RUNNING', 'A task is already running in this project. You can continue chatting in another conversation while it finishes.');
+    }
     const activeJobs = await prisma.projectGenerationJob.count({
       where: { userId: user.id, status: { in: ['QUEUED', 'RUNNING'] } }
     });
