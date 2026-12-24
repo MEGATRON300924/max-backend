@@ -138,7 +138,8 @@ guestChatRouter.post('/messages', async (req, res, next) => {
     res.json({ data: {
       message: { role: 'model', content: generated.text, provider: generated.provider, model: generated.model, ...(generated.blocks?.length ? { blocks: generated.blocks } : {}) },
       messageCount: session?.messageCount ?? 0,
-      remainingMessages: Math.max(0, MAX_MESSAGES_PER_SESSION - (session?.messageCount ?? MAX_MESSAGES_PER_SESSION))
+      remainingMessages: Math.max(0, MAX_MESSAGES_PER_SESSION - (session?.messageCount ?? MAX_MESSAGES_PER_SESSION)),
+      expiresAt: renewedExpiresAt.toISOString()
     } });
   } catch (error) {
     if (reserved && tokenHash) {
