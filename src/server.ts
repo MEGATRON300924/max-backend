@@ -6,6 +6,7 @@ import { flushDiagnosticsTelemetry } from './services/diagnostics-telemetry.serv
 import { registerDiscordCommands } from './routes/discord.js';
 import { removeExpiredCloudFiles } from './services/cloud.service.js';
 import { startDiscordGateway, stopDiscordGateway } from './services/discord.gateway.js';
+import { startProjectGenerationWorker, stopProjectGenerationWorker } from './services/project-generation-jobs.service.js';
 
 const PROJECT_WORKSPACE_CLEANUP_INTERVAL_MS = 15 * 60 * 1000;
 const SIMULATOR_CONVERSATION_CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
@@ -50,6 +51,7 @@ cloudFileCleanup.unref();
 
 const server = app.listen(env.PORT, () => {
   logger.info({ port: env.PORT, environment: env.NODE_ENV }, 'MAX backend started');
+  startProjectGenerationWorker();
   startDiscordGateway();
   void registerDiscordCommands().catch((error) => {
     logger.error({ errorType: error instanceof Error ? error.name : typeof error, errorMessage: error instanceof Error ? error.message.slice(0, 700) : 'Unknown error' }, 'Discord command registration failed');
@@ -70,6 +72,7 @@ process.on('unhandledRejection', (reason) => {
 
 const shutdown = async (signal: string) => {
   logger.info({ signal }, 'Shutdown requested');
+  stopProjectGenerationWorker();
   clearInterval(projectWorkspaceCleanup);
   clearInterval(simulatorConversationCleanup);
   clearInterval(cloudFileCleanup);

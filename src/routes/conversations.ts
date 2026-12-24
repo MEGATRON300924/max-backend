@@ -752,7 +752,11 @@ conversationsRouter.post('/:id/messages/record', async (req: AuthenticatedReques
             ? savedMessage.metadata as Record<string, unknown> : {};
           savedMessage = await tx.message.update({
             where: { id: savedMessage.id },
-            data: { metadata: jsonMetadata({ ...existingMetadata, ...(message.metadata || {}), clientMessageId: message.id, source: 'MAX Chat', clientPlatform }) },
+            data: {
+              content: message.content,
+              provider: message.provider || savedMessage.provider,
+              metadata: jsonMetadata({ ...existingMetadata, ...(message.metadata || {}), clientMessageId: message.id, source: 'MAX Chat', clientPlatform })
+            },
             include: { attachments: true }
           });
         }
