@@ -7,6 +7,7 @@ import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { logger } from '../config/logger.js';
 import { generateGeminiProjectContent, GeminiProjectGenerationError } from '../services/project-generation.provider.js';
+import { reserveMaxCodeUsage, releaseMaxCodeUsage, type MaxCodeUsageReservation } from '../services/max-code-usage.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -205,11 +206,20 @@ router.delete('/:projectId/files/:fileId', async (req: AuthenticatedRequest, res
 
 
 router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next) => {
+  let maxCodeReservation: MaxCodeUsageReservation | null = null;
   try {
-    const input = z.object({ prompt: z.string().trim().min(1).max(8000) }).parse(req.body);
+    const input = z.object({
+      prompt: z.string().trim().min(1).max(8000),
+      codingMode: z.boolean().optional().default(false)
+    }).parse(req.body);
     const user = await getUser(req);
     const projectId = projectIdSchema.parse(req.params.projectId);
     await getWorkspaceForUser(projectId, user.id);
+    // MAX Auth is the authority for entitlement and monthly usage. Reserve
+    // before calling the model so direct API calls cannot bypass MAX Code limits.
+    if (input.codingMode) {
+      maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
+    }
     const existingFiles = await prisma.projectFile.findMany({
       where: { workspaceId: projectId },
       orderBy: { path: 'asc' },
@@ -223,6 +233,9 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     }
 
     const systemInstruction = [
+      input.codingMode
+        ? 'MAX CODE MODE IS ENABLED for this request. Act as MAX Code, the dedicated software engineering agent: plan the implementation, produce complete and coherent project files, handle multi-file requirements carefully, and prioritize working code over a short conversational answer.'
+        : 'MAX Code mode is not enabled. Handle this as a standard project-generation request.',
       'You are MAX Project Builder, an experienced software engineer modifying a user-owned project. Identify the requested platform and never force a website scaffold when the user asks for an Android or native application.',
       'Return exactly one JSON object with fields summary and files. files must be an array of objects with path and complete content strings.',
       'Only return files that should be created or fully replaced for this request. Do not return diffs, patches, Markdown fences, or explanations outside JSON.',
@@ -273,6 +286,7 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
       correlationId: res.locals.correlationId,
       provider: generation.provider,
       model: generation.model,
+      codingMode: input.codingMode,
       attempts: generation.attempts.length,
       providerAttempts: generation.attempts
     }, 'Gemini project generation completed');
@@ -321,12 +335,16 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     res.json({
       data: {
         projectId,
+        codingMode: input.codingMode,
         summary: result.summary,
         files: saved.map(file => ({ id: file.id, path: file.path, mimeType: file.mimeType, sizeBytes: file.sizeBytes, updatedAt: file.updatedAt }))
       },
       retentionHours: RETENTION_HOURS
     });
-  } catch (error) { next(error); }
+  } catch (error) {
+    if (maxCodeReservation) await releaseMaxCodeUsage(maxCodeReservation);
+    next(error);
+  }
 });
 
 router.delete('/:projectId', async (req: AuthenticatedRequest, res, next) => {
