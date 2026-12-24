@@ -39,6 +39,21 @@ router.get('/context', async (req: AuthenticatedRequest, res, next) => {
   } catch (error) { next(error); }
 });
 
+router.patch('/profile', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = z.object({
+      interests: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+      preferences: z.record(z.string(), z.unknown()).optional()
+    }).strict().parse(req.body);
+    const profile = await maxAuthService.request(userId(req), '/personalization', {
+      method: 'PATCH',
+      body: input
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { profile } });
+  } catch (error) { next(error); }
+});
+
 router.get('/connected-accounts', async (req: AuthenticatedRequest, res, next) => {
   try { res.json({ data: await maxAuthService.connectedAccounts(userId(req)) }); }
   catch (error) { next(error); }
