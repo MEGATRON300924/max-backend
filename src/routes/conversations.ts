@@ -1031,7 +1031,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
         providerStatus: typeof providerStatus === 'number' ? providerStatus : undefined,
         providerCode: typeof candidate?.code === 'string' ? candidate.code.slice(0, 64) : undefined
       }, 'MAX conversation stream failed');
-      res.write(`event: response_error\\ndata: ${JSON.stringify({ code, message })}\\n\\n`);
+      res.write(`event: response_error\ndata: ${JSON.stringify({ code, message })}\n\n`);
       res.end();
       return;
     }
