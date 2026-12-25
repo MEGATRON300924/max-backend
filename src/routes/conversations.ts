@@ -467,7 +467,7 @@ conversationsRouter.get('/', async (req: AuthenticatedRequest, res, next) => {
     const conversations = await prisma.conversation.findMany({
       where: { userId: user.id },
       orderBy: { updatedAt: 'desc' },
-      select: { id: true, title: true, status: true, createdAt: true, updatedAt: true }
+      select: { id: true, title: true, titleManuallySet: true, status: true, createdAt: true, updatedAt: true }
     });
     res.json({ data: conversations });
   } catch (error) {
