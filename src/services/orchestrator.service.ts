@@ -733,7 +733,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
 
 export async function orchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext?: string, options: { codingMode?: boolean; studentMode?: boolean; richBlocks?: boolean } = {}): Promise<OrchestrationResult> {
   if (!options.richBlocks) return runOrchestrate(user, conversationId, turns, latestContent, additionalSystemContext, options, false);
-  const rich = await resolveRichBlocks(latestContent);
+  const rich = await resolveRichBlocks(latestContent, undefined, user.timezone || 'UTC');
   if (rich.directText) return directRichResult(rich);
   const result = await runOrchestrate(user, conversationId, turns, latestContent, joinContext(additionalSystemContext, rich.context), options, true);
   return rich.blocks.length ? { ...result, blocks: rich.blocks } : result;
@@ -924,7 +924,7 @@ export async function orchestrateStream(
 ): Promise<OrchestrationResult> {
   const explicitConnection = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnection) return runOrchestrateStream(user, conversationId, turns, latestContent, onText, onActivity, additionalSystemContext, options);
-  const rich = await resolveRichBlocks(latestContent, label => onActivity?.({ kind: 'working', label, status: 'running' }));
+  const rich = await resolveRichBlocks(latestContent, label => onActivity?.({ kind: 'working', label, status: 'running' }), user.timezone || 'UTC');
   if (rich.blocks.length) options.onBlocks?.(rich.blocks);
   if (rich.directText) {
     onText(rich.directText);
