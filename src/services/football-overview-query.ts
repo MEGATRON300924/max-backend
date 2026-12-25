@@ -202,6 +202,11 @@ const aliases: Record<string, string> = {
 };
 const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 export type FootballOverviewQuery = { club?: string; league?: string; news: boolean };
+const canonicalClubNames: Record<string, string> = {
+  'afc-bournemouth': 'AFC Bournemouth',
+  'brighton-and-hove-albion': 'Brighton & Hove Albion',
+  'tottenham-hotspur': 'Tottenham Hotspur'
+};
 const leagues: Array<[string, RegExp]> = [
   ['Premier League', /\b(?:english )?premier league\b/i],
   ['UEFA Champions League', /\b(?:uefa )?champions league\b/i],
@@ -224,6 +229,6 @@ export function detectFootballOverview(prompt: string): FootballOverviewQuery | 
   const match = [...candidates.entries()].filter(([key]) => key && text.includes(' ' + key + ' ')).sort((a,b) => b[0].length - a[0].length)[0];
   const league = leagues.find(([, pattern]) => pattern.test(raw))?.[0];
   if (!match && !league) return null;
-  const club = match ? ONBOARDING_CLUBS.find(([slug]) => slug === match[1])?.[1].replace(/\s*\([^)]*\)/g, '') : undefined;
+  const club = match ? (canonicalClubNames[match[1]] || ONBOARDING_CLUBS.find(([slug]) => slug === match[1])?.[1].replace(/\s*\([^)]*\)/g, '')) : undefined;
   return { ...(club ? { club } : {}), ...(league ? { league } : {}), news: /\bnews\b/i.test(raw) };
 }
