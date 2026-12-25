@@ -67,7 +67,7 @@ export function buildSchoolInvitationEmail(input: Pick<SchoolInvitationEmailInpu
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid #e5eaf2;border-radius:18px;overflow:hidden;">
         <tr><td style="padding:28px 32px 22px;border-bottom:1px solid #edf0f5;">
           <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-            <td width="48" height="48" align="center" valign="middle" style="width:48px;height:48px;background:#1459d9;border-radius:13px;color:#ffffff;font-size:27px;font-weight:800;letter-spacing:-2px;">M</td>
+            <td width="48" height="48" align="center" valign="middle" style="width:48px;height:48px;background:#1459d9;border-radius:13px;color:#ffffff;font-size:27px;font-weight:800;letter-spacing:-2px;"><img src="https://schools.max-ai.name.ng/building-icon.svg" alt="M" width="34" height="34" style="display:block;border:0;outline:none;color:#ffffff;font-weight:800;" /></td>
             <td style="padding-left:12px;"><div style="font-size:17px;font-weight:800;letter-spacing:.2px;color:#111827;">MAX AI</div><div style="font-size:11px;font-weight:700;letter-spacing:1.6px;color:#55708f;text-transform:uppercase;">FOR SCHOOLS</div></td>
           </tr></table>
         </td></tr>
