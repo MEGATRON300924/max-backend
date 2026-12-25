@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFootballContext, buildProfileBlock, detectFootballQuery, hasDisambiguatingWebEvidence, stripBlockMarkers, stripLegacyContext, toBlockImage } from './rich-blocks.service.js';
+import { buildFootballContext, buildProfileBlock, detectFootballQuery, hasDisambiguatingWebEvidence, hasExactWikipediaFallback, stripBlockMarkers, stripLegacyContext, toBlockImage } from './rich-blocks.service.js';
 import { NO_INFO_SUMMARY } from './identity-research.service.js';
 
 describe('football query detection', () => {
@@ -84,6 +84,18 @@ describe('public-web identity disambiguation', () => {
   });
   it('rejects limited-confidence research', () => {
     expect(hasDisambiguatingWebEvidence({ ...base, confidence: 'limited' })).toBe(false);
+  });
+  it('accepts an exact canonical Wikipedia article as the emergency fallback', () => {
+    const wikipedia = {
+      ...base, displayName: 'Elon Musk', subject: 'elon musk', facts: [],
+      summary: 'Elon Musk is an entrepreneur and businessperson.',
+      sources: [{ title: 'Elon Musk - Wikipedia', url: 'https://en.wikipedia.org/wiki/Elon_Musk', host: 'en.wikipedia.org' }]
+    };
+    expect(hasExactWikipediaFallback(wikipedia, 'elon musk')).toBe(true);
+    expect(hasExactWikipediaFallback(wikipedia, 'Elon Musk Jr.')).toBe(false);
+  });
+  it('does not accept a non-Wikipedia single source as the emergency fallback', () => {
+    expect(hasExactWikipediaFallback({ ...base, sources: [base.sources[0]!] }, 'Jordan Smith')).toBe(false);
   });
 });
 
