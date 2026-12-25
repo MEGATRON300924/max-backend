@@ -404,7 +404,8 @@ export function summarizeFootballMatches(matches: ReturnType<typeof normalizePit
   };
   return {
     subject, lastResult: played.at(-1) || null, nextFixture: upcoming[0] || null,
-    fixtures: upcoming.filter(inWeek), results: played.filter(inWeek).reverse(), table: []
+    fixtures: sorted.filter(m => (m.status === 'upcoming' || m.status === 'live') && inWeek(m)),
+    results: played.filter(inWeek).length ? played.filter(inWeek).reverse() : played.slice(-5).reverse(), table: []
   };
 }
 
@@ -468,5 +469,6 @@ export async function getFootballOverview(input: { club?: string; league?: strin
   }
   const overview = summarizeFootballMatches(matches, subject, timezone);
   overview.table = table;
+  if (input.club) { overview.fixtures = []; overview.results = []; }
   return overview;
 }
