@@ -585,13 +585,26 @@ conversationsRouter.post('/:id/title/generate', async (req: AuthenticatedRequest
       res.json({ data: { title: latestTitle, generated: false } });
       return;
     }
-    await prisma.$transaction([
-      prisma.conversation.update({ where: { id: conversationId }, data: { title, updatedAt: new Date() } }),
-      prisma.message.update({
+    const committed = await prisma.$transaction(async tx => {
+      const updated = await tx.conversation.updateMany({
+        where: { id: conversationId, userId: user.id, titleManuallySet: false, title: latestConversation?.title ?? null },
+        data: { title, updatedAt: new Date() }
+      });
+      if (updated.count !== 1) return false;
+      await tx.message.update({
         where: { id: firstAssistant.id },
         data: { metadata: jsonMetadata({ ...metadata, aiTitleGenerated: true }) }
-      })
-    ]);
+      });
+      return true;
+    });
+    if (!committed) {
+      const current = await prisma.conversation.findFirst({
+        where: { id: conversationId, userId: user.id },
+        select: { title: true }
+      });
+      res.json({ data: { title: current?.title || input.expectedTitle, generated: false } });
+      return;
+    }
     res.json({ data: { title, generated: true } });
   } catch (error) {
     next(error);
