@@ -1034,7 +1034,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
         assignmentContext
       ].filter(Boolean).join('\n\n'),
       {
-        codingMode: input.codingMode,
+        codingMode,
         studentMode,
         onBlocks: (blocks) => { for (const block of blocks) res.write(`event: rich_block\ndata: ${JSON.stringify(block)}\n\n`); }
       }
