@@ -224,6 +224,40 @@ router.patch('/:schoolId/members/:membershipId', async (req: AuthenticatedReques
   } catch (error) { next(error); }
 });
 
+router.patch('/:schoolId/members/:membershipId/role', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const membershipId = idSchema.parse(req.params.membershipId);
+    const actorSubject = principalSubject(req);
+    const actor = await requireSchoolMembership(schoolId, actorSubject, ['OWNER', 'ADMIN']);
+    const input = z.object({ role: z.enum(['ADMIN', 'TEACHER', 'STUDENT', 'STAFF', 'PARENT']) }).strict().parse(req.body);
+    const target = await prisma.schoolMembership.findFirst({
+      where: { id: membershipId, schoolId, status: 'ACTIVE' },
+      select: { id: true, role: true }
+    });
+    if (!target || target.role === 'OWNER') throw new ApiError(404, 'MANAGEABLE_MEMBER_NOT_FOUND', 'This active school member cannot be changed.');
+    if (actor.role !== 'OWNER' && (target.role === 'ADMIN' || input.role === 'ADMIN')) {
+      throw new ApiError(403, 'OWNER_PERMISSION_REQUIRED', 'Only the school owner can change administrator access.');
+    }
+    if (target.role === input.role) return res.json({ data: { membershipId, role: target.role } });
+    await prisma.$transaction(async (tx) => {
+      await tx.schoolMembership.update({ where: { id: membershipId }, data: { role: input.role } });
+      if (input.role === 'STUDENT') {
+        await tx.studentProfile.upsert({ where: { membershipId }, create: { membershipId }, update: {} });
+      } else if (target.role === 'STUDENT') {
+        await tx.studentProfile.updateMany({ where: { membershipId }, data: { classroomId: null } });
+      }
+      await tx.schoolAuditEvent.create({
+        data: {
+          id: randomUUID(), schoolId, actorSubject, action: 'member.role_changed', targetMembershipId: membershipId,
+          metadata: { previousRole: target.role, role: input.role }
+        }
+      });
+    });
+    res.json({ data: { membershipId, role: input.role } });
+  } catch (error) { next(error); }
+});
+
 router.get('/:schoolId/invitations', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
