@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { maxAuthService } from '../services/max-auth.service.js';
-import { getPersonalizationContext } from '../services/personalization.service.js';
+import { getMaxAuthPersonalizationSnapshot, getPersonalizationContext } from '../services/personalization.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -16,7 +16,7 @@ function userId(req: AuthenticatedRequest) {
 router.get('/', async (req: AuthenticatedRequest, res, next) => {
   try {
     const id = userId(req);
-    const snapshot = await maxAuthService.personalization(id);
+    const snapshot = await getMaxAuthPersonalizationSnapshot(id);
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       data: {
