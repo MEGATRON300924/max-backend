@@ -90,21 +90,22 @@ function normalizeSearchResults(items: SearchResult[], maxResults: number) {
 async function searchTavily(query: string, maxResults: number) {
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + env.TAVILY_API_KEY },
     signal: AbortSignal.timeout(env.WEB_SEARCH_TIMEOUT_MS),
     body: JSON.stringify({
-      api_key: env.TAVILY_API_KEY,
       query,
       search_depth: 'basic',
-      topic: 'general',
+      topic: /\\b(news|latest|recent|today|current)\\b/i.test(query) ? 'news' : 'general',
       max_results: maxResults,
       include_answer: true,
       include_raw_content: false,
-      include_images: false
+      include_images: false,
+      include_usage: true
     })
   });
   if (!response.ok) throw new Error('Tavily HTTP ' + response.status);
-  const payload = await response.json() as { answer?: string; results?: SearchResult[] };
+  const payload = await response.json() as { answer?: string; results?: SearchResult[]; usage?: { credits?: number } };
+  logger.info({ event: 'web_search.provider_succeeded', provider: 'tavily', credits: payload.usage?.credits, results: payload.results?.length || 0 }, 'Web search completed');
   const normalized = normalizeSearchResults(payload.results || [], maxResults);
   const text = [String(payload.answer || '').trim(), normalized.text].filter(Boolean).join('\n\n');
   if (!text && !normalized.citations.length) throw new Error('Tavily returned no usable results');
@@ -124,7 +125,8 @@ async function searchExa(query: string, maxResults: number) {
     })
   });
   if (!response.ok) throw new Error('Exa HTTP ' + response.status);
-  const payload = await response.json() as { results?: SearchResult[] };
+  const payload = await response.json() as { results?: SearchResult[]; costDollars?: unknown; usage?: unknown };
+  logger.info({ event: 'web_search.provider_succeeded', provider: 'exa', usage: payload.usage || payload.costDollars, results: payload.results?.length || 0 }, 'Web search completed');
   const normalized = normalizeSearchResults(payload.results || [], maxResults);
   if (!normalized.text && !normalized.citations.length) throw new Error('Exa returned no usable results');
   return normalized;
