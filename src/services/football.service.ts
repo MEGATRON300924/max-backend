@@ -420,10 +420,9 @@ export async function getFootballOverview(input: { club?: string; league?: strin
       // Bounded window; never infer a fixture outside the provider's returned data.
       const offsets = Array.from({ length: 29 }, (_, i) => i - 14);
       const days: PitchMatch[][] = [];
-      for (let i = 0; i < offsets.length; i += 5) {
-        const batch = await Promise.allSettled(offsets.slice(i, i + 5).map(offset => pitchDateMatches(utcDateOffset(offset))));
-        for (const result of batch) if (result.status === 'fulfilled') days.push(result.value);
-      }
+      const batch = await Promise.allSettled(offsets.map(offset => pitchDateMatches(utcDateOffset(offset))));
+      for (const result of batch) if (result.status === 'fulfilled') days.push(result.value);
+      if (!days.length) throw new Error('Football feed unavailable');
       const seen = new Set<string>();
       matches = days.flat().filter(m => {
         if (!m.id || seen.has(m.id)) return false;
