@@ -338,3 +338,137 @@ export async function getFootballMatch(homeName: string, awayName: string, fixtu
   const numericFixtureId = typeof fixtureId === 'number' ? fixtureId : fixtureId ? Number(fixtureId) : undefined;
   return getApiFootballMatch(homeName, awayName, numericFixtureId);
 }
+
+
+// Overview requests are resolved from the football feed, independently of web search.
+export type FootballOverview = {
+  subject: string;
+  lastResult: ReturnType<typeof normalizePitchMatch> | null;
+  nextFixture: ReturnType<typeof normalizePitchMatch> | null;
+  fixtures: ReturnType<typeof normalizePitchMatch>[];
+  results: ReturnType<typeof normalizePitchMatch>[];
+  table: Array<{ rank: number; team: string; points: number }>;
+};
+
+export function footballWeekBounds(timezone: string, now = new Date()): { start: string; end: string } {
+  let parts: Intl.DateTimeFormatPart[];
+  try {
+    parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  } catch {
+    parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now);
+  }
+  const part = (type: string) => Number(parts.find(p => p.type === type)?.value);
+  const date = new Date(Date.UTC(part('year'), part('month') - 1, part('day')));
+  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() + 6) % 7);
+  const start = date.toISOString().slice(0, 10);
+  date.setUTCDate(date.getUTCDate() + 7);
+  return { start, end: date.toISOString().slice(0, 10) };
+}
+
+function localDate(timestamp: number, timezone: string): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: timezone || 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(timestamp));
+    const part = (type: string) => parts.find(p => p.type === type)?.value || '';
+    return [part('year'), part('month'), part('day')].join('-');
+  } catch { return new Date(timestamp).toISOString().slice(0, 10); }
+}
+
+type PitchLeague = { id: string; name: string; country?: string | { name?: string } };
+async function pitchLeagueMatches(name: string): Promise<PitchMatch[]> {
+  const key = 'pitch:league-matches:' + name;
+  const existing = cached<PitchMatch[]>(key);
+  if (existing) return existing;
+  const catalogue = await pitchGet<{ leagues: PitchLeague[] } | PitchLeague[]>('/leagues');
+  const leagues = Array.isArray(catalogue) ? catalogue : catalogue?.leagues || [];
+  const league = leagues.find(item => {
+    const country = typeof item.country === 'string' ? item.country : item.country?.name;
+    return normalizeName(item.name) === normalizeName(name) &&
+      (name !== 'Premier League' || /england|english/i.test(country || ''));
+  });
+  if (!league?.id || !/^l_[A-Za-z0-9]{6}$/.test(league.id)) return [];
+  const data = await pitchGet<{ matches: PitchMatch[] }>('/leagues/' + encodeURIComponent(league.id) + '/matches?status=all');
+  const matches = Array.isArray(data?.matches) ? data.matches : [];
+  store(key, matches, 5 * 60_000);
+  return matches;
+}
+
+export function summarizeFootballMatches(matches: ReturnType<typeof normalizePitchMatch>[], subject: string, timezone: string): FootballOverview {
+  const now = Date.now();
+  const week = footballWeekBounds(timezone);
+  const sorted = matches.filter(m => m.id && m.kickoffAt > 0).sort((a, b) => a.kickoffAt - b.kickoffAt);
+  const played = sorted.filter(m => m.status === 'full_time' && m.kickoffAt <= now);
+  const upcoming = sorted.filter(m => m.status === 'upcoming' && m.kickoffAt >= now);
+  const inWeek = (m: typeof sorted[number]) => {
+    const day = localDate(m.kickoffAt, timezone);
+    return day >= week.start && day < week.end;
+  };
+  return {
+    subject, lastResult: played.at(-1) || null, nextFixture: upcoming[0] || null,
+    fixtures: sorted.filter(m => (m.status === 'upcoming' || m.status === 'live') && inWeek(m)),
+    results: played.filter(inWeek).length ? played.filter(inWeek).reverse() : played.slice(-5).reverse(), table: []
+  };
+}
+
+export async function getFootballOverview(input: { club?: string; league?: string; timezone?: string }): Promise<FootballOverview> {
+  const timezone = input.timezone || 'UTC';
+  const subject = input.club || input.league || '';
+  const provider = env.FOOTBALL_DATA_PROVIDER || (configuredPitchApiKey() ? 'pitchapi' : 'api-football');
+  let matches: ReturnType<typeof normalizePitchMatch>[] = [];
+  let table: FootballOverview['table'] = [];
+  if (provider === 'pitchapi') {
+    if (input.club) {
+      // The date catalogue includes domestic cups and continental matches as well as league games.
+      // Bounded window; never infer a fixture outside the provider's returned data.
+      const offsets = Array.from({ length: 29 }, (_, i) => i - 14);
+      const days: PitchMatch[][] = [];
+      const batch = await Promise.allSettled(offsets.map(offset => pitchDateMatches(utcDateOffset(offset))));
+      for (const result of batch) if (result.status === 'fulfilled') days.push(result.value);
+      if (!days.length) throw new Error('Football feed unavailable');
+      const seen = new Set<string>();
+      matches = days.flat().filter(m => {
+        if (!m.id || seen.has(m.id)) return false;
+        seen.add(m.id);
+        return pitchTeamMatches(m.home_team?.name || '', input.club!) || pitchTeamMatches(m.away_team?.name || '', input.club!);
+      }).map(m => normalizePitchMatch(m));
+    } else if (input.league) {
+      matches = (await pitchLeagueMatches(input.league)).map(m => normalizePitchMatch(m));
+    }
+    // PitchAPI's documented league endpoint does not provide standings.
+  } else {
+    const team = input.club ? await resolveTeam(input.club) : null;
+    let leagueId: number | undefined;
+    let season: number | undefined;
+    if (input.league || team) {
+      const leagueName = input.league || 'Premier League';
+      const leagues = await providerGet('leagues', { search: leagueName, ...(leagueName === 'Premier League' ? { country: 'England' } : {}) });
+      const league = leagues.find(l => normalizeName(String(l.league?.name || '')) === normalizeName(leagueName));
+      leagueId = Number(league?.league?.id) || undefined;
+      const current = Array.isArray(league?.seasons) ? league.seasons.find((s: JsonRecord) => s.current) : undefined;
+      season = Number(current?.year) || undefined;
+    }
+    if (team) {
+      const [last, next] = await Promise.all([
+        providerGet('fixtures', { team: team.id, last: 1, timezone: 'UTC' }),
+        providerGet('fixtures', { team: team.id, next: 1, timezone: 'UTC' })
+      ]);
+      matches = [...last, ...next].map(m => normalizeFixture(m, [])) as unknown as typeof matches;
+    } else if (leagueId && season) {
+      const week = footballWeekBounds(timezone);
+      const fixtures = await providerGet('fixtures', { league: leagueId, season, from: week.start, to: week.end, timezone: 'UTC' });
+      matches = fixtures.map(m => normalizeFixture(m, [])) as unknown as typeof matches;
+    }
+    if (leagueId && season) {
+      try {
+        const standings = await providerGet('standings', { league: leagueId, season });
+        const rows = standings[0]?.league?.standings?.[0];
+        if (Array.isArray(rows)) table = rows.filter((r: JsonRecord) => !team || Number(r.team?.id) === team.id)
+          .filter((r: JsonRecord) => typeof r.rank === 'number' && typeof r.points === 'number' && r.team?.name)
+          .map((r: JsonRecord) => ({ rank: r.rank, team: String(r.team.name), points: r.points }));
+      } catch { /* Standings are optional; keep fixtures. */ }
+    }
+  }
+  const overview = summarizeFootballMatches(matches, subject, timezone);
+  overview.table = table;
+  if (input.club) { overview.fixtures = []; overview.results = []; }
+  return overview;
+}
