@@ -953,7 +953,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     const attachments = input.attachmentIds.length
       ? await prisma.conversationAttachment.findMany({
           where: { id: { in: input.attachmentIds }, userId: user.id, conversationId: conversation.id, messageId: null },
-          select: { id: true, mimeType: true }
+          select: { id: true, mimeType: true, originalName: true }
         })
       : [];
     if (attachments.length !== input.attachmentIds.length
@@ -970,7 +970,9 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     if (ownedCloudFiles.length !== input.cloudFiles.length) {
       throw new ApiError(404, 'CLOUD_FILE_NOT_FOUND', 'One or more attached MAX Cloud files do not belong to this account.');
     }
-    if (input.codingMode && !user.isSimulator) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
+    const codingFileNames = [...attachments.map(attachment => attachment.originalName), ...input.cloudFiles.map(file => file.name)];
+    const codingMode = input.codingMode && isCodingIntent(input.content, codingFileNames);
+    if (codingMode && !user.isSimulator) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
     const messageMetadata = {
       clientPlatform: clientPlatformFromRequest(req),
       ...(input.imageContext ? { visionContext: input.imageContext } : {}),
@@ -1004,7 +1006,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     ]);
 
     const schoolContext = await resolveSchoolChatContext(req, input.schoolId);
-    const modelProfile = await resolveModelProfile(user, input.schoolId ?? req.header('x-max-school-id'), input.codingMode);
+    const modelProfile = await resolveModelProfile(user, input.schoolId ?? req.header('x-max-school-id'), codingMode);
     const studentMode = modelProfile === 'student';
 
     res.status(200);
