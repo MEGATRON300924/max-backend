@@ -491,28 +491,10 @@ conversationsRouter.patch('/:id', async (req: AuthenticatedRequest, res, next) =
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     await getConversationForUser(conversationId, user.id);
-    const conversation = await prisma.$transaction(async tx => {
-      const updated = await tx.conversation.update({
-        where: { id: conversationId },
-        data: { title: input.title, updatedAt: new Date() },
-        select: { id: true, title: true, status: true, createdAt: true, updatedAt: true }
-      });
-      if (input.source === 'manual') {
-        const firstUserMessage = await tx.message.findFirst({
-          where: { conversationId, role: 'USER' },
-          orderBy: { createdAt: 'asc' },
-          select: { id: true, metadata: true }
-        });
-        if (firstUserMessage) {
-          const metadata = firstUserMessage.metadata && typeof firstUserMessage.metadata === 'object' && !Array.isArray(firstUserMessage.metadata)
-            ? firstUserMessage.metadata as Record<string, unknown> : {};
-          await tx.message.update({
-            where: { id: firstUserMessage.id },
-            data: { metadata: jsonMetadata({ ...metadata, manualTitle: true }) }
-          });
-        }
-      }
-      return updated;
+    const conversation = await prisma.conversation.update({
+      where: { id: conversationId },
+      data: { title: input.title, titleManuallySet: input.source === 'manual', updatedAt: new Date() },
+      select: { id: true, title: true, status: true, createdAt: true, updatedAt: true }
     });
     res.json({ data: conversation });
   } catch (error) {
@@ -530,9 +512,7 @@ conversationsRouter.post('/:id/title/generate', async (req: AuthenticatedRequest
     const messages = conversation.messages.filter(message => message.role === 'USER' || message.role === 'ASSISTANT');
     const firstUser = messages.find(message => message.role === 'USER');
     const firstAssistant = messages.find((message, index) => index > 0 && message.role === 'ASSISTANT');
-    const firstUserMetadata = firstUser?.metadata && typeof firstUser.metadata === 'object' && !Array.isArray(firstUser.metadata)
-      ? firstUser.metadata as Record<string, unknown> : {};
-    if (firstUserMetadata.manualTitle === true) {
+    if (conversation.titleManuallySet) {
       res.json({ data: { title: conversation.title || input.expectedTitle, generated: false } });
       return;
     }
@@ -576,16 +556,10 @@ conversationsRouter.post('/:id/title/generate', async (req: AuthenticatedRequest
     // title generation was running. Never overwrite a newer manual title.
     const latestConversation = await prisma.conversation.findFirst({
       where: { id: conversationId, userId: user.id },
-      select: { title: true }
+      select: { title: true, titleManuallySet: true }
     });
-    const latestFirstUser = await prisma.message.findUnique({
-      where: { id: firstUser.id },
-      select: { metadata: true }
-    });
-    const latestUserMetadata = latestFirstUser?.metadata && typeof latestFirstUser.metadata === 'object' && !Array.isArray(latestFirstUser.metadata)
-      ? latestFirstUser.metadata as Record<string, unknown> : {};
-    if (latestUserMetadata.manualTitle === true) {
-      res.json({ data: { title: latestConversation?.title || input.expectedTitle, generated: false } });
+    if (latestConversation?.titleManuallySet) {
+      res.json({ data: { title: latestConversation.title || input.expectedTitle, generated: false } });
       return;
     }
     const latestTitle = String(latestConversation?.title || '');
