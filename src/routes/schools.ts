@@ -9,6 +9,7 @@ import { resolveEcosystemUser } from '../services/user.service.js';
 import { requireSchoolMembership, type SchoolRole } from '../services/school-access.service.js';
 import { env } from '../config/env.js';
 import { publicSchoolLogoUrl } from '../services/school-settings.service.js';
+import { buildSchoolInvitationUrl, sendSchoolInvitationEmail } from '../services/school-invitation-email.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -413,6 +414,11 @@ router.post('/:schoolId/invitations', async (req: AuthenticatedRequest, res, nex
     if (membership.role === 'TEACHER' && input.role !== 'STUDENT') {
       throw new ApiError(403, 'INVITATION_ROLE_NOT_ALLOWED', 'Teachers can invite students to their school');
     }
+    const school = await prisma.school.findFirst({
+      where: { id: schoolId, status: 'ACTIVE' },
+      select: { name: true }
+    });
+    if (!school) throw new ApiError(404, 'SCHOOL_NOT_FOUND', 'This school is unavailable');
     const email = input.email?.toLowerCase();
     const username = input.username?.replace(/^@/, '').toLowerCase();
     const recipient = email ? { email } : { username };
@@ -431,9 +437,22 @@ router.post('/:schoolId/invitations', async (req: AuthenticatedRequest, res, nex
         select: { id: true, email: true, username: true, intendedRole: true, status: true, expiresAt: true, createdAt: true }
       });
     });
-    // The raw token is returned once so the school can share it securely.
-    // Only its SHA-256 hash is stored in the database.
-    res.status(201).json({ data: { ...invitation, token } });
+    // The raw token is returned once; only its SHA-256 hash is stored.
+    // Email delivery is delegated to MAX Auth so MAX Schools reuses the
+    // existing verified Resend sender and never handles provider credentials.
+    const inviteUrl = buildSchoolInvitationUrl(token);
+    const emailDelivery = email
+      ? await sendSchoolInvitationEmail({
+          invitationId: invitation.id,
+          invitedBySubject: principal.subject,
+          recipientEmail: email,
+          schoolName: school.name,
+          intendedRole: input.role,
+          token,
+          expiresAt: invitation.expiresAt
+        })
+      : { status: 'not_applicable' as const };
+    res.status(201).json({ data: { ...invitation, token, inviteUrl, emailDelivery } });
   } catch (error) { next(error); }
 });
 
