@@ -95,7 +95,7 @@ async function searchTavily(query: string, maxResults: number) {
     body: JSON.stringify({
       query,
       search_depth: 'basic',
-      topic: /\\b(news|latest|recent|today|current)\\b/i.test(query) ? 'news' : 'general',
+      topic: /\b(news|latest|recent|today|current)\b/i.test(query) ? 'news' : 'general',
       max_results: maxResults,
       include_answer: true,
       include_raw_content: false,
