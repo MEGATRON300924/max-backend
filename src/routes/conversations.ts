@@ -22,7 +22,7 @@ import { normalizeAiConversationTitle } from '../services/conversation-title.ser
 import { isCodingIntent } from '../services/max-code-intent.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
-const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100) });
+const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100), source: z.enum(['manual', 'auto']).optional().default('manual') });
 const messageSchema = z.object({
   content: z.string().max(20000).optional().default(''),
   codingMode: z.boolean().optional().default(false),
@@ -491,10 +491,28 @@ conversationsRouter.patch('/:id', async (req: AuthenticatedRequest, res, next) =
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     await getConversationForUser(conversationId, user.id);
-    const conversation = await prisma.conversation.update({
-      where: { id: conversationId },
-      data: { title: input.title, updatedAt: new Date() },
-      select: { id: true, title: true, status: true, createdAt: true, updatedAt: true }
+    const conversation = await prisma.$transaction(async tx => {
+      const updated = await tx.conversation.update({
+        where: { id: conversationId },
+        data: { title: input.title, updatedAt: new Date() },
+        select: { id: true, title: true, status: true, createdAt: true, updatedAt: true }
+      });
+      if (input.source === 'manual') {
+        const firstUserMessage = await tx.message.findFirst({
+          where: { conversationId, role: 'USER' },
+          orderBy: { createdAt: 'asc' },
+          select: { id: true, metadata: true }
+        });
+        if (firstUserMessage) {
+          const metadata = firstUserMessage.metadata && typeof firstUserMessage.metadata === 'object' && !Array.isArray(firstUserMessage.metadata)
+            ? firstUserMessage.metadata as Record<string, unknown> : {};
+          await tx.message.update({
+            where: { id: firstUserMessage.id },
+            data: { metadata: jsonMetadata({ ...metadata, manualTitle: true }) }
+          });
+        }
+      }
+      return updated;
     });
     res.json({ data: conversation });
   } catch (error) {
@@ -512,6 +530,12 @@ conversationsRouter.post('/:id/title/generate', async (req: AuthenticatedRequest
     const messages = conversation.messages.filter(message => message.role === 'USER' || message.role === 'ASSISTANT');
     const firstUser = messages.find(message => message.role === 'USER');
     const firstAssistant = messages.find((message, index) => index > 0 && message.role === 'ASSISTANT');
+    const firstUserMetadata = firstUser?.metadata && typeof firstUser.metadata === 'object' && !Array.isArray(firstUser.metadata)
+      ? firstUser.metadata as Record<string, unknown> : {};
+    if (firstUserMetadata.manualTitle === true) {
+      res.json({ data: { title: conversation.title || input.expectedTitle, generated: false } });
+      return;
+    }
     if (!firstUser || !firstAssistant) {
       res.json({ data: { title: conversation.title || input.expectedTitle, generated: false } });
       return;
@@ -554,6 +578,16 @@ conversationsRouter.post('/:id/title/generate', async (req: AuthenticatedRequest
       where: { id: conversationId, userId: user.id },
       select: { title: true }
     });
+    const latestFirstUser = await prisma.message.findUnique({
+      where: { id: firstUser.id },
+      select: { metadata: true }
+    });
+    const latestUserMetadata = latestFirstUser?.metadata && typeof latestFirstUser.metadata === 'object' && !Array.isArray(latestFirstUser.metadata)
+      ? latestFirstUser.metadata as Record<string, unknown> : {};
+    if (latestUserMetadata.manualTitle === true) {
+      res.json({ data: { title: latestConversation?.title || input.expectedTitle, generated: false } });
+      return;
+    }
     const latestTitle = String(latestConversation?.title || '');
     const latestIsGenericTitle = !latestTitle || /^(new chat|conversation|chat|pdf|help|question|explain|study|hey+|hi+|hello+)$/i.test(latestTitle.trim());
     if (latestTitle !== input.expectedTitle && latestTitle !== serverFallbackTitle && !latestIsGenericTitle) {
