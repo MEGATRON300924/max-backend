@@ -108,7 +108,7 @@ async function searchTavily(query: string, maxResults: number) {
   logger.info({ event: 'web_search.provider_succeeded', provider: 'tavily', credits: payload.usage?.credits, results: payload.results?.length || 0 }, 'Web search completed');
   const normalized = normalizeSearchResults(payload.results || [], maxResults);
   const text = [String(payload.answer || '').trim(), normalized.text].filter(Boolean).join('\n\n');
-  if (!text && !normalized.citations.length) throw new Error('Tavily returned no usable results');
+  if (!normalized.citations.length) throw new Error('Tavily returned no usable source results');
   return { text, citations: normalized.citations };
 }
 
