@@ -180,12 +180,15 @@ router.post('/:schoolId/members/:membershipId/restore', async (req: Authenticate
     const membershipId = idSchema.parse(req.params.membershipId);
     const actorSubject = principalSubject(req);
     await requireSchoolMembership(schoolId, actorSubject, ['OWNER', 'ADMIN']);
-    const result = await prisma.schoolMembership.updateMany({
-      where: { id: membershipId, schoolId, status: 'LEFT', role: 'STUDENT' },
-      data: { status: 'ACTIVE' }
+    await prisma.$transaction(async (tx) => {
+      const result = await tx.schoolMembership.updateMany({
+        where: { id: membershipId, schoolId, status: 'LEFT', role: 'STUDENT' },
+        data: { status: 'ACTIVE' }
+      });
+      if (!result.count) throw new ApiError(404, 'REMOVED_STUDENT_NOT_FOUND', 'The removed student could not be found.');
+      await tx.studentProfile.upsert({ where: { membershipId }, create: { membershipId }, update: {} });
+      await tx.schoolAuditEvent.create({ data: { schoolId, actorSubject, action: 'student.restored', targetMembershipId: membershipId } });
     });
-    if (!result.count) throw new ApiError(404, 'REMOVED_STUDENT_NOT_FOUND', 'The removed student could not be found.');
-    await writeAudit({ schoolId, actorSubject, action: 'student.restored', targetMembershipId: membershipId });
     res.json({ data: { membershipId, status: 'ACTIVE' } });
   } catch (error) { next(error); }
 });
@@ -246,6 +249,9 @@ router.patch('/:schoolId/members/:membershipId/role', async (req: AuthenticatedR
         await tx.studentProfile.upsert({ where: { membershipId }, create: { membershipId }, update: {} });
       } else if (target.role === 'STUDENT') {
         await tx.studentProfile.updateMany({ where: { membershipId }, data: { classroomId: null } });
+      }
+      if (input.role === 'TEACHER') {
+        await tx.teacherProfile.upsert({ where: { membershipId }, create: { membershipId }, update: {} });
       }
       await tx.schoolAuditEvent.create({
         data: {
