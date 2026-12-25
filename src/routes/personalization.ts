@@ -17,6 +17,7 @@ router.get('/', async (req: AuthenticatedRequest, res, next) => {
   try {
     const id = userId(req);
     const snapshot = await maxAuthService.personalization(id);
+    res.setHeader('Cache-Control', 'no-store');
     res.json({
       data: {
         auth: {
