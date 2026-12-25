@@ -510,6 +510,10 @@ conversationsRouter.post('/:id/title/generate', async (req: AuthenticatedRequest
     const conversationId = conversationIdSchema.parse(req.params.id);
     const conversation = await getConversationForUser(conversationId, user.id);
     const messages = conversation.messages.filter(message => message.role === 'USER' || message.role === 'ASSISTANT');
+    if (messages.filter(message => message.role === 'USER').length !== 1) {
+      res.json({ data: { title: conversation.title || input.expectedTitle, generated: false } });
+      return;
+    }
     const firstUser = messages.find(message => message.role === 'USER');
     const firstAssistant = messages.find((message, index) => index > 0 && message.role === 'ASSISTANT');
     if (conversation.titleManuallySet) {
