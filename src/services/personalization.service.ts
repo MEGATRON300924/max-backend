@@ -91,9 +91,15 @@ function connected(snapshot: PersonalizationSnapshot, provider: string) {
   return Boolean(snapshot.connectedAccounts?.some((account) => account.provider.toLowerCase() === provider.toLowerCase() && account.connected));
 }
 
+export function normalizeMaxAuthPersonalizationSnapshot(response: unknown): PersonalizationSnapshot {
+  const payload = asRecord(response);
+  const nestedSnapshot = asRecord(payload?.snapshot);
+  return (nestedSnapshot ?? payload ?? {}) as PersonalizationSnapshot;
+}
+
 export async function getMaxAuthPersonalizationSnapshot(userId: string) {
-  const snapshot = await maxAuthService.personalization<{ snapshot: PersonalizationSnapshot }>(userId);
-  return snapshot.snapshot ?? snapshot;
+  const response = await maxAuthService.personalization<unknown>(userId);
+  return normalizeMaxAuthPersonalizationSnapshot(response);
 }
 
 export async function getPersonalizationContext(userId: string, intent: string) {
