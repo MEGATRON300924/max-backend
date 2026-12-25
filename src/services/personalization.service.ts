@@ -93,8 +93,10 @@ function connected(snapshot: PersonalizationSnapshot, provider: string) {
 
 export function normalizeMaxAuthPersonalizationSnapshot(response: unknown): PersonalizationSnapshot {
   const payload = asRecord(response);
-  const nestedSnapshot = asRecord(payload?.snapshot);
-  return (nestedSnapshot ?? payload ?? {}) as PersonalizationSnapshot;
+  if (payload && Object.prototype.hasOwnProperty.call(payload, 'snapshot')) {
+    return (asRecord(payload.snapshot) ?? {}) as PersonalizationSnapshot;
+  }
+  return (payload ?? {}) as PersonalizationSnapshot;
 }
 
 export async function getMaxAuthPersonalizationSnapshot(userId: string) {
