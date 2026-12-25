@@ -33,7 +33,7 @@ export function escapeSchoolInvitationHtml(value: string): string {
 }
 
 export function buildSchoolInvitationUrl(token: string): string {
-  return \`https://schools.max-ai.name.ng/join/\${encodeURIComponent(token)}?type=invitation\`;
+  return `https://schools.max-ai.name.ng/join/${encodeURIComponent(token)}?type=invitation`;
 }
 
 export function buildSchoolInvitationEmail(input: Pick<SchoolInvitationEmailInput, 'schoolName' | 'intendedRole' | 'token' | 'expiresAt'>) {
@@ -42,23 +42,23 @@ export function buildSchoolInvitationEmail(input: Pick<SchoolInvitationEmailInpu
   const inviteUrl = buildSchoolInvitationUrl(input.token);
   const safeUrl = escapeSchoolInvitationHtml(inviteUrl);
   const expiry = input.expiresAt.toUTCString();
-  const subject = \`You're invited to join \${input.schoolName} on MAX AI for Schools\`;
+  const subject = `You're invited to join ${input.schoolName} on MAX AI for Schools`;
   const text = [
     'You have been invited to join a school on MAX AI for Schools.',
     '',
-    \`School: \${input.schoolName}\`,
-    \`Role: \${role.label}\`,
+    `School: ${input.schoolName}`,
+    `Role: ${role.label}`,
     '',
     'Accept your invitation by opening this secure link:',
     inviteUrl,
     '',
-    \`This invitation expires on \${expiry}.\`,
+    `This invitation expires on ${expiry}.`,
     'If you were not expecting this invitation, you can ignore this email.',
     '',
     'MAX AI for Schools'
-  ].join('\\n');
+  ].join('\n');
 
-  const html = \`<!doctype html>
+  const html = `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"></head>
 <body style="margin:0;padding:0;background:#f3f6fb;font-family:Arial,Helvetica,sans-serif;color:#172033;">
@@ -72,21 +72,21 @@ export function buildSchoolInvitationEmail(input: Pick<SchoolInvitationEmailInpu
           </tr></table>
         </td></tr>
         <tr><td style="padding:34px 32px 12px;">
-          <div style="display:inline-block;padding:9px 12px;background:#edf4ff;border-radius:999px;color:#1459d9;font-size:13px;font-weight:700;">\${role.icon}&nbsp; \${escapeSchoolInvitationHtml(role.label)} invitation</div>
-          <h1 style="margin:20px 0 12px;font-size:27px;line-height:1.2;letter-spacing:-.5px;color:#111827;">You're invited to join \${schoolName}</h1>
-          <p style="margin:0 0 18px;font-size:15px;line-height:1.7;color:#526078;">A school administrator has invited you to join <strong style="color:#172033;">\${schoolName}</strong> on MAX AI for Schools as a <strong style="color:#172033;">\${escapeSchoolInvitationHtml(role.label.toLowerCase())}</strong>.</p>
+          <div style="display:inline-block;padding:9px 12px;background:#edf4ff;border-radius:999px;color:#1459d9;font-size:13px;font-weight:700;">${role.icon}&nbsp; ${escapeSchoolInvitationHtml(role.label)} invitation</div>
+          <h1 style="margin:20px 0 12px;font-size:27px;line-height:1.2;letter-spacing:-.5px;color:#111827;">You're invited to join ${schoolName}</h1>
+          <p style="margin:0 0 18px;font-size:15px;line-height:1.7;color:#526078;">A school administrator has invited you to join <strong style="color:#172033;">${schoolName}</strong> on MAX AI for Schools as a <strong style="color:#172033;">${escapeSchoolInvitationHtml(role.label.toLowerCase())}</strong>.</p>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:22px 0;background:#f7f9fc;border:1px solid #e8edf5;border-radius:12px;">
-            <tr><td style="padding:16px 18px;"><div style="font-size:11px;font-weight:700;letter-spacing:1px;color:#738198;text-transform:uppercase;">Your school role</div><div style="padding-top:6px;font-size:16px;font-weight:700;color:#172033;">\${role.icon}&nbsp; \${escapeSchoolInvitationHtml(role.label)}</div></td></tr>
+            <tr><td style="padding:16px 18px;"><div style="font-size:11px;font-weight:700;letter-spacing:1px;color:#738198;text-transform:uppercase;">Your school role</div><div style="padding-top:6px;font-size:16px;font-weight:700;color:#172033;">${role.icon}&nbsp; ${escapeSchoolInvitationHtml(role.label)}</div></td></tr>
           </table>
           <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 20px;"><tr><td align="center" bgcolor="#1459d9" style="border-radius:10px;">
-            <a href="\${safeUrl}" target="_blank" style="display:inline-block;padding:15px 25px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;border-radius:10px;">Accept invitation&nbsp; &#8594;</a>
+            <a href="${safeUrl}" target="_blank" style="display:inline-block;padding:15px 25px;color:#ffffff;text-decoration:none;font-size:15px;font-weight:700;border-radius:10px;">Accept invitation&nbsp; &#8594;</a>
           </td></tr></table>
-          <p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#66748a;">This secure invitation link expires on <strong>\${escapeSchoolInvitationHtml(expiry)}</strong>.</p>
+          <p style="margin:0 0 8px;font-size:13px;line-height:1.6;color:#66748a;">This secure invitation link expires on <strong>${escapeSchoolInvitationHtml(expiry)}</strong>.</p>
           <p style="margin:0;font-size:13px;line-height:1.6;color:#66748a;">The link will ask you to sign in with your MAX Account before your school membership is activated.</p>
         </td></tr>
         <tr><td style="padding:22px 32px 28px;border-top:1px solid #edf0f5;">
           <p style="margin:0 0 8px;font-size:12px;line-height:1.6;color:#8792a5;">If the button does not work, copy and paste this link into your browser:</p>
-          <p style="margin:0 0 18px;font-size:12px;line-height:1.6;word-break:break-all;"><a href="\${safeUrl}" style="color:#1459d9;text-decoration:underline;">\${safeUrl}</a></p>
+          <p style="margin:0 0 18px;font-size:12px;line-height:1.6;word-break:break-all;"><a href="${safeUrl}" style="color:#1459d9;text-decoration:underline;">${safeUrl}</a></p>
           <p style="margin:0;font-size:12px;line-height:1.6;color:#8792a5;">&#128274; Sent securely by MAX AI for Schools. If you were not expecting this invitation, you can ignore this email.</p>
         </td></tr>
       </table>
@@ -94,7 +94,7 @@ export function buildSchoolInvitationEmail(input: Pick<SchoolInvitationEmailInpu
     </td></tr>
   </table>
 </body>
-</html>\`;
+</html>`;
 
   return { subject, text, html, inviteUrl };
 }
@@ -106,7 +106,7 @@ export async function sendSchoolInvitationEmail(input: SchoolInvitationEmailInpu
   }
 
   const email = buildSchoolInvitationEmail(input);
-  const endpoint = \`\${env.MAX_AUTH_INTERNAL_URL.replace(/\\/+$/, '')}/users/\${encodeURIComponent(input.invitedBySubject)}/email/send\`;
+  const endpoint = `${env.MAX_AUTH_INTERNAL_URL.replace(/\/+$/, '')}/users/${encodeURIComponent(input.invitedBySubject)}/email/send`;
 
   try {
     const response = await fetch(endpoint, {
