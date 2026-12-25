@@ -174,6 +174,37 @@ router.post('/:schoolId/members/bulk-remove', async (req: AuthenticatedRequest, 
   } catch (error) { next(error); }
 });
 
+router.post('/:schoolId/classrooms/:classroomId/students/bulk', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schoolId = idSchema.parse(req.params.schoolId);
+    const classroomId = idSchema.parse(req.params.classroomId);
+    const actorSubject = principalSubject(req);
+    await requireSchoolMembership(schoolId, actorSubject, ['OWNER', 'ADMIN']);
+    const input = z.object({ membershipIds: z.array(idSchema).min(1).max(100) }).parse(req.body);
+    const ids = [...new Set(input.membershipIds)];
+    const classroom = await prisma.classroom.findFirst({ where: { id: classroomId, schoolId }, select: { id: true } });
+    if (!classroom) throw new ApiError(404, 'CLASSROOM_NOT_FOUND', 'The selected classroom does not belong to this school.');
+    const targets = await prisma.schoolMembership.findMany({
+      where: { id: { in: ids }, schoolId, status: 'ACTIVE', role: 'STUDENT' },
+      select: { id: true }
+    });
+    if (targets.length !== ids.length) throw new ApiError(400, 'BULK_STUDENT_SELECTION_INVALID', 'Every selected record must be an active student in this school.');
+    await prisma.$transaction(async (tx) => {
+      for (const membershipId of ids) {
+        await tx.studentProfile.upsert({
+          where: { membershipId },
+          create: { membershipId, classroomId },
+          update: { classroomId }
+        });
+      }
+      await tx.schoolAuditEvent.create({
+        data: { schoolId, actorSubject, action: 'students.bulk_assigned', metadata: { membershipIds: ids, classroomId, count: ids.length } }
+      });
+    });
+    res.json({ data: { assigned: ids.length, membershipIds: ids, classroomId } });
+  } catch (error) { next(error); }
+});
+
 router.post('/:schoolId/members/:membershipId/restore', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
