@@ -547,6 +547,17 @@ conversationsRouter.post('/:id/title/generate', async (req: AuthenticatedRequest
       res.json({ data: { title: currentTitle || input.expectedTitle, generated: false } });
       return;
     }
+    // Re-check after the model call: the user may have renamed the chat while
+    // title generation was running. Never overwrite a newer manual title.
+    const latestConversation = await prisma.conversation.findFirst({
+      where: { id: conversationId, userId: user.id },
+      select: { title: true }
+    });
+    const latestTitle = String(latestConversation?.title || '');
+    if (latestTitle !== input.expectedTitle && latestTitle !== serverFallbackTitle && !isGenericTitle) {
+      res.json({ data: { title: latestTitle, generated: false } });
+      return;
+    }
     await prisma.$transaction([
       prisma.conversation.update({ where: { id: conversationId }, data: { title, updatedAt: new Date() } }),
       prisma.message.update({
