@@ -1,9 +1,30 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('../config/env.js', () => ({
+  env: {
+    MAX_AUTH_SERVICE_TOKEN: 'test-service-token',
+    MAX_AUTH_INTERNAL_URL: 'https://auth.max-ai.name.ng/api/v1/internal'
+  }
+}));
+vi.mock('../config/logger.js', () => ({ logger: { warn: vi.fn(), error: vi.fn() } }));
+
 import {
   buildSchoolInvitationEmail,
   buildSchoolInvitationUrl,
-  escapeSchoolInvitationHtml
+  escapeSchoolInvitationHtml,
+  sendSchoolInvitationEmail
 } from './school-invitation-email.service.js';
+
+const fetchMock = vi.fn();
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('school invitation email template', () => {
   const input = {
@@ -43,5 +64,50 @@ describe('school invitation email template', () => {
       expect(email.html).toContain('invitation');
       expect(email.text.length).toBeGreaterThan(40);
     }
+  });
+});
+
+
+describe('school invitation email delivery', () => {
+  it('dispatches branded HTML through the trusted MAX Auth mail endpoint', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
+    const result = await sendSchoolInvitationEmail({
+      invitationId: 'invitation-1',
+      invitedBySubject: 'max-user-subject',
+      recipientEmail: 'teacher@example.com',
+      schoolName: 'Test School',
+      intendedRole: 'TEACHER',
+      token: 'secure-token',
+      expiresAt: new Date('2027-01-01T12:00:00.000Z')
+    });
+
+    expect(result).toEqual({ status: 'sent' });
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, request] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('https://auth.max-ai.name.ng/api/v1/internal/users/max-user-subject/email/send');
+    expect(request.headers).toMatchObject({
+      'X-MAX-Auth-Service-Token': 'test-service-token',
+      'X-MAX-User-Id': 'max-user-subject'
+    });
+    const payload = JSON.parse(String(request.body));
+    expect(payload.to).toBe('teacher@example.com');
+    expect(payload.html).toContain('Accept invitation');
+    expect(payload.text).toContain('https://schools.max-ai.name.ng/join/secure-token?type=invitation');
+  });
+
+  it('reports an unconfigured mail provider instead of claiming delivery', async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({
+      error: { code: 'EMAIL_DELIVERY_NOT_CONFIGURED' }
+    }), { status: 503 }));
+    const result = await sendSchoolInvitationEmail({
+      invitationId: 'invitation-2',
+      invitedBySubject: 'max-user-subject',
+      recipientEmail: 'student@example.com',
+      schoolName: 'Test School',
+      intendedRole: 'STUDENT',
+      token: 'secure-token',
+      expiresAt: new Date('2027-01-01T12:00:00.000Z')
+    });
+    expect(result).toEqual({ status: 'not_configured', error: 'EMAIL_DELIVERY_NOT_CONFIGURED' });
   });
 });
