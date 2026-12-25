@@ -10,7 +10,9 @@
 import { logger } from '../config/logger.js';
 import { searchKnowledgeGraph, selectExactKnowledgeGraphEntity } from './knowledge-graph.service.js';
 import { findKnowledgeGraphIndexEntry } from './knowledge-graph-index.service.js';
-import { getFootballMatch } from './football.service.js';
+import { getFootballMatch, getFootballOverview, type FootballOverview } from './football.service.js';
+import { detectFootballOverview } from './football-overview-query.js';
+import { searchWeb } from './browser.service.js';
 import { NO_INFO_SUMMARY, getIdentityResearchSubject, researchPublicIdentity, researchViaWikipedia, type IdentityResearchResult } from './identity-research.service.js';
 import { getImageSearchQuery, isIdentityImageRequest, searchAllPublicImages, type PublicImageResult } from './public-image-search.service.js';
 
@@ -24,7 +26,8 @@ export type ProfileBlock = {
   images: BlockImage[];
 };
 export type ImagesBlock = { type: 'images'; query: string; images: BlockImage[] };
-export type RichBlock = FootballBlock | ProfileBlock | ImagesBlock;
+export type FootballOverviewBlock = { type: 'football_overview'; overview: FootballOverview };
+export type RichBlock = FootballBlock | FootballOverviewBlock | ProfileBlock | ImagesBlock;
 export type RichResolution = { blocks: RichBlock[]; context: string; directText: string; liveGoalless?: { home: string; away: string } };
 
 const EMPTY: RichResolution = { blocks: [], context: '', directText: '' };
@@ -132,6 +135,37 @@ async function resolveFootball(prompt: string): Promise<RichResolution | null> {
       directText: ''
     };
   }
+}
+
+/** Overview requests never fall through to the general web-search/model path. */
+export async function resolveFootballOverview(prompt: string, timezone = 'UTC'): Promise<RichResolution | null> {
+  const query = detectFootballOverview(prompt);
+  if (!query) return null;
+  const subject = query.club || query.league || 'this club';
+  let overview: FootballOverview;
+  try {
+    overview = await withTimeout(getFootballOverview({ ...query, timezone }), 15000);
+  } catch (error) {
+    logger.info({ message: (error as Error)?.message }, 'Football overview unavailable');
+    return { blocks: [], context: '', directText: 'Football updates are temporarily unavailable. Please try again shortly.' };
+  }
+  const hasData = Boolean(overview.lastResult || overview.nextFixture || overview.fixtures.length || overview.results.length || overview.table.length);
+  if (!hasData) return { blocks: [], context: '', directText: 'No football data was found for ' + subject + ' right now.' };
+  let directText = 'Here is the latest football data for ' + subject + '.';
+  // News is optional. A search failure must never suppress the structured football data.
+  if (query.news && query.club) {
+    try {
+      const news = await withTimeout(searchWeb(query.club + ' latest football club news', {
+        maxResults: 3,
+        responseInstruction: 'Return only recent, verified club news with source links. If no reliable news is found, return no news. Do not include scores or fixtures.'
+      }), 4500);
+      const text = String(news.text || '').trim();
+      if (news.citations.length && text && !/quota|rate.limit|unable to (?:retrieve|search|access)|search (?:failed|unavailable)|provider error|try again|cannot (?:retrieve|search|access)/i.test(text)) {
+        directText += '\\n\\n' + text.slice(0, 2500);
+      }
+    } catch { /* News is optional; do not expose provider errors. */ }
+  }
+  return { blocks: [{ type: 'football_overview', overview }], context: '', directText };
 }
 
 /* ------------------------------- Images ------------------------------- */
@@ -305,10 +339,12 @@ async function resolveProfile(prompt: string, onStatus?: (label: string) => void
 
 /* ------------------------------ Resolver ------------------------------ */
 
-export async function resolveRichBlocks(prompt: string, onStatus?: (label: string) => void): Promise<RichResolution> {
+export async function resolveRichBlocks(prompt: string, onStatus?: (label: string) => void, timezone = 'UTC'): Promise<RichResolution> {
   const clean = stripLegacyContext(prompt);
   if (!clean) return EMPTY;
   try {
+    const overview = await resolveFootballOverview(clean, timezone);
+    if (overview) return overview;
     const football = await resolveFootball(clean);
     if (football) return football;
     const profile = await resolveProfile(clean, onStatus);
