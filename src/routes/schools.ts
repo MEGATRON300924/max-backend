@@ -218,6 +218,9 @@ router.post('/', async (req: AuthenticatedRequest, res, next) => {
       await tx.schoolMembership.create({
         data: { schoolId: created.id, authSubject: principal.subject, role: 'OWNER', status: 'ACTIVE' }
       });
+      await tx.schoolAuditEvent.create({
+        data: { schoolId: created.id, actorSubject: principal.subject, action: 'school.created', metadata: { name: created.name } }
+      });
       return created;
     });
     res.status(201).json({ data: { id: school.id, name: school.name, slug: school.slug, status: school.status, role: 'OWNER', organisation: { id: String(organisation.id), displayName: String(organisation.displayName ?? input.name), role: 'OWNER', verificationStatus: String(organisation.verificationStatus ?? 'PENDING') } } });
@@ -237,6 +240,9 @@ router.post('/:schoolId/join-links', async (req: AuthenticatedRequest, res, next
         createdBySubject: principal.subject, expiresAt, maxUses: input.maxUses
       },
       select: { id: true, expiresAt: true, maxUses: true, useCount: true, createdAt: true }
+    });
+    await prisma.schoolAuditEvent.create({
+      data: { schoolId, actorSubject: principal.subject, action: 'join_link.created', metadata: { joinLinkId: joinLink.id, maxUses: input.maxUses, expiresAt } }
     });
     res.status(201).json({ data: { ...joinLink, token, school: { id: school.id, name: school.name, slug: school.slug }, role: 'STUDENT' } });
   } catch (error) { next(error); }
@@ -278,6 +284,9 @@ router.post('/join/:token', async (req: AuthenticatedRequest, res, next) => {
         where: { membershipId: membership.id },
         create: { membershipId: membership.id },
         update: {}
+      });
+      await tx.schoolAuditEvent.create({
+        data: { schoolId: link.schoolId, actorSubject: principal.subject, action: 'student.joined_via_link', targetMembershipId: membership.id, metadata: { joinLinkId: link.id } }
       });
       return membership;
     });
@@ -341,6 +350,9 @@ router.post('/invitations/accept', async (req: AuthenticatedRequest, res, next) 
           update: {}
         });
       }
+      await tx.schoolAuditEvent.create({
+        data: { schoolId: invitation.schoolId, actorSubject: principal.subject, action: 'invitation.accepted', targetMembershipId: joined.id, metadata: { invitationId: invitation.id, role: invitation.intendedRole } }
+      });
       return joined;
     });
     res.status(200).json({
@@ -428,7 +440,7 @@ router.post('/:schoolId/invitations', async (req: AuthenticatedRequest, res, nex
         where: { schoolId, ...recipient, status: 'PENDING' },
         data: { status: 'REVOKED' }
       });
-      return tx.schoolInvitation.create({
+      const created = await tx.schoolInvitation.create({
         data: {
           schoolId, email: email ?? null, username: username ?? null,
           intendedRole: input.role, tokenHash: hashSchoolInvitationToken(token),
@@ -436,6 +448,10 @@ router.post('/:schoolId/invitations', async (req: AuthenticatedRequest, res, nex
         },
         select: { id: true, email: true, username: true, intendedRole: true, status: true, expiresAt: true, createdAt: true }
       });
+      await tx.schoolAuditEvent.create({
+        data: { schoolId, actorSubject: principal.subject, action: 'invitation.created', metadata: { invitationId: created.id, role: input.role, recipientType: email ? 'email' : 'username' } }
+      });
+      return created;
     });
     // The raw token is returned once; only its SHA-256 hash is stored.
     // Email delivery is delegated to MAX Auth so MAX Schools reuses the
