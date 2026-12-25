@@ -494,7 +494,7 @@ conversationsRouter.patch('/:id', async (req: AuthenticatedRequest, res, next) =
     const conversation = await prisma.conversation.update({
       where: { id: conversationId },
       data: { title: input.title, titleManuallySet: input.source === 'manual', updatedAt: new Date() },
-      select: { id: true, title: true, status: true, createdAt: true, updatedAt: true }
+      select: { id: true, title: true, titleManuallySet: true, status: true, createdAt: true, updatedAt: true }
     });
     res.json({ data: conversation });
   } catch (error) {
