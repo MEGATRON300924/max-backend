@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
@@ -7,7 +8,7 @@ import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { requireSchoolMembership } from '../services/school-access.service.js';
 import { buildSchoolInvitationUrl, sendSchoolInvitationEmail } from '../services/school-invitation-email.service.js';
-import { createSchoolLogoUploadSignature, cloudinaryImageUrl, deleteCloudinaryImage, verifySchoolLogoUpload } from '../services/cloudinary.service.js';
+import { env } from '../config/env.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -27,6 +28,30 @@ function brandingRecord(settings: Record<string, unknown>) {
   return settingsRecord(settings.branding);
 }
 
+async function maxAuthSchoolLogoRequest(userId: string, schoolId: string, action: 'upload-signature' | 'verify' | 'delete', method: 'POST' | 'DELETE', body?: Record<string, unknown>) {
+  if (!env.MAX_AUTH_SERVICE_TOKEN) throw new ApiError(503, 'MAX_AUTH_SERVICE_NOT_CONFIGURED', 'MAX Auth secure image storage is not configured.');
+  const endpoint = env.MAX_AUTH_INTERNAL_URL.replace(/\/+$/, '') + '/users/' + encodeURIComponent(userId) + '/schools/' + encodeURIComponent(schoolId) + '/logo/' + action;
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        'X-MAX-Auth-Service-Token': env.MAX_AUTH_SERVICE_TOKEN,
+        'X-MAX-User-Id': userId
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(20000)
+    });
+  } catch {
+    throw new ApiError(503, 'MAX_AUTH_IMAGE_STORAGE_UNAVAILABLE', 'MAX Auth could not be reached to manage the school logo.');
+  }
+  const payload = await response.json().catch(() => ({})) as { data?: Record<string, any>; error?: { code?: string; message?: string }; message?: string };
+  if (!response.ok) throw new ApiError(response.status >= 500 ? 502 : response.status, payload.error?.code || 'MAX_AUTH_IMAGE_STORAGE_FAILED', payload.error?.message || payload.message || 'MAX Auth could not complete the school logo operation.');
+  return payload.data ?? payload;
+}
+
 async function writeAudit(input: { schoolId: string; actorSubject: string; action: string; targetMembershipId?: string; metadata?: Record<string, unknown> }) {
   await prisma.schoolAuditEvent.create({
     data: {
@@ -35,7 +60,7 @@ async function writeAudit(input: { schoolId: string; actorSubject: string; actio
       actorSubject: input.actorSubject,
       action: input.action,
       targetMembershipId: input.targetMembershipId ?? null,
-      metadata: input.metadata ?? undefined
+      metadata: input.metadata ? JSON.parse(JSON.stringify(input.metadata)) : undefined
     }
   });
 }
@@ -57,8 +82,10 @@ router.put('/:schoolId/settings', async (req: AuthenticatedRequest, res, next) =
 router.post('/:schoolId/logo/upload-signature', async (req: AuthenticatedRequest, res, next) => {
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
-    await requireSchoolMembership(schoolId, principalSubject(req), ['OWNER', 'ADMIN']);
-    res.json({ data: createSchoolLogoUploadSignature(schoolId) });
+    const actorSubject = principalSubject(req);
+    await requireSchoolMembership(schoolId, actorSubject, ['OWNER', 'ADMIN']);
+    const result = await maxAuthSchoolLogoRequest(actorSubject, schoolId, 'upload-signature', 'POST');
+    res.json({ data: result.upload ?? result });
   } catch (error) { next(error); }
 });
 
@@ -72,18 +99,18 @@ router.put('/:schoolId/logo', async (req: AuthenticatedRequest, res, next) => {
       version: z.number().int().positive(),
       signature: z.string().regex(/^[a-f0-9]{40}$/i)
     }).parse(req.body);
-    const details = await verifySchoolLogoUpload({ schoolId, ...input });
-    const logoUrl = cloudinaryImageUrl(input.publicId, details.version, details.format);
+    const verified = await maxAuthSchoolLogoRequest(actorSubject, schoolId, 'verify', 'POST', input);
+    const logo = verified.logo ?? verified;
     const school = await prisma.school.findUnique({ where: { id: schoolId }, select: { id: true, name: true, settings: true } });
     if (!school) throw new ApiError(404, 'SCHOOL_NOT_FOUND', 'This school is unavailable.');
     const settings = settingsRecord(school.settings);
     const branding = brandingRecord(settings);
     await prisma.school.update({
       where: { id: schoolId },
-      data: { settings: { ...settings, branding: { ...branding, logoUrl, logoPublicId: input.publicId, logoVersion: details.version, logoFormat: details.format } } }
+      data: { settings: { ...settings, branding: { ...branding, logoUrl: logo.logoUrl, logoPublicId: logo.publicId, logoVersion: logo.version, logoFormat: logo.format } } as Prisma.InputJsonValue }
     });
-    await writeAudit({ schoolId, actorSubject, action: 'school.logo_updated', metadata: { format: details.format, bytes: details.bytes } });
-    res.json({ data: { logoUrl } });
+    await writeAudit({ schoolId, actorSubject, action: 'school.logo_updated', metadata: { format: logo.format, bytes: logo.bytes } });
+    res.json({ data: { logoUrl: logo.logoUrl } });
   } catch (error) { next(error); }
 });
 
@@ -99,8 +126,8 @@ router.delete('/:schoolId/logo', async (req: AuthenticatedRequest, res, next) =>
     const publicId = typeof branding.logoPublicId === 'string' ? branding.logoPublicId : null;
     const nextBranding = { ...branding };
     delete nextBranding.logoUrl; delete nextBranding.logoPublicId; delete nextBranding.logoVersion; delete nextBranding.logoFormat;
-    await prisma.school.update({ where: { id: schoolId }, data: { settings: { ...settings, branding: nextBranding } } });
-    if (publicId) await deleteCloudinaryImage(publicId);
+    if (publicId) await maxAuthSchoolLogoRequest(actorSubject, schoolId, 'delete', 'DELETE', { publicId });
+    await prisma.school.update({ where: { id: schoolId }, data: { settings: { ...settings, branding: nextBranding } as Prisma.InputJsonValue } });
     await writeAudit({ schoolId, actorSubject, action: 'school.logo_removed' });
     res.json({ data: { logoUrl: null } });
   } catch (error) { next(error); }
@@ -216,7 +243,7 @@ router.delete('/:schoolId/invitations/:invitationId', async (req: AuthenticatedR
     const invitationId = idSchema.parse(req.params.invitationId);
     const actorSubject = principalSubject(req);
     await requireSchoolMembership(schoolId, actorSubject, ['OWNER', 'ADMIN']);
-    const result = await prisma.schoolInvitation.updateMany({ where: { id: invitationId, schoolId, status: 'PENDING' }, data: { status: 'REVOKED' } });
+    const result = await prisma.schoolInvitation.updateMany({ where: { id: invitationId, schoolId, status: { in: ['PENDING', 'EXPIRED'] } }, data: { status: 'REVOKED' } });
     if (!result.count) throw new ApiError(404, 'PENDING_INVITATION_NOT_FOUND', 'This pending invitation could not be found.');
     await writeAudit({ schoolId, actorSubject, action: 'invitation.revoked', metadata: { invitationId } });
     res.json({ data: { invitationId, status: 'REVOKED' } });
@@ -230,13 +257,13 @@ router.post('/:schoolId/invitations/:invitationId/resend', async (req: Authentic
     const actorSubject = principalSubject(req);
     await requireSchoolMembership(schoolId, actorSubject, ['OWNER', 'ADMIN']);
     const invitation = await prisma.schoolInvitation.findFirst({
-      where: { id: invitationId, schoolId, status: 'PENDING' },
+      where: { id: invitationId, schoolId, status: { in: ['PENDING', 'EXPIRED'] } },
       select: { id: true, email: true, username: true, intendedRole: true }
     });
     if (!invitation) throw new ApiError(404, 'PENDING_INVITATION_NOT_FOUND', 'This pending invitation could not be found.');
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-    await prisma.schoolInvitation.update({ where: { id: invitationId }, data: { tokenHash: createHash('sha256').update(token).digest('hex'), expiresAt } });
+    await prisma.schoolInvitation.update({ where: { id: invitationId }, data: { tokenHash: createHash('sha256').update(token).digest('hex'), expiresAt, status: 'PENDING' } });
     const school = await prisma.school.findUnique({ where: { id: schoolId }, select: { name: true } });
     if (!school) throw new ApiError(404, 'SCHOOL_NOT_FOUND', 'This school is unavailable.');
     const emailDelivery = invitation.email ? await sendSchoolInvitationEmail({
