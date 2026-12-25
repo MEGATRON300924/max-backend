@@ -74,7 +74,10 @@ async function ensureFamilyGroup(req:AuthenticatedRequest,homeId:string) {
    joined_at=CASE WHEN max_backend.group_chat_members.left_at IS NULL THEN max_backend.group_chat_members.joined_at ELSE now() END`,
   groupId,item.userId,item.role
  );
- return {groupId,self,homeId,title,memberCount:resolved.length};
+ const memberProfiles=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`SELECT u.id,u.display_name AS "displayName",u.avatar_url AS "avatarUrl",m.role
+  FROM max_backend.group_chat_members m JOIN max_backend.ecosystem_users u ON u.id=m.user_id
+  WHERE m.group_chat_id=$1::uuid AND m.left_at IS NULL ORDER BY m.joined_at`,groupId);
+ return {groupId,self,homeId,title,memberCount:resolved.length,members:memberProfiles};
 }
 
 async function member(groupId:string,userId:string){
@@ -163,6 +166,9 @@ router.get('/',async(req:AuthenticatedRequest,res,next)=>{try{
  const self=await me(req);
  const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`SELECT g.id,g.title,g.created_at AS "createdAt",g.updated_at AS "updatedAt",
  (SELECT count(*)::int FROM max_backend.group_chat_members x WHERE x.group_chat_id=g.id AND x.left_at IS NULL) AS "memberCount",
+ (SELECT json_agg(json_build_object('id',u.id,'displayName',u.display_name,'avatarUrl',u.avatar_url,'role',m.role) ORDER BY m.joined_at)
+  FROM max_backend.group_chat_members m JOIN max_backend.ecosystem_users u ON u.id=m.user_id
+  WHERE m.group_chat_id=g.id AND m.left_at IS NULL) AS members,
  (SELECT json_build_object('content',m.content,'createdAt',m.created_at,'senderUserId',m.sender_user_id) FROM max_backend.group_chat_messages m WHERE m.group_chat_id=g.id ORDER BY m.created_at DESC LIMIT 1) AS "lastMessage"
  FROM max_backend.group_chats g JOIN max_backend.group_chat_members mine ON mine.group_chat_id=g.id AND mine.user_id=$1::uuid AND mine.left_at IS NULL
  WHERE g.archived_at IS NULL AND g.group_type='USER' ORDER BY g.updated_at DESC LIMIT 100`,self.id);
