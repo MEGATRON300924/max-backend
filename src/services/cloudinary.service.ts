@@ -34,43 +34,6 @@ export function verifyChatImageUpload(input: { userId: string; conversationId: s
   if (actualBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(actualBuffer, expectedBuffer)) throw new ApiError(400, 'CLOUDINARY_SIGNATURE_INVALID', 'Cloudinary could not verify the uploaded image signature.');
 }
 
-export function createSchoolLogoUploadSignature(schoolId: string) {
-  const { cloudName, apiKey, apiSecret } = credentials();
-  const timestamp = Math.floor(Date.now() / 1000);
-  const publicId = 'max-ai/schools/' + schoolId + '/logo';
-  const type = 'authenticated';
-  const overwrite = 'true';
-  const signature = signatureFor({ public_id: publicId, timestamp, type, overwrite }, apiSecret);
-  return {
-    cloudName, apiKey, timestamp, signature, publicId, type, overwrite,
-    uploadUrl: 'https://api.cloudinary.com/v1_1/' + encodeURIComponent(cloudName) + '/image/upload',
-    maxBytes: 5 * 1024 * 1024,
-    allowedFormats: ['jpg', 'jpeg', 'png', 'webp', 'avif']
-  };
-}
-
-export async function verifySchoolLogoUpload(input: { schoolId: string; publicId: string; version: number; signature: string }) {
-  const { apiSecret } = credentials();
-  const expectedPublicId = 'max-ai/schools/' + input.schoolId + '/logo';
-  if (input.publicId !== expectedPublicId || !Number.isSafeInteger(input.version) || input.version < 1) {
-    throw new ApiError(400, 'CLOUDINARY_ASSET_MISMATCH', 'The uploaded image does not match this school logo upload.');
-  }
-  const expected = signatureFor({ public_id: input.publicId, version: input.version }, apiSecret);
-  const actualBuffer = Buffer.from(input.signature, 'hex');
-  const expectedBuffer = Buffer.from(expected, 'hex');
-  if (actualBuffer.length !== expectedBuffer.length || !crypto.timingSafeEqual(actualBuffer, expectedBuffer)) {
-    throw new ApiError(400, 'CLOUDINARY_SIGNATURE_INVALID', 'Cloudinary could not verify the uploaded school logo.');
-  }
-  const details = await getCloudinaryImageDetails(input.publicId);
-  if (details.bytes > 5 * 1024 * 1024 || !['jpg', 'jpeg', 'png', 'webp', 'avif'].includes(details.format)) {
-    throw new ApiError(400, 'SCHOOL_LOGO_INVALID', 'School logos must be JPG, PNG, WebP or AVIF images under 5 MB.');
-  }
-  if ((details.width ?? 0) < 64 || (details.height ?? 0) < 64 || (details.width ?? 0) > 5000 || (details.height ?? 0) > 5000) {
-    throw new ApiError(400, 'SCHOOL_LOGO_DIMENSIONS_INVALID', 'School logos must be between 64 and 5,000 pixels in each dimension.');
-  }
-  return details;
-}
-
 export function cloudinaryImageUrl(publicId: string, version: number, format: string) {
   const { cloudName, apiSecret } = credentials();
   const encodedId = publicId.split('/').map(encodeURIComponent).join('/');
