@@ -318,6 +318,10 @@ const googleContactCreateInput = z.object({ contact: z.record(z.unknown()) });
 const googleContactUpdateInput = z.object({ resourceName: z.string().trim().regex(/^people\/[A-Za-z0-9_-]+$/).max(500), contact: z.record(z.unknown()), updatePersonFields: z.string().trim().min(1).max(200) });
 const googleSheetInput = z.object({ spreadsheetId: z.string().trim().min(1).max(500), range: z.string().max(1000).optional() });
 const googleWriteInput = z.record(z.unknown());
+const googleGmailDraftListInput = z.object({ q: z.string().max(2000).optional(), maxResults: z.number().int().min(1).max(100).optional(), pageToken: z.string().max(2000).optional() });
+const googleGmailDraftInput = z.object({ id: z.string().trim().min(1).max(500) });
+const googleGmailDraftCreateInput = z.object({ raw: z.string().min(1).max(1000000), threadId: z.string().trim().min(1).max(500).optional() });
+const googleGmailDraftUpdateInput = z.object({ id: z.string().trim().min(1).max(500), raw: z.string().min(1).max(1000000), threadId: z.string().trim().min(1).max(500).optional() });
 const googleGmailSendInput = z.object({ raw: z.string().min(1).max(1000000) });
 const googleGmailModifyInput = z.object({ messageId: z.string().trim().min(1).max(500), addLabelIds: z.array(z.string().max(100)).max(50).optional(), removeLabelIds: z.array(z.string().max(100)).max(50).optional() });
 const googleSheetWriteInput = z.object({ spreadsheetId: z.string().trim().min(1).max(500), range: z.string().trim().min(1).max(1000), values: z.array(z.array(z.unknown())).max(10000), valueInputOption: z.string().max(100).optional() });
@@ -546,6 +550,30 @@ const tools: MaxTool[] = [
   {
     name: 'google.gmail.get', capability: 'google.gmail', description: 'Read a Gmail message.', enabled: true, requiresConfirmation: false,
     declaration: { name: 'google_gmail_get', description: 'Get a Gmail message by ID.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } }
+  },
+  {
+    name: 'google.gmail.drafts.list', capability: 'google.gmail', description: 'List and search saved Gmail drafts.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'google_gmail_drafts_list', description: 'List saved Gmail drafts. Use q with Gmail search syntax and pagination when needed.', parameters: { type: 'object', properties: { q: { type: 'string' }, maxResults: { type: 'number' }, pageToken: { type: 'string' } } } }
+  },
+  {
+    name: 'google.gmail.draft.get', capability: 'google.gmail', description: 'Read a saved Gmail draft.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'google_gmail_draft_get', description: 'Retrieve a Gmail draft by its draft ID.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } }
+  },
+  {
+    name: 'google.gmail.draft.create', capability: 'google.gmail', description: 'Create a Gmail draft.', enabled: true, requiresConfirmation: true,
+    declaration: { name: 'google_gmail_draft_create', description: 'Create a saved Gmail draft after showing its recipient, subject and content and obtaining confirmation. raw must be a base64url-encoded RFC 2822 message.', parameters: { type: 'object', properties: { raw: { type: 'string' }, threadId: { type: 'string' } }, required: ['raw'] } }
+  },
+  {
+    name: 'google.gmail.draft.update', capability: 'google.gmail', description: 'Update a saved Gmail draft.', enabled: true, requiresConfirmation: true,
+    declaration: { name: 'google_gmail_draft_update', description: 'Replace a saved Gmail draft after showing the exact proposed message and obtaining confirmation.', parameters: { type: 'object', properties: { id: { type: 'string' }, raw: { type: 'string' }, threadId: { type: 'string' } }, required: ['id','raw'] } }
+  },
+  {
+    name: 'google.gmail.draft.send', capability: 'google.gmail', description: 'Send a previously saved Gmail draft.', enabled: true, requiresConfirmation: true,
+    declaration: { name: 'google_gmail_draft_send', description: 'Send a specific saved Gmail draft only after explicit confirmation. The draft ID must come from a prior Gmail draft result.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } }
+  },
+  {
+    name: 'google.gmail.draft.delete', capability: 'google.gmail', description: 'Delete a saved Gmail draft.', enabled: true, requiresConfirmation: true,
+    declaration: { name: 'google_gmail_draft_delete', description: 'Delete a saved Gmail draft only after explicit confirmation. The draft ID must come from a prior Gmail draft result.', parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] } }
   },
   {
     name: 'google.gmail.send', capability: 'google.gmail', description: 'Send an email through Gmail.', enabled: true, requiresConfirmation: true,
@@ -990,6 +1018,10 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'calendar.delete') return calendarDeleteInput.parse(input);
   if (name === 'google.drive.list') return googleDriveListInput.parse(input);
   if (name === 'google.drive.get' || name === 'google.drive.delete' || name === 'google.docs.get' || name === 'google.slides.get') return googleIdInput.parse(input);
+  if (name === 'google.gmail.drafts.list') return googleGmailDraftListInput.parse(input);
+  if (name === 'google.gmail.draft.get' || name === 'google.gmail.draft.send' || name === 'google.gmail.draft.delete') return googleGmailDraftInput.parse(input);
+  if (name === 'google.gmail.draft.create') return googleGmailDraftCreateInput.parse(input);
+  if (name === 'google.gmail.draft.update') return googleGmailDraftUpdateInput.parse(input);
   if (name === 'google.gmail.list') return googleGmailListInput.parse(input);
   if (name === 'google.gmail.get') return googleIdInput.parse(input);
   if (name === 'google.gmail.send') return googleGmailSendInput.parse(input);
@@ -1263,6 +1295,25 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'google.gmail.get') {
       const data = validateToolInput(name, input) as z.infer<typeof googleIdInput>;
       result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/messages/' + encodeURIComponent(data.id))) as object };
+    } else if (name === 'google.gmail.drafts.list') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleGmailDraftListInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/drafts', { query: data })) as object };
+    } else if (name === 'google.gmail.draft.get') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleGmailDraftInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/drafts/' + encodeURIComponent(data.id))) as object };
+    } else if (name === 'google.gmail.draft.create') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleGmailDraftCreateInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/drafts', { method: 'POST', body: data })) as object };
+    } else if (name === 'google.gmail.draft.update') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleGmailDraftUpdateInput>;
+      const { id, ...body } = data;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/drafts/' + encodeURIComponent(id), { method: 'PUT', body })) as object };
+    } else if (name === 'google.gmail.draft.send') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleGmailDraftInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/drafts/' + encodeURIComponent(data.id) + '/send', { method: 'POST' })) as object };
+    } else if (name === 'google.gmail.draft.delete') {
+      const data = validateToolInput(name, input) as z.infer<typeof googleGmailDraftInput>;
+      result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/drafts/' + encodeURIComponent(data.id), { method: 'DELETE' })) as object };
     } else if (name === 'google.gmail.send') {
       const data = validateToolInput(name, input) as z.infer<typeof googleGmailSendInput>;
       result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/gmail/messages/send', { method: 'POST', body: data })) as object };
