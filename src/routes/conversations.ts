@@ -491,24 +491,24 @@ conversationsRouter.patch('/:id', async (req: AuthenticatedRequest, res, next) =
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     await getConversationForUser(conversationId, user.id);
-    let conversation;
     if (input.source === 'manual') {
-      conversation = await prisma.conversation.update({
+      const conversation = await prisma.conversation.update({
         where: { id: conversationId },
         data: { title: input.title, titleManuallySet: true, updatedAt: new Date() },
         select: { id: true, title: true, titleManuallySet: true, status: true, createdAt: true, updatedAt: true }
       });
-    } else {
-      // Background title sync must never race a user's manual rename.
-      await prisma.conversation.updateMany({
-        where: { id: conversationId, userId: user.id, titleManuallySet: false },
-        data: { title: input.title, updatedAt: new Date() }
-      });
-      conversation = await prisma.conversation.findFirstOrThrow({
-        where: { id: conversationId, userId: user.id },
-        select: { id: true, title: true, titleManuallySet: true, status: true, createdAt: true, updatedAt: true }
-      });
+      res.json({ data: conversation });
+      return;
     }
+    // Background title sync must never race a user's manual rename.
+    await prisma.conversation.updateMany({
+      where: { id: conversationId, userId: user.id, titleManuallySet: false },
+      data: { title: input.title, updatedAt: new Date() }
+    });
+    const conversation = await prisma.conversation.findFirstOrThrow({
+      where: { id: conversationId, userId: user.id },
+      select: { id: true, title: true, titleManuallySet: true, status: true, createdAt: true, updatedAt: true }
+    });
     res.json({ data: conversation });
   } catch (error) {
     next(error);
