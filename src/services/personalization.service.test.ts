@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeTikTokCreatorContext } from './personalization.service.js';
+import { normalizeMaxAuthPersonalizationSnapshot, normalizeTikTokCreatorContext } from './personalization.service.js';
 
 describe('normalizeTikTokCreatorContext', () => {
   it('normalises the MAX Auth profile wrapper and own-video list', () => {
@@ -62,5 +62,33 @@ describe('normalizeTikTokCreatorContext', () => {
     ]);
     expect(result.dataScope.interpretation).toContain('creator signal');
     expect(result.dataScope.interpretation).not.toContain('watch history');
+  });
+});
+
+describe('normalizeMaxAuthPersonalizationSnapshot', () => {
+  it('unwraps the snapshot envelope returned by MAX Auth', () => {
+    const snapshot = {
+      version: 1,
+      profile: {
+        interests: ['coding'],
+        preferences: { personalization: { welcomeOnboarding: { status: 'completed' } } }
+      }
+    };
+
+    expect(normalizeMaxAuthPersonalizationSnapshot({ snapshot })).toEqual(snapshot);
+  });
+
+  it('accepts an already-unwrapped snapshot without changing its shape', () => {
+    const snapshot = {
+      version: 1,
+      profile: { preferences: { personalization: { welcomeOnboarding: { status: 'skipped' } } } }
+    };
+
+    expect(normalizeMaxAuthPersonalizationSnapshot(snapshot)).toEqual(snapshot);
+  });
+
+  it('returns an empty snapshot for malformed responses', () => {
+    expect(normalizeMaxAuthPersonalizationSnapshot(null)).toEqual({});
+    expect(normalizeMaxAuthPersonalizationSnapshot({ snapshot: null })).toEqual({});
   });
 });
