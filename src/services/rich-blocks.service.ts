@@ -161,7 +161,7 @@ export async function resolveFootballOverview(prompt: string, timezone = 'UTC'):
       }), 4500);
       const text = String(news.text || '').trim();
       if (news.citations.length && text && !/quota|rate.limit|unable to (?:retrieve|search|access)|search (?:failed|unavailable)|provider error|try again|cannot (?:retrieve|search|access)/i.test(text)) {
-        directText += '\\n\\n' + text.slice(0, 2500);
+        directText += '\n\n' + text.slice(0, 2500);
       }
     } catch { /* News is optional; do not expose provider errors. */ }
   }
