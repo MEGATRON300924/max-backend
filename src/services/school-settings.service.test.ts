@@ -2,14 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { publicSchoolLogoUrl } from './school-settings.service.js';
 
 describe('public school branding', () => {
-  it('returns a valid HTTPS logo URL from organisation settings', () => {
-    expect(publicSchoolLogoUrl({ organisation: { logoUrl: 'https://cdn.example.com/school.png' } }))
-      .toBe('https://cdn.example.com/school.png');
+  it('returns a valid HTTPS Cloudinary logo URL from school branding settings', () => {
+    const logoUrl = 'https://res.cloudinary.com/max-auth/image/upload/f_auto,q_auto/school.png';
+    expect(publicSchoolLogoUrl({ branding: { logoUrl } })).toBe(logoUrl);
   });
 
-  it('rejects HTTP, malformed and missing logo URLs', () => {
-    expect(publicSchoolLogoUrl({ organisation: { logoUrl: 'http://cdn.example.com/logo.png' } })).toBeNull();
-    expect(publicSchoolLogoUrl({ organisation: { logoUrl: 'javascript:alert(1)' } })).toBeNull();
+  it('does not reuse the linked MAX Auth organisation logo', () => {
+    expect(publicSchoolLogoUrl({ organisation: { logoUrl: 'https://res.cloudinary.com/max-auth/image/upload/business.png' } })).toBeNull();
+  });
+
+  it('rejects HTTP, untrusted hosts, malformed and missing logo URLs', () => {
+    expect(publicSchoolLogoUrl({ branding: { logoUrl: 'http://res.cloudinary.com/max-auth/logo.png' } })).toBeNull();
+    expect(publicSchoolLogoUrl({ branding: { logoUrl: 'https://cdn.example.com/logo.png' } })).toBeNull();
+    expect(publicSchoolLogoUrl({ branding: { logoUrl: 'javascript:alert(1)' } })).toBeNull();
     expect(publicSchoolLogoUrl({})).toBeNull();
   });
 });
