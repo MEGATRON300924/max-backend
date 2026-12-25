@@ -28,7 +28,7 @@ function brandingRecord(settings: Record<string, unknown>) {
   return settingsRecord(settings.branding);
 }
 
-async function maxAuthSchoolLogoRequest(userId: string, schoolId: string, action: 'upload-signature' | 'verify' | 'delete', method: 'POST' | 'DELETE', body?: Record<string, unknown>) {
+async function maxAuthSchoolLogoRequest(userId: string, schoolId: string, action: 'upload-signature' | 'verify' | 'delete', method: 'POST' | 'DELETE', body?: Record<string, unknown>): Promise<Record<string, any>> {
   if (!env.MAX_AUTH_SERVICE_TOKEN) throw new ApiError(503, 'MAX_AUTH_SERVICE_NOT_CONFIGURED', 'MAX Auth secure image storage is not configured.');
   const endpoint = env.MAX_AUTH_INTERNAL_URL.replace(/\/+$/, '') + '/users/' + encodeURIComponent(userId) + '/schools/' + encodeURIComponent(schoolId) + '/logo/' + action;
   let response: Response;
@@ -47,9 +47,9 @@ async function maxAuthSchoolLogoRequest(userId: string, schoolId: string, action
   } catch {
     throw new ApiError(503, 'MAX_AUTH_IMAGE_STORAGE_UNAVAILABLE', 'MAX Auth could not be reached to manage the school logo.');
   }
-  const payload = await response.json().catch(() => ({})) as { data?: Record<string, any>; error?: { code?: string; message?: string }; message?: string };
+  const payload = await response.json().catch(() => ({})) as any;
   if (!response.ok) throw new ApiError(response.status >= 500 ? 502 : response.status, payload.error?.code || 'MAX_AUTH_IMAGE_STORAGE_FAILED', payload.error?.message || payload.message || 'MAX Auth could not complete the school logo operation.');
-  return payload.data ?? payload;
+  return (payload.data ?? payload) as Record<string, any>;
 }
 
 async function writeAudit(input: { schoolId: string; actorSubject: string; action: string; targetMembershipId?: string; metadata?: Record<string, unknown> }) {
@@ -268,7 +268,7 @@ router.post('/:schoolId/invitations/:invitationId/resend', async (req: Authentic
     if (!school) throw new ApiError(404, 'SCHOOL_NOT_FOUND', 'This school is unavailable.');
     const emailDelivery = invitation.email ? await sendSchoolInvitationEmail({
       invitationId, invitedBySubject: actorSubject, recipientEmail: invitation.email, schoolName: school.name,
-      intendedRole: invitation.intendedRole, token, expiresAt
+      intendedRole: invitation.intendedRole as 'ADMIN' | 'TEACHER' | 'STUDENT' | 'STAFF' | 'PARENT', token, expiresAt
     }) : { status: 'not_applicable' as const };
     await writeAudit({ schoolId, actorSubject, action: 'invitation.resent', metadata: { invitationId, emailDelivery: emailDelivery.status } });
     res.json({ data: { invitationId, expiresAt, inviteUrl: buildSchoolInvitationUrl(token), emailDelivery } });
