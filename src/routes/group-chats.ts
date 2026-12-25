@@ -53,7 +53,7 @@ async function ensureFamilyGroup(req:AuthenticatedRequest,homeId:string) {
  const title=(typeof family.familyName==='string'&&family.familyName.trim()?family.familyName.trim():'Family')+' Group Chat';
  const created=await prisma.$queryRawUnsafe<Array<{id:string}>>(
   `INSERT INTO max_backend.group_chats(title,created_by,group_type,family_home_id)
-   VALUES($1,$2,'FAMILY',$3)
+   VALUES($1,$2::uuid,'FAMILY',$3::uuid)
    ON CONFLICT(family_home_id) WHERE family_home_id IS NOT NULL
    DO UPDATE SET title=EXCLUDED.title,updated_at=now(),archived_at=NULL
    RETURNING id`,
@@ -62,14 +62,14 @@ async function ensureFamilyGroup(req:AuthenticatedRequest,homeId:string) {
  const groupId=created[0]?.id;
  if(!groupId)throw new ApiError(500,'FAMILY_GROUP_CHAT_SYNC_FAILED','The family conversation could not be prepared.');
  const active=await prisma.$queryRawUnsafe<Array<{userId:string}>>(
-  'SELECT user_id AS "userId" FROM max_backend.group_chat_members WHERE group_chat_id=$1 AND left_at IS NULL',groupId
+  'SELECT user_id AS "userId" FROM max_backend.group_chat_members WHERE group_chat_id=$1::uuid AND left_at IS NULL',groupId
  );
  const activeIds=new Set(resolved.map(item=>item.userId));
  for(const item of active)if(!activeIds.has(item.userId))await prisma.$executeRawUnsafe(
-  'UPDATE max_backend.group_chat_members SET left_at=now() WHERE group_chat_id=$1 AND user_id=$2 AND left_at IS NULL',groupId,item.userId
+  'UPDATE max_backend.group_chat_members SET left_at=now() WHERE group_chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL',groupId,item.userId
  );
  for(const item of resolved)await prisma.$executeRawUnsafe(
-  `INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1,$2,$3)
+  `INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1::uuid,$2::uuid,$3)
    ON CONFLICT(group_chat_id,user_id) DO UPDATE SET role=EXCLUDED.role,left_at=NULL,
    joined_at=CASE WHEN max_backend.group_chat_members.left_at IS NULL THEN max_backend.group_chat_members.joined_at ELSE now() END`,
   groupId,item.userId,item.role
@@ -78,7 +78,7 @@ async function ensureFamilyGroup(req:AuthenticatedRequest,homeId:string) {
 }
 
 async function member(groupId:string,userId:string){
- const rows=await prisma.$queryRawUnsafe<Array<{role:string}>>('SELECT role FROM max_backend.group_chat_members WHERE group_chat_id=$1 AND user_id=$2 AND left_at IS NULL',groupId,userId);
+ const rows=await prisma.$queryRawUnsafe<Array<{role:string}>>('SELECT role FROM max_backend.group_chat_members WHERE group_chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL',groupId,userId);
  if(!rows.length)throw new ApiError(404,'GROUP_CHAT_NOT_FOUND','Group chat not found.');
  return rows[0]!;
 }
@@ -118,7 +118,7 @@ router.get('/family/:homeId',async(req:AuthenticatedRequest,res,next)=>{try{
  const details=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`SELECT g.id,g.title,g.created_at AS "createdAt",g.updated_at AS "updatedAt",
  (SELECT json_agg(json_build_object('id',u.id,'displayName',u.display_name,'avatarUrl',u.avatar_url,'role',m.role,'joinedAt',m.joined_at) ORDER BY m.joined_at)
  FROM max_backend.group_chat_members m JOIN max_backend.ecosystem_users u ON u.id=m.user_id WHERE m.group_chat_id=g.id AND m.left_at IS NULL) AS members
- FROM max_backend.group_chats g WHERE g.id=$1 AND g.group_type='FAMILY'`,group.groupId);
+ FROM max_backend.group_chats g WHERE g.id=$1::uuid AND g.group_type='FAMILY'`,group.groupId);
  res.setHeader('Cache-Control','no-store');res.json({data:{...details[0],homeId,groupType:'FAMILY'}});
 }catch(e){next(e);}});
 router.get('/family/:homeId/messages',async(req:AuthenticatedRequest,res,next)=>{try{
@@ -128,13 +128,13 @@ router.get('/family/:homeId/messages',async(req:AuthenticatedRequest,res,next)=>
  const limit=Math.min(100,Math.max(1,Number(req.query.limit)||50));
  const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`SELECT m.id,m.content,m.created_at AS "createdAt",m.sender_user_id AS "senderUserId",u.display_name AS "senderDisplayName",u.avatar_url AS "senderAvatarUrl"
  FROM max_backend.group_chat_messages m JOIN max_backend.ecosystem_users u ON u.id=m.sender_user_id
- WHERE m.group_chat_id=$1 AND ($2::timestamptz IS NULL OR m.created_at<$2) ORDER BY m.created_at DESC LIMIT $3`,group.groupId,cursor,limit);
+ WHERE m.group_chat_id=$1::uuid AND ($2::timestamptz IS NULL OR m.created_at<$2) ORDER BY m.created_at DESC LIMIT $3`,group.groupId,cursor,limit);
  res.setHeader('Cache-Control','no-store');res.json({data:rows.reverse()});
 }catch(e){next(e);}});
 router.post('/family/:homeId/messages',async(req:AuthenticatedRequest,res,next)=>{try{
  const input=messageInput.parse(req.body),homeId=uuid.parse(req.params.homeId),group=await ensureFamilyGroup(req,homeId);
- const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`INSERT INTO max_backend.group_chat_messages(group_chat_id,sender_user_id,content) VALUES($1,$2,$3) RETURNING id,content,created_at AS "createdAt",sender_user_id AS "senderUserId"`,group.groupId,group.self.id,input.content);
- await prisma.$executeRawUnsafe('UPDATE max_backend.group_chats SET updated_at=now() WHERE id=$1',group.groupId);
+ const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`INSERT INTO max_backend.group_chat_messages(group_chat_id,sender_user_id,content) VALUES($1::uuid,$2::uuid,$3) RETURNING id,content,created_at AS "createdAt",sender_user_id AS "senderUserId"`,group.groupId,group.self.id,input.content);
+ await prisma.$executeRawUnsafe('UPDATE max_backend.group_chats SET updated_at=now() WHERE id=$1::uuid',group.groupId);
  res.status(201).json({data:rows[0]});
 }catch(e){next(e);}});
 
@@ -164,17 +164,17 @@ router.get('/',async(req:AuthenticatedRequest,res,next)=>{try{
  const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`SELECT g.id,g.title,g.created_at AS "createdAt",g.updated_at AS "updatedAt",
  (SELECT count(*)::int FROM max_backend.group_chat_members x WHERE x.group_chat_id=g.id AND x.left_at IS NULL) AS "memberCount",
  (SELECT json_build_object('content',m.content,'createdAt',m.created_at,'senderUserId',m.sender_user_id) FROM max_backend.group_chat_messages m WHERE m.group_chat_id=g.id ORDER BY m.created_at DESC LIMIT 1) AS "lastMessage"
- FROM max_backend.group_chats g JOIN max_backend.group_chat_members mine ON mine.group_chat_id=g.id AND mine.user_id=$1 AND mine.left_at IS NULL
+ FROM max_backend.group_chats g JOIN max_backend.group_chat_members mine ON mine.group_chat_id=g.id AND mine.user_id=$1::uuid AND mine.left_at IS NULL
  WHERE g.archived_at IS NULL AND g.group_type='USER' ORDER BY g.updated_at DESC LIMIT 100`,self.id);
  res.setHeader('Cache-Control','no-store');res.json({data:rows});
 }catch(e){next(e);}});
 router.post('/',async(req:AuthenticatedRequest,res,next)=>{try{
  const input=createInput.parse(req.body),self=await me(req),invitees=await resolveInvitees(req,input.usernames,self.id);
  const rows=await prisma.$transaction(async tx=>{
-  const g=await tx.$queryRawUnsafe<Array<{id:string}>>('INSERT INTO max_backend.group_chats(title,created_by) VALUES($1,$2) RETURNING id',input.title,self.id);
+  const g=await tx.$queryRawUnsafe<Array<{id:string}>>('INSERT INTO max_backend.group_chats(title,created_by) VALUES($1,$2::uuid) RETURNING id',input.title,self.id);
   const created=g[0]; if(!created)throw new ApiError(500,'GROUP_CREATE_FAILED','The group could not be created.'); const id=created.id;
-  await tx.$executeRawUnsafe("INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1,$2,'OWNER')",id,self.id);
-  for(const u of invitees)await tx.$executeRawUnsafe("INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1,$2,'MEMBER') ON CONFLICT(group_chat_id,user_id) DO NOTHING",id,u.id);
+  await tx.$executeRawUnsafe("INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1::uuid,$2::uuid,'OWNER')",id,self.id);
+  for(const u of invitees)await tx.$executeRawUnsafe("INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1::uuid,$2::uuid,'MEMBER') ON CONFLICT(group_chat_id,user_id) DO NOTHING",id,u.id);
   return id;
  });
  res.status(201).json({data:{id:rows,title:input.title,memberCount:invitees.length+1}});
@@ -184,7 +184,7 @@ router.get('/:id',async(req:AuthenticatedRequest,res,next)=>{try{
  const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`SELECT g.id,g.title,g.created_at AS "createdAt",g.updated_at AS "updatedAt",
  (SELECT json_agg(json_build_object('id',u.id,'displayName',u.display_name,'avatarUrl',u.avatar_url,'role',m.role,'joinedAt',m.joined_at) ORDER BY m.joined_at)
  FROM max_backend.group_chat_members m JOIN max_backend.ecosystem_users u ON u.id=m.user_id WHERE m.group_chat_id=g.id AND m.left_at IS NULL) AS members
- FROM max_backend.group_chats g WHERE g.id=$1 AND g.archived_at IS NULL`,id);
+ FROM max_backend.group_chats g WHERE g.id=$1::uuid AND g.archived_at IS NULL`,id);
  if(!rows.length)throw new ApiError(404,'GROUP_CHAT_NOT_FOUND','Group chat not found.');
  res.setHeader('Cache-Control','no-store');res.json({data:rows[0]});
 }catch(e){next(e);}});
@@ -195,32 +195,32 @@ router.get('/:id/messages',async(req:AuthenticatedRequest,res,next)=>{try{
  const limit=Math.min(100,Math.max(1,Number(req.query.limit)||50));
  const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`SELECT m.id,m.content,m.created_at AS "createdAt",m.sender_user_id AS "senderUserId",u.display_name AS "senderDisplayName",u.avatar_url AS "senderAvatarUrl"
  FROM max_backend.group_chat_messages m JOIN max_backend.ecosystem_users u ON u.id=m.sender_user_id
- WHERE m.group_chat_id=$1 AND ($2::timestamptz IS NULL OR m.created_at<$2) ORDER BY m.created_at DESC LIMIT $3`,id,cursor,limit);
+ WHERE m.group_chat_id=$1::uuid AND ($2::timestamptz IS NULL OR m.created_at<$2) ORDER BY m.created_at DESC LIMIT $3`,id,cursor,limit);
  res.setHeader('Cache-Control','no-store');res.json({data:rows.reverse()});
 }catch(e){next(e);}});
 router.post('/:id/messages',async(req:AuthenticatedRequest,res,next)=>{try{
  const input=messageInput.parse(req.body),self=await me(req),id=uuid.parse(req.params.id);await member(id,self.id);
- const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`INSERT INTO max_backend.group_chat_messages(group_chat_id,sender_user_id,content) VALUES($1,$2,$3) RETURNING id,content,created_at AS "createdAt",sender_user_id AS "senderUserId"`,id,self.id,input.content);
- await prisma.$executeRawUnsafe('UPDATE max_backend.group_chats SET updated_at=now() WHERE id=$1',id);
+ const rows=await prisma.$queryRawUnsafe<Array<Record<string,unknown>>>(`INSERT INTO max_backend.group_chat_messages(group_chat_id,sender_user_id,content) VALUES($1::uuid,$2::uuid,$3) RETURNING id,content,created_at AS "createdAt",sender_user_id AS "senderUserId"`,id,self.id,input.content);
+ await prisma.$executeRawUnsafe('UPDATE max_backend.group_chats SET updated_at=now() WHERE id=$1::uuid',id);
  res.status(201).json({data:rows[0]});
 }catch(e){next(e);}});
 router.post('/:id/members',async(req:AuthenticatedRequest,res,next)=>{try{
  const input=membersInput.parse(req.body),self=await me(req),id=uuid.parse(req.params.id),role=await member(id,self.id);
  if(role.role!=='OWNER')throw new ApiError(403,'GROUP_OWNER_REQUIRED','Only the group creator can invite more members.');
- const groupType=await prisma.$queryRawUnsafe<Array<{groupType:string}>>('SELECT group_type AS "groupType" FROM max_backend.group_chats WHERE id=$1',id);
+ const groupType=await prisma.$queryRawUnsafe<Array<{groupType:string}>>('SELECT group_type AS "groupType" FROM max_backend.group_chats WHERE id=$1::uuid',id);
  if(groupType[0]?.groupType==='FAMILY')throw new ApiError(403,'FAMILY_MEMBERSHIP_MANAGED_BY_HOME','Family group membership is managed by MAX Home.');
  const invitees=await resolveInvitees(req,input.usernames,self.id);
- for(const u of invitees)await prisma.$executeRawUnsafe("INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1,$2,'MEMBER') ON CONFLICT(group_chat_id,user_id) DO UPDATE SET left_at=NULL,joined_at=now()",id,u.id);
+ for(const u of invitees)await prisma.$executeRawUnsafe("INSERT INTO max_backend.group_chat_members(group_chat_id,user_id,role) VALUES($1::uuid,$2::uuid,'MEMBER') ON CONFLICT(group_chat_id,user_id) DO UPDATE SET left_at=NULL,joined_at=now()",id,u.id);
  res.status(201).json({data:{added:invitees.length}});
 }catch(e){next(e);}});
 router.delete('/:id/members/me',async(req:AuthenticatedRequest,res,next)=>{try{
  const self=await me(req),id=uuid.parse(req.params.id),role=await member(id,self.id);
  if(role.role==='OWNER'){
-  const nextOwner=await prisma.$queryRawUnsafe<Array<{userId:string}>>('SELECT user_id AS "userId" FROM max_backend.group_chat_members WHERE group_chat_id=$1 AND user_id<>$2 AND left_at IS NULL ORDER BY joined_at LIMIT 1',id,self.id);
-  if(nextOwner.length)await prisma.$executeRawUnsafe("UPDATE max_backend.group_chat_members SET role='OWNER' WHERE group_chat_id=$1 AND user_id=$2",id,nextOwner[0]!.userId);
-  else await prisma.$executeRawUnsafe('UPDATE max_backend.group_chats SET archived_at=now() WHERE id=$1',id);
+  const nextOwner=await prisma.$queryRawUnsafe<Array<{userId:string}>>('SELECT user_id AS "userId" FROM max_backend.group_chat_members WHERE group_chat_id=$1::uuid AND user_id<>$2::uuid AND left_at IS NULL ORDER BY joined_at LIMIT 1',id,self.id);
+  if(nextOwner.length)await prisma.$executeRawUnsafe("UPDATE max_backend.group_chat_members SET role='OWNER' WHERE group_chat_id=$1::uuid AND user_id=$2::uuid",id,nextOwner[0]!.userId);
+  else await prisma.$executeRawUnsafe('UPDATE max_backend.group_chats SET archived_at=now() WHERE id=$1::uuid',id);
  }
- await prisma.$executeRawUnsafe('UPDATE max_backend.group_chat_members SET left_at=now() WHERE group_chat_id=$1 AND user_id=$2 AND left_at IS NULL',id,self.id);
+ await prisma.$executeRawUnsafe('UPDATE max_backend.group_chat_members SET left_at=now() WHERE group_chat_id=$1::uuid AND user_id=$2::uuid AND left_at IS NULL',id,self.id);
  res.status(204).send();
 }catch(e){next(e);}});
 export {router as groupChatsRouter};
