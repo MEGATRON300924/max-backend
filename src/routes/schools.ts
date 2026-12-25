@@ -460,13 +460,14 @@ router.get('/:schoolId/members', async (req: AuthenticatedRequest, res, next) =>
   try {
     const schoolId = idSchema.parse(req.params.schoolId);
     await requireSchoolRole(schoolId, req, ['OWNER', 'ADMIN']);
+    const includeInactive = req.query.includeInactive === 'true';
     const members = await prisma.schoolMembership.findMany({
-      where: { schoolId, status: 'ACTIVE' },
+      where: { schoolId, status: includeInactive ? { in: ['ACTIVE', 'LEFT'] } : 'ACTIVE' },
       orderBy: [{ role: 'asc' }, { createdAt: 'asc' }],
       select: {
         id: true, role: true, status: true, createdAt: true,
         user: { select: { authSubject: true, email: true, displayName: true, avatarUrl: true } },
-        student: { select: { id: true, studentNumber: true, classroomId: true } },
+        student: { select: { id: true, studentNumber: true, matriculationNumber: true, classroomId: true } },
         teacher: { select: { id: true, staffNumber: true, department: true } }
       }
     });

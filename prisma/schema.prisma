@@ -1029,6 +1029,7 @@ model School {
   createdAt      DateTime              @default(now()) @map("created_at")
   updatedAt      DateTime              @updatedAt @map("updated_at")
   memberships    SchoolMembership[]
+  auditEvents    SchoolAuditEvent[]
   membershipApplications SchoolMembershipApplication[]
   rosterEntries SchoolRosterEntry[]
   invitations    SchoolInvitation[]
@@ -1093,6 +1094,22 @@ model SchoolMembership {
   @@index([authSubject, status])
   @@index([schoolId, role, status])
   @@map("school_memberships")
+  @@schema("max_backend")
+}
+
+model SchoolAuditEvent {
+  id                 String   @id @default(uuid()) @db.Uuid
+  schoolId           String   @map("school_id") @db.Uuid
+  actorSubject       String   @map("actor_subject")
+  action             String   @db.VarChar(100)
+  targetMembershipId String?  @map("target_membership_id") @db.Uuid
+  metadata           Json?
+  createdAt          DateTime @default(now()) @map("created_at")
+  school             School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, createdAt])
+  @@index([targetMembershipId])
+  @@map("school_audit_events")
   @@schema("max_backend")
 }
 
