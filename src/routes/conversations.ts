@@ -554,7 +554,8 @@ conversationsRouter.post('/:id/title/generate', async (req: AuthenticatedRequest
       select: { title: true }
     });
     const latestTitle = String(latestConversation?.title || '');
-    if (latestTitle !== input.expectedTitle && latestTitle !== serverFallbackTitle && !isGenericTitle) {
+    const latestIsGenericTitle = !latestTitle || /^(new chat|conversation|chat|pdf|help|question|explain|study|hey+|hi+|hello+)$/i.test(latestTitle.trim());
+    if (latestTitle !== input.expectedTitle && latestTitle !== serverFallbackTitle && !latestIsGenericTitle) {
       res.json({ data: { title: latestTitle, generated: false } });
       return;
     }
