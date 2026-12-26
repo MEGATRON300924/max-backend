@@ -494,7 +494,9 @@ export async function getGoogleCalendarEventForConfirmation(context: ToolContext
 
 
 async function maxAuthNotionRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
-  return maxAuthService.provider(resolveMaxAuthGoogleUserId(context), 'notion', path, init);
+  const userId = context.authSubject?.trim();
+  if (!userId) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in to MAX Auth before using Notion.');
+  return maxAuthService.provider(userId, 'notion', path, init);
 }
 
 const githubEnabled = Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && env.GITHUB_APP_INSTALLATION_ID && env.GITHUB_ALLOWED_OWNERS.trim() && env.GITHUB_ALLOWED_AUTH_SUBJECTS.trim());
