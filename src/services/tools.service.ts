@@ -321,6 +321,14 @@ const notionDataSourceInput = z.object({
   filter: z.record(z.unknown()).optional(),
   sorts: z.array(z.record(z.unknown())).max(10).optional()
 }).strict();
+const notionBlockAppendInput = z.object({
+  blockId: z.string().trim().min(1).max(200),
+  children: z.array(z.record(z.string(), z.unknown())).min(1).max(100)
+}).strict();
+const notionBlockUpdateInput = z.object({
+  blockId: z.string().trim().min(1).max(200),
+  patch: z.record(z.string(), z.unknown())
+}).strict().refine((value) => Object.keys(value.patch).length > 0, { message: 'At least one Notion block field must be updated' });
 const notionPageCreateInput = z.object({
   parent: z.record(z.unknown()),
   properties: z.record(z.unknown()),
@@ -552,6 +560,14 @@ const tools: MaxTool[] = [
   {
     name: 'notion.data_source.query', capability: 'notion', description: 'Query records in an authorized Notion data source.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'notion_data_source_query', description: 'Query an authorized Notion data source using optional Notion filter and sort objects. Use a data source ID returned by Notion search or page metadata.', parameters: { type: 'object', properties: { dataSourceId: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' }, filter: { type: 'object' }, sorts: { type: 'array', items: { type: 'object' } } }, required: ['dataSourceId'] } }
+  },
+  {
+    name: 'notion.blocks.append', capability: 'notion', description: 'Append content blocks to an authorized Notion page or block.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: true,
+    declaration: { name: 'notion_blocks_append', description: 'Append one or more Notion content blocks after the user confirms the target page and content. Supply the target block ID and valid Notion block objects.', parameters: { type: 'object', properties: { blockId: { type: 'string' }, children: { type: 'array', items: { type: 'object' } } }, required: ['blockId','children'] } }
+  },
+  {
+    name: 'notion.block.update', capability: 'notion', description: 'Update an existing content block in an authorized Notion page.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: true,
+    declaration: { name: 'notion_block_update', description: 'Update a Notion block after the user confirms the exact target and changes. Supply blockId and a valid type-specific Notion block patch.', parameters: { type: 'object', properties: { blockId: { type: 'string' }, patch: { type: 'object' } }, required: ['blockId','patch'] } }
   },
   {
     name: 'notion.page.create', capability: 'notion', description: 'Create a page in a Notion location explicitly authorized by the user.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: true,
@@ -1087,6 +1103,8 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'notion.page.get') return notionPageInput.parse(input);
   if (name === 'notion.blocks.list') return notionBlocksInput.parse(input);
   if (name === 'notion.data_source.query') return notionDataSourceInput.parse(input);
+  if (name === 'notion.blocks.append') return notionBlockAppendInput.parse(input);
+  if (name === 'notion.block.update') return notionBlockUpdateInput.parse(input);
   if (name === 'notion.page.create') return notionPageCreateInput.parse(input);
   if (name === 'notion.page.update') return notionPageUpdateInput.parse(input);
   if (name === 'google.drive.list') return googleDriveListInput.parse(input);
@@ -1353,6 +1371,12 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         ...(query.filter ? { filter: query.filter } : {}),
         ...(query.sorts ? { sorts: query.sorts } : {})
       } })) as object };
+    } else if (name === 'notion.blocks.append') {
+      const data = validateToolInput(name, input) as z.infer<typeof notionBlockAppendInput>;
+      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/blocks/' + encodeURIComponent(data.blockId) + '/children', context, { method: 'POST', body: { children: data.children } })) as object };
+    } else if (name === 'notion.block.update') {
+      const data = validateToolInput(name, input) as z.infer<typeof notionBlockUpdateInput>;
+      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/blocks/' + encodeURIComponent(data.blockId), context, { method: 'PATCH', body: data.patch })) as object };
     } else if (name === 'notion.page.create') {
       const data = validateToolInput(name, input) as z.infer<typeof notionPageCreateInput>;
       result = { success: true, tool: name, ...(await maxAuthNotionRequest('/pages', context, { method: 'POST', body: data })) as object };
