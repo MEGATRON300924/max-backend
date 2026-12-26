@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listTools, validateToolInput } from './tools.service.js';
+import { getGeminiTools, listTools, validateToolInput } from './tools.service.js';
 
 describe('Notion tools', () => {
   it('registers read tools without confirmation', () => {
@@ -12,6 +12,10 @@ describe('Notion tools', () => {
     for (const name of ['notion.blocks.append', 'notion.block.update', 'notion.page.create', 'notion.page.update']) {
       expect(listTools().find((tool) => tool.name === name)?.requiresConfirmation).toBe(true);
     }
+  });
+
+  it('does not expose private Notion tools in shared family conversations', () => {
+    expect(getGeminiTools('family').some((tool) => tool.name.startsWith('notion_'))).toBe(false);
   });
 
   it('validates bounded search and page/block identifiers', () => {
