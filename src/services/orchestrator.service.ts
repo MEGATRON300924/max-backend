@@ -442,12 +442,12 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
   ].filter(Boolean).join('\n');
 }
 
-type IntegrationProvider = 'google' | 'spotify' | 'discord' | 'microsoft' | 'github';
+type IntegrationProvider = 'google' | 'spotify' | 'discord' | 'microsoft' | 'github' | 'notion';
 
 function detectExplicitIntegrationConnect(content: string): IntegrationProvider | null {
   const value = String(content || '').trim().toLowerCase();
   if (!/\b(connect|link|authorize|reconnect)\b/.test(value)) return null;
-  const providers: IntegrationProvider[] = ['google', 'spotify', 'discord', 'microsoft', 'github'];
+  const providers: IntegrationProvider[] = ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion'];
   return providers.find((provider) => new RegExp('\b' + provider + '\b', 'i').test(value)) ?? null;
 }
 
