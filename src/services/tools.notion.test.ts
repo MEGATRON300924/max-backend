@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { resolveGeminiTool, validateToolInput } from './tools.service.js';
+import { listTools, validateToolInput } from './tools.service.js';
 
 describe('Notion tools', () => {
   it('registers read tools without confirmation', () => {
     for (const name of ['notion_search', 'notion_page_get', 'notion_blocks_list', 'notion_data_source_query']) {
-      expect(resolveGeminiTool(name)?.requiresConfirmation).toBe(false);
+      expect(listTools().find((tool) => tool.name === name)?.requiresConfirmation).toBe(false);
     }
   });
 
   it('requires confirmation for page creation and updates', () => {
-    expect(resolveGeminiTool('notion_page_create')?.requiresConfirmation).toBe(true);
-    expect(resolveGeminiTool('notion_page_update')?.requiresConfirmation).toBe(true);
+    expect(listTools().find((tool) => tool.name === 'notion.page.create')?.requiresConfirmation).toBe(true);
+    expect(listTools().find((tool) => tool.name === 'notion.page.update')?.requiresConfirmation).toBe(true);
   });
 
   it('validates bounded search and page/block identifiers', () => {
