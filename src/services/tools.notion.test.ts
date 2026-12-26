@@ -3,7 +3,7 @@ import { listTools, validateToolInput } from './tools.service.js';
 
 describe('Notion tools', () => {
   it('registers read tools without confirmation', () => {
-    for (const name of ['notion_search', 'notion_page_get', 'notion_blocks_list', 'notion_data_source_query']) {
+    for (const name of ['notion.search', 'notion.page.get', 'notion.blocks.list', 'notion.data_source.query']) {
       expect(listTools().find((tool) => tool.name === name)?.requiresConfirmation).toBe(false);
     }
   });
