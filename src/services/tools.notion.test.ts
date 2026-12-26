@@ -8,9 +8,10 @@ describe('Notion tools', () => {
     }
   });
 
-  it('requires confirmation for page creation and updates', () => {
-    expect(listTools().find((tool) => tool.name === 'notion.page.create')?.requiresConfirmation).toBe(true);
-    expect(listTools().find((tool) => tool.name === 'notion.page.update')?.requiresConfirmation).toBe(true);
+  it('requires confirmation for all Notion writes', () => {
+    for (const name of ['notion.blocks.append', 'notion.block.update', 'notion.page.create', 'notion.page.update']) {
+      expect(listTools().find((tool) => tool.name === name)?.requiresConfirmation).toBe(true);
+    }
   });
 
   it('validates bounded search and page/block identifiers', () => {
@@ -19,6 +20,17 @@ describe('Notion tools', () => {
     expect(validateToolInput('notion.blocks.list', { blockId: 'block-123', pageSize: 10 })).toMatchObject({ blockId: 'block-123', pageSize: 10 });
     expect(() => validateToolInput('notion.search', { query: 'x', pageSize: 500 })).toThrow();
     expect(() => validateToolInput('notion.page.get', { pageId: '' })).toThrow();
+  });
+
+  it('validates block append and update payloads', () => {
+    expect(validateToolInput('notion.blocks.append', {
+      blockId: 'page-123',
+      children: [{ paragraph: { rich_text: [{ type: 'text', text: { content: 'Hello' } }] } }]
+    })).toMatchObject({ blockId: 'page-123' });
+    expect(validateToolInput('notion.block.update', { blockId: 'block-123', patch: { archived: true } }))
+      .toMatchObject({ blockId: 'block-123', patch: { archived: true } });
+    expect(() => validateToolInput('notion.blocks.append', { blockId: 'page-123', children: [] })).toThrow();
+    expect(() => validateToolInput('notion.block.update', { blockId: 'block-123', patch: {} })).toThrow();
   });
 
   it('requires a destination and properties for page creation', () => {
