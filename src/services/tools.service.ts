@@ -538,27 +538,27 @@ const tools: MaxTool[] = [
   { name: 'github.create_pull_request', capability: 'github', description: 'Create a branch, commit code changes, and open a pull request.', enabled: githubEnabled, requiresConfirmation: true, declaration: { name: 'github_create_pull_request', description: 'After explicit user confirmation, create a new branch and one commit with proposed files, then open a pull request. Never commit directly to the base branch. Read relevant files first, keep changes minimal, and do not modify GitHub Actions workflows.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, baseBranch: { type: 'string' }, branchName: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path','content'] } } }, required: ['owner','repo','baseBranch','branchName','title','body','files'] } } },
 
   {
-    name: 'notion.search', capability: 'notion', description: 'Search pages and data sources in the Notion workspace connected to this MAX account.', enabled: true, requiresConfirmation: false,
+    name: 'notion.search', capability: 'notion', description: 'Search pages and data sources in the Notion workspace connected to this MAX account.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'notion_search', description: 'Search the connected Notion workspace for pages or data sources. Use a concise query and summarize matching titles and URLs. Only resources made available to the Notion integration are searchable.', parameters: { type: 'object', properties: { query: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' } } } }
   },
   {
-    name: 'notion.page.get', capability: 'notion', description: 'Read a page from the connected Notion workspace.', enabled: true, requiresConfirmation: false,
+    name: 'notion.page.get', capability: 'notion', description: 'Read a page from the connected Notion workspace.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'notion_page_get', description: 'Retrieve a Notion page by its page ID. Use an ID returned by notion_search or another authorized Notion result.', parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] } }
   },
   {
-    name: 'notion.blocks.list', capability: 'notion', description: 'Read the content blocks inside an authorized Notion page or block.', enabled: true, requiresConfirmation: false,
+    name: 'notion.blocks.list', capability: 'notion', description: 'Read the content blocks inside an authorized Notion page or block.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'notion_blocks_list', description: 'List child blocks for a Notion page or block. Use the page/block ID returned by a Notion read. Follow pagination only when needed.', parameters: { type: 'object', properties: { blockId: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' } }, required: ['blockId'] } }
   },
   {
-    name: 'notion.data_source.query', capability: 'notion', description: 'Query records in an authorized Notion data source.', enabled: true, requiresConfirmation: false,
+    name: 'notion.data_source.query', capability: 'notion', description: 'Query records in an authorized Notion data source.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'notion_data_source_query', description: 'Query an authorized Notion data source using optional Notion filter and sort objects. Use a data source ID returned by Notion search or page metadata.', parameters: { type: 'object', properties: { dataSourceId: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' }, filter: { type: 'object' }, sorts: { type: 'array', items: { type: 'object' } } }, required: ['dataSourceId'] } }
   },
   {
-    name: 'notion.page.create', capability: 'notion', description: 'Create a page in a Notion location explicitly authorized by the user.', enabled: true, requiresConfirmation: true,
+    name: 'notion.page.create', capability: 'notion', description: 'Create a page in a Notion location explicitly authorized by the user.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: true,
     declaration: { name: 'notion_page_create', description: 'Create a Notion page after the user confirms the destination and content. Supply a valid parent object and page properties using the Notion API schema. The parent must be accessible to this integration.', parameters: { type: 'object', properties: { parent: { type: 'object' }, properties: { type: 'object' }, children: { type: 'array', items: { type: 'object' } } }, required: ['parent','properties'] } }
   },
   {
-    name: 'notion.page.update', capability: 'notion', description: 'Update properties or metadata on an existing authorized Notion page.', enabled: true, requiresConfirmation: true,
+    name: 'notion.page.update', capability: 'notion', description: 'Update properties or metadata on an existing authorized Notion page.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: true,
     declaration: { name: 'notion_page_update', description: 'Update a Notion page only after the user confirms the exact page and changes. Supply pageId and at least one of properties, archived, icon or cover. Do not archive or overwrite a page without explicit confirmation.', parameters: { type: 'object', properties: { pageId: { type: 'string' }, properties: { type: 'object' }, archived: { type: 'boolean' }, icon: { type: 'object' }, cover: { type: 'object' } }, required: ['pageId'] } }
   },
   {
