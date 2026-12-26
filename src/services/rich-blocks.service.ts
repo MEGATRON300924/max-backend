@@ -111,6 +111,21 @@ export function buildFootballContext(match: JsonRecord): string {
   ].filter(Boolean).join('\n');
 }
 
+export function buildFootballOverviewContext(club: string, overview: FootballOverview): string {
+  const line = (label: string, m: FootballOverview['lastResult']) => {
+    if (!m) return '';
+    const home = m.home as { name?: string; score?: number | null };
+    const away = m.away as { name?: string; score?: number | null };
+    const score = home.score == null || away.score == null ? 'vs' : home.score + '-' + away.score;
+    return label + ': ' + home.name + ' ' + score + ' ' + away.name + (m.league ? ' (' + m.league + ')' : '');
+  };
+  return [
+    'The user asked for the latest on ' + club + ' and already sees a scoreboard card with their last result and next fixture. Verified football data:',
+    line('Last result', overview.lastResult), line('Next fixture', overview.nextFixture),
+    'Write a short, useful briefing about what is happening with ' + club + ' right now: the biggest current story (including any off-field, legal or league news), transfer news and rumours, injuries and team news, and what the last result and next fixture mean. Use web search if you have it and name sources and how recent they are. If you cannot find reliable current news, say so plainly. Do not invent facts and do not just repeat the scoreboard.'
+  ].filter(Boolean).join('\n');
+}
+
 async function resolveFootball(prompt: string): Promise<RichResolution | null> {
   const query = detectFootballQuery(prompt);
   if (!query) return null;
@@ -152,6 +167,7 @@ export async function resolveFootballOverview(prompt: string, timezone = 'UTC'):
   const hasData = Boolean(overview.lastResult || overview.nextFixture || overview.fixtures.length || overview.results.length || overview.table.length);
   if (!hasData) return { blocks: [], context: '', directText: 'No football data was found for ' + subject + ' right now.' };
   let directText = 'Here is the latest football data for ' + subject + '.';
+  let newsFound = false;
   // News is optional. A search failure must never suppress the structured football data.
   if (query.news && query.club) {
     try {
@@ -162,8 +178,14 @@ export async function resolveFootballOverview(prompt: string, timezone = 'UTC'):
       const text = String(news.text || '').trim();
       if (news.citations.length && text && !/quota|rate.limit|unable to (?:retrieve|search|access)|search (?:failed|unavailable)|provider error|try again|cannot (?:retrieve|search|access)/i.test(text)) {
         directText += '\n\n' + text.slice(0, 2500);
+        newsFound = true;
       }
     } catch { /* News is optional; do not expose provider errors. */ }
+  }
+  // The user asked for news but the search gave nothing usable: let the model write the briefing
+  // instead of showing only the scoreboard card.
+  if (query.news && query.club && !newsFound) {
+    return { blocks: [{ type: 'football_overview', overview }], context: buildFootballOverviewContext(query.club, overview), directText: '' };
   }
   return { blocks: [{ type: 'football_overview', overview }], context: '', directText };
 }
