@@ -32,7 +32,14 @@ describe('football overview routing', () => {
     const result = await resolveRichBlocks('latest on Man City', undefined, 'Africa/Lagos');
     expect(mocks.overview).toHaveBeenCalledWith(expect.objectContaining({ club: 'Manchester City', timezone: 'Africa/Lagos' }));
     expect(result?.blocks[0]?.type).toBe('football_overview');
-    expect(mocks.search).not.toHaveBeenCalled();
+    expect(mocks.search).toHaveBeenCalled();
+  });
+  it('hands news requests to the model when search gives nothing', async () => {
+    mocks.search.mockRejectedValue(new Error('429 quota exceeded'));
+    const result = await resolveRichBlocks('whats the latest on Manchester city');
+    expect(result?.blocks[0]?.type).toBe('football_overview');
+    expect(result?.directText).toBe('');
+    expect(result?.context).toContain('briefing');
   });
   it.each([new Error('429 quota exceeded'), new Error('search unavailable')])('keeps football block when news fails', async error => {
     mocks.search.mockRejectedValue(error);

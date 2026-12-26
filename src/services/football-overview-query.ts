@@ -230,5 +230,5 @@ export function detectFootballOverview(prompt: string): FootballOverviewQuery | 
   const league = leagues.find(([, pattern]) => pattern.test(raw))?.[0];
   if (!match && !league) return null;
   const club = match ? (canonicalClubNames[match[1]] || ONBOARDING_CLUBS.find(([slug]) => slug === match[1])?.[1].replace(/\s*\([^)]*\)/g, '')) : undefined;
-  return { ...(club ? { club } : {}), ...(league ? { league } : {}), news: /\bnews\b/i.test(raw) };
+  return { ...(club ? { club } : {}), ...(league ? { league } : {}), news: /\b(?:news|latest|updates?|happening|transfers?|rumou?rs?|injur(?:y|ies)|stories|story)\b/i.test(raw) && !/\b(?:results?|fixtures?|standings|table|scores?)\b/i.test(raw.replace(/latest (?:results?|fixtures?|scores?)/gi,'')) || /\bnews\b/i.test(raw) };
 }
