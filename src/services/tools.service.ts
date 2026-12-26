@@ -302,6 +302,40 @@ const calendarUpdateInput = z.object({
   })
 });
 
+
+const notionSearchInput = z.object({
+  query: z.string().trim().max(200).optional(),
+  pageSize: z.number().int().min(1).max(50).optional(),
+  startCursor: z.string().trim().max(500).optional()
+}).strict();
+const notionPageInput = z.object({ pageId: z.string().trim().min(1).max(200) }).strict();
+const notionBlocksInput = z.object({
+  blockId: z.string().trim().min(1).max(200),
+  pageSize: z.number().int().min(1).max(50).optional(),
+  startCursor: z.string().trim().max(500).optional()
+}).strict();
+const notionDataSourceInput = z.object({
+  dataSourceId: z.string().trim().min(1).max(200),
+  pageSize: z.number().int().min(1).max(50).optional(),
+  startCursor: z.string().trim().max(500).optional(),
+  filter: z.record(z.unknown()).optional(),
+  sorts: z.array(z.record(z.unknown())).max(10).optional()
+}).strict();
+const notionPageCreateInput = z.object({
+  parent: z.record(z.unknown()),
+  properties: z.record(z.unknown()),
+  children: z.array(z.record(z.unknown())).max(100).optional()
+}).strict();
+const notionPageUpdateInput = z.object({
+  pageId: z.string().trim().min(1).max(200),
+  properties: z.record(z.unknown()).optional(),
+  archived: z.boolean().optional(),
+  icon: z.record(z.unknown()).optional(),
+  cover: z.record(z.unknown()).optional()
+}).strict().refine((value) => Boolean(value.properties || value.archived !== undefined || value.icon || value.cover), {
+  message: 'At least one Notion page field must be updated'
+});
+
 const googleIdInput = z.object({ id: z.string().trim().min(1).max(500) });
 const googleDocCreateInput = z.object({ title: z.string().trim().min(1).max(200) });
 const googleDriveListInput = z.object({ q: z.string().max(2000).optional(), pageSize: z.number().int().min(1).max(100).optional(), pageToken: z.string().max(2000).optional(), orderBy: z.string().max(500).optional() });
@@ -458,6 +492,11 @@ export async function getGoogleCalendarEventForConfirmation(context: ToolContext
   return maxAuthCalendarRequest('/events/' + encodeURIComponent(eventId) + (calendarId ? '?calendarId=' + encodeURIComponent(calendarId) : ''), context);
 }
 
+
+async function maxAuthNotionRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
+  return maxAuthService.provider(resolveMaxAuthGoogleUserId(context), 'notion', path, init);
+}
+
 const githubEnabled = Boolean(env.GITHUB_APP_ID && env.GITHUB_APP_PRIVATE_KEY && env.GITHUB_APP_INSTALLATION_ID && env.GITHUB_ALLOWED_OWNERS.trim() && env.GITHUB_ALLOWED_AUTH_SUBJECTS.trim());
 
 const tools: MaxTool[] = [
@@ -495,6 +534,31 @@ const tools: MaxTool[] = [
   { name: 'github.repository.inspect', capability: 'github', description: 'Inspect a repository before coding: read its README, default branch, language, and file tree. Use the exact repository selected from github.repositories.', enabled: githubEnabled, requiresConfirmation: false, declaration: { name: 'github_repository_inspect', description: 'Inspect a GitHub repository before making changes. Returns repository metadata, README text, default branch and a bounded file tree. Use this to understand the project structure and identify the correct existing paths before editing.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' } }, required: ['owner','repo'] } } },
   { name: 'github.file.get', capability: 'github', description: 'Read a file from the exact selected GitHub repository.', enabled: githubEnabled, requiresConfirmation: false, declaration: { name: 'github_file_get', description: 'Read a repository file before editing it. Use the exact owner/repo selected from the connected repository list and a path found in the repository tree. Provide owner, repo, path, and optional branch/ref.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, path: { type: 'string' }, ref: { type: 'string' } }, required: ['owner','repo','path'] } } },
   { name: 'github.create_pull_request', capability: 'github', description: 'Create a branch, commit code changes, and open a pull request.', enabled: githubEnabled, requiresConfirmation: true, declaration: { name: 'github_create_pull_request', description: 'After explicit user confirmation, create a new branch and one commit with proposed files, then open a pull request. Never commit directly to the base branch. Read relevant files first, keep changes minimal, and do not modify GitHub Actions workflows.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, baseBranch: { type: 'string' }, branchName: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path','content'] } } }, required: ['owner','repo','baseBranch','branchName','title','body','files'] } } },
+
+  {
+    name: 'notion.search', capability: 'notion', description: 'Search pages and data sources in the Notion workspace connected to this MAX account.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'notion_search', description: 'Search the connected Notion workspace for pages or data sources. Use a concise query and summarize matching titles and URLs. Only resources made available to the Notion integration are searchable.', parameters: { type: 'object', properties: { query: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' } } } }
+  },
+  {
+    name: 'notion.page.get', capability: 'notion', description: 'Read a page from the connected Notion workspace.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'notion_page_get', description: 'Retrieve a Notion page by its page ID. Use an ID returned by notion_search or another authorized Notion result.', parameters: { type: 'object', properties: { pageId: { type: 'string' } }, required: ['pageId'] } }
+  },
+  {
+    name: 'notion.blocks.list', capability: 'notion', description: 'Read the content blocks inside an authorized Notion page or block.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'notion_blocks_list', description: 'List child blocks for a Notion page or block. Use the page/block ID returned by a Notion read. Follow pagination only when needed.', parameters: { type: 'object', properties: { blockId: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' } }, required: ['blockId'] } }
+  },
+  {
+    name: 'notion.data_source.query', capability: 'notion', description: 'Query records in an authorized Notion data source.', enabled: true, requiresConfirmation: false,
+    declaration: { name: 'notion_data_source_query', description: 'Query an authorized Notion data source using optional Notion filter and sort objects. Use a data source ID returned by Notion search or page metadata.', parameters: { type: 'object', properties: { dataSourceId: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' }, filter: { type: 'object' }, sorts: { type: 'array', items: { type: 'object' } } }, required: ['dataSourceId'] } }
+  },
+  {
+    name: 'notion.page.create', capability: 'notion', description: 'Create a page in a Notion location explicitly authorized by the user.', enabled: true, requiresConfirmation: true,
+    declaration: { name: 'notion_page_create', description: 'Create a Notion page after the user confirms the destination and content. Supply a valid parent object and page properties using the Notion API schema. The parent must be accessible to this integration.', parameters: { type: 'object', properties: { parent: { type: 'object' }, properties: { type: 'object' }, children: { type: 'array', items: { type: 'object' } } }, required: ['parent','properties'] } }
+  },
+  {
+    name: 'notion.page.update', capability: 'notion', description: 'Update properties or metadata on an existing authorized Notion page.', enabled: true, requiresConfirmation: true,
+    declaration: { name: 'notion_page_update', description: 'Update a Notion page only after the user confirms the exact page and changes. Supply pageId and at least one of properties, archived, icon or cover. Do not archive or overwrite a page without explicit confirmation.', parameters: { type: 'object', properties: { pageId: { type: 'string' }, properties: { type: 'object' }, archived: { type: 'boolean' }, icon: { type: 'object' }, cover: { type: 'object' } }, required: ['pageId'] } }
+  },
   {
     name: 'google.drive.list', capability: 'google.drive', description: 'Read files the user has authorized MAX to access in Google Drive.', enabled: true, requiresConfirmation: false,
     declaration: { name: 'google_drive_list', description: 'List the user-authorized Google Drive files. Use q for targeted searches.', parameters: { type: 'object', properties: { q: { type: 'string' }, pageSize: { type: 'number' }, pageToken: { type: 'string' }, orderBy: { type: 'string' } } } }
@@ -1016,6 +1080,13 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'calendar.create') return calendarCreateInput.parse(input);
   if (name === 'calendar.update') return calendarUpdateInput.parse(input);
   if (name === 'calendar.delete') return calendarDeleteInput.parse(input);
+
+  if (name === 'notion.search') return notionSearchInput.parse(input);
+  if (name === 'notion.page.get') return notionPageInput.parse(input);
+  if (name === 'notion.blocks.list') return notionBlocksInput.parse(input);
+  if (name === 'notion.data_source.query') return notionDataSourceInput.parse(input);
+  if (name === 'notion.page.create') return notionPageCreateInput.parse(input);
+  if (name === 'notion.page.update') return notionPageUpdateInput.parse(input);
   if (name === 'google.drive.list') return googleDriveListInput.parse(input);
   if (name === 'google.drive.get' || name === 'google.drive.delete' || name === 'google.docs.get' || name === 'google.slides.get') return googleIdInput.parse(input);
   if (name === 'google.gmail.drafts.list') return googleGmailDraftListInput.parse(input);
@@ -1254,6 +1325,39 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'store.product') {
       const data = validateToolInput(name, input) as z.infer<typeof storeProductInput>;
       result = { success: true, tool: name, ...(await storeService.product(data.slug)) };
+
+    } else if (name === 'notion.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof notionSearchInput>;
+      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/search', context, { method: 'POST', body: {
+        ...(data.query ? { query: data.query } : {}),
+        ...(data.pageSize ? { page_size: data.pageSize } : {}),
+        ...(data.startCursor ? { start_cursor: data.startCursor } : {})
+      } })) as object };
+    } else if (name === 'notion.page.get') {
+      const data = validateToolInput(name, input) as z.infer<typeof notionPageInput>;
+      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/pages/' + encodeURIComponent(data.pageId), context)) as object };
+    } else if (name === 'notion.blocks.list') {
+      const data = validateToolInput(name, input) as z.infer<typeof notionBlocksInput>;
+      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/blocks/' + encodeURIComponent(data.blockId) + '/children', context, { query: {
+        page_size: data.pageSize,
+        start_cursor: data.startCursor
+      } })) as object };
+    } else if (name === 'notion.data_source.query') {
+      const data = validateToolInput(name, input) as z.infer<typeof notionDataSourceInput>;
+      const { dataSourceId, ...query } = data;
+      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/data-sources/' + encodeURIComponent(dataSourceId) + '/query', context, { method: 'POST', body: {
+        ...(query.pageSize ? { page_size: query.pageSize } : {}),
+        ...(query.startCursor ? { start_cursor: query.startCursor } : {}),
+        ...(query.filter ? { filter: query.filter } : {}),
+        ...(query.sorts ? { sorts: query.sorts } : {})
+      } })) as object };
+    } else if (name === 'notion.page.create') {
+      const data = validateToolInput(name, input) as z.infer<typeof notionPageCreateInput>;
+      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/pages', context, { method: 'POST', body: data })) as object };
+    } else if (name === 'notion.page.update') {
+      const data = validateToolInput(name, input) as z.infer<typeof notionPageUpdateInput>;
+      const { pageId, ...patch } = data;
+      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/pages/' + encodeURIComponent(pageId), context, { method: 'PATCH', body: patch })) as object };
     } else if (name === 'google.drive.list') {
       const data = validateToolInput(name, input) as z.infer<typeof googleDriveListInput>;
       result = { success: true, tool: name, ...(await maxAuthGoogleRequest(resolveMaxAuthGoogleUserId(context), '/drive/files', { query: data })) as object };
