@@ -560,6 +560,8 @@ async function processToolCalls(
         'notion.search': 'Searching your Notion workspace',
         'notion.page.get': 'Reading a Notion page',
         'notion.blocks.list': 'Reading Notion page content',
+        'notion.blocks.append': 'Preparing Notion content blocks',
+        'notion.block.update': 'Preparing Notion block changes',
         'notion.data_source.query': 'Querying a Notion data source',
         'notion.page.create': 'Preparing a Notion page',
         'notion.page.update': 'Preparing Notion page changes'
