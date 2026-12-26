@@ -77,6 +77,21 @@ function formatConfirmationSummary(toolName: string, args: Record<string, unknow
   if (toolName === 'hosting.server.control') {
     return `${String(args.action || "Control")} server ${String(args.resourceId || "the selected server")}`;
   }
+  if (toolName === 'notion.page.create') {
+    const properties = typeof args.properties === 'object' && args.properties !== null ? args.properties as Record<string, unknown> : {};
+    const titleProperty = Object.values(properties).find((value) => value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>).title)) as Record<string, unknown> | undefined;
+    const titleParts = Array.isArray(titleProperty?.title) ? titleProperty.title as Array<Record<string, unknown>> : [];
+    const title = titleParts.map((part) => {
+      const text = part.text && typeof part.text === 'object' ? (part.text as Record<string, unknown>).content : undefined;
+      return typeof text === 'string' ? text : '';
+    }).join('').trim();
+    return title ? 'Create Notion page “' + title + '” in the selected location' : 'Create a Notion page in the selected location';
+  }
+  if (toolName === 'notion.page.update') {
+    const pageId = String(args.pageId || 'the selected page');
+    const fields = Object.keys(args).filter((key) => key !== 'pageId').join(', ');
+    return 'Update Notion page ' + pageId + (fields ? ': ' + fields : '');
+  }
   if (toolName === 'home.execute') {
     const parameters = typeof args.parameters === 'object' && args.parameters !== null ? args.parameters as Record<string, unknown> : {};
     const action = String(args.action || '').toLowerCase();
