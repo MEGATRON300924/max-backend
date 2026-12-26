@@ -18,6 +18,10 @@ describe('Notion tools', () => {
     expect(getGeminiTools('family').some((tool) => tool.name.startsWith('notion_'))).toBe(false);
   });
 
+  it('accepts Notion as a supported OAuth connection provider', () => {
+    expect(validateToolInput('integrations.connect', { provider: 'notion' })).toEqual({ provider: 'notion' });
+  });
+
   it('validates bounded search and page/block identifiers', () => {
     expect(validateToolInput('notion.search', { query: 'roadmap', pageSize: 20 })).toMatchObject({ query: 'roadmap', pageSize: 20 });
     expect(validateToolInput('notion.page.get', { pageId: 'page-123' })).toEqual({ pageId: 'page-123' });
