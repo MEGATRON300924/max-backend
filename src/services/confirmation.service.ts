@@ -77,6 +77,14 @@ function formatConfirmationSummary(toolName: string, args: Record<string, unknow
   if (toolName === 'hosting.server.control') {
     return `${String(args.action || "Control")} server ${String(args.resourceId || "the selected server")}`;
   }
+  if (toolName === 'notion.blocks.append') {
+    const count = Array.isArray(args.children) ? args.children.length : 0;
+    return 'Append ' + count + ' content block' + (count === 1 ? '' : 's') + ' to Notion block ' + String(args.blockId || 'the selected page');
+  }
+  if (toolName === 'notion.block.update') {
+    const patch = typeof args.patch === 'object' && args.patch !== null ? Object.keys(args.patch as Record<string, unknown>).join(', ') : 'the selected fields';
+    return 'Update Notion block ' + String(args.blockId || 'the selected block') + ': ' + patch;
+  }
   if (toolName === 'notion.page.create') {
     const properties = typeof args.properties === 'object' && args.properties !== null ? args.properties as Record<string, unknown> : {};
     const titleProperty = Object.values(properties).find((value) => value && typeof value === 'object' && Array.isArray((value as Record<string, unknown>).title)) as Record<string, unknown> | undefined;
