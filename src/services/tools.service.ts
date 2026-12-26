@@ -204,7 +204,7 @@ export type MaxTool = {
 
 const githubFileInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), path: z.string().trim().min(1).max(400), ref: z.string().trim().max(200).optional() });
 const githubRepositoryInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100) });
-const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github']) });
+const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion']) });
 const maxConnectSearchInput = z.object({ query: z.string().trim().min(1).max(100) }).strict();
 const maxConnectProvisionInput = z.object({
   applicationId: z.string().uuid()
@@ -1213,7 +1213,8 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         spotify: '/connected-accounts/spotify/connect',
         discord: '/connected-accounts/discord/connect',
         microsoft: '/connected-accounts/microsoft/connect',
-        github: '/connected-accounts/github/connect'
+        github: '/connected-accounts/github/connect',
+        notion: '/integrations/notion/connect'
       };
       const response = await maxAuthUserGet(context.authAccessToken, connectPaths[provider]);
       if (!response.ok) {
