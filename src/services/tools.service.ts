@@ -1186,19 +1186,7 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         ? context.simulation.toolResponses as Record<string, unknown> : {};
       if (Object.prototype.hasOwnProperty.call(customResponses, name)) {
         result = customResponses[name];
-      } else if (name === 'integrations.list') {
-      const subject = context.authSubject?.trim();
-      if (!subject) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in with your MAX Auth account to view connected integrations.');
-      const payload = await maxAuthService.connectedAccounts<unknown>(subject);
-      const data = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
-      const accounts = Array.isArray(payload) ? payload : data.accounts;
-      if (!Array.isArray(accounts)) throw new ApiError(502, 'MAX_AUTH_INVALID_ACCOUNTS', 'MAX Auth returned an unexpected connected accounts response.');
-      const connections = accounts.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')).map((item) => ({
-        provider: typeof item.provider === 'string' ? item.provider : null,
-        status: typeof item.status === 'string' ? item.status : null
-      }));
-      result = { success: true, tool: name, accountCount: connections.length, connections };
-    } else if (name === 'integrations.connect') {
+      } else if (name === 'integrations.connect') {
         const { provider } = integrationConnectInput.parse(input);
         const configured = context.simulation.connectedIntegrations && typeof context.simulation.connectedIntegrations === 'object'
           ? (context.simulation.connectedIntegrations as Record<string, unknown>)[provider] : undefined;
@@ -1222,6 +1210,18 @@ export async function executeTool(name: string, context: ToolContext, input: unk
           ...(mockData && typeof mockData === 'object' && !Array.isArray(mockData) ? mockData as Record<string, unknown> : { data: mockData ?? {} })
         };
       }
+    } else if (name === 'integrations.list') {
+      const subject = context.authSubject?.trim();
+      if (!subject) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in with your MAX Auth account to view connected integrations.');
+      const payload = await maxAuthService.connectedAccounts<unknown>(subject);
+      const data = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+      const accounts = Array.isArray(payload) ? payload : data.accounts;
+      if (!Array.isArray(accounts)) throw new ApiError(502, 'MAX_AUTH_INVALID_ACCOUNTS', 'MAX Auth returned an unexpected connected accounts response.');
+      const connections = accounts.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')).map((item) => ({
+        provider: typeof item.provider === 'string' ? item.provider : null,
+        status: typeof item.status === 'string' ? item.status : null
+      }));
+      result = { success: true, tool: name, accountCount: connections.length, connections };
     } else if (name === 'integrations.connect') {
       const { provider } = integrationConnectInput.parse(input);
       const connectPaths: Record<z.infer<typeof integrationConnectInput>['provider'], string> = {
