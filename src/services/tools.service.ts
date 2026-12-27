@@ -306,7 +306,8 @@ const calendarUpdateInput = z.object({
 const notionSearchInput = z.object({
   query: z.string().trim().max(200).optional(),
   pageSize: z.number().int().min(1).max(50).optional(),
-  startCursor: z.string().trim().max(500).optional()
+  startCursor: z.string().trim().max(500).optional(),
+  allPages: z.boolean().optional()
 }).strict();
 const notionPageInput = z.object({ pageId: z.string().trim().min(1).max(200) }).strict();
 const notionBlocksInput = z.object({
@@ -552,7 +553,7 @@ const tools: MaxTool[] = [
 
   {
     name: 'notion.search', capability: 'notion', description: 'Search pages and data sources in the Notion workspace connected to this MAX account.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
-    declaration: { name: 'notion_search', description: 'Search the connected Notion workspace for pages or data sources. Use a concise query and summarize matching titles and URLs. Only resources made available to the Notion integration are searchable.', parameters: { type: 'object', properties: { query: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' } } } }
+    declaration: { name: 'notion_search', description: 'Search the connected Notion workspace for pages or data sources. Use a concise query and summarize matching titles and URLs. Only resources made available to the Notion integration are searchable. For a workspace overview omit query and set allPages to true; results are bounded and may have more pages.', parameters: { type: 'object', properties: { query: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' }, allPages: { type: 'boolean' } } } }
   },
   {
     name: 'notion.page.get', capability: 'notion', description: 'Read a page from the connected Notion workspace.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
@@ -1366,11 +1367,25 @@ export async function executeTool(name: string, context: ToolContext, input: unk
 
     } else if (name === 'notion.search') {
       const data = validateToolInput(name, input) as z.infer<typeof notionSearchInput>;
-      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/search', context, { method: 'POST', body: {
-        ...(data.query ? { query: data.query } : {}),
-        ...(data.pageSize ? { page_size: data.pageSize } : {}),
-        ...(data.startCursor ? { start_cursor: data.startCursor } : {})
-      } })) as object };
+      let cursor = data.startCursor;
+      const collected: unknown[] = [];
+      const seenCursors = new Set<string>();
+      let last: Record<string, unknown> = {};
+      const maxPages = data.allPages ? 5 : 1;
+      for (let page = 0; page < maxPages; page += 1) {
+        last = await maxAuthNotionRequest('/search', context, { method: 'POST', body: {
+          ...(data.query ? { query: data.query } : {}),
+          page_size: data.pageSize ?? 50,
+          ...(cursor ? { start_cursor: cursor } : {})
+        } }) as Record<string, unknown>;
+        if (!Array.isArray(last.results)) throw new ApiError(502, 'NOTION_INVALID_SEARCH', 'Notion returned an unexpected search response.');
+        collected.push(...last.results);
+        const next = typeof last.next_cursor === 'string' ? last.next_cursor : undefined;
+        if (!last.has_more || !next || seenCursors.has(next)) break;
+        seenCursors.add(next);
+        cursor = next;
+      }
+      result = { ...last, success: true, tool: name, results: collected, returnedCount: collected.length };
     } else if (name === 'notion.page.get') {
       const data = validateToolInput(name, input) as z.infer<typeof notionPageInput>;
       result = { success: true, tool: name, ...(await maxAuthNotionRequest('/pages/' + encodeURIComponent(data.pageId), context)) as object };
