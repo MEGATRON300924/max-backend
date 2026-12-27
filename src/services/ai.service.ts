@@ -434,6 +434,12 @@ async function streamGemini(
       let event: any;
       try { event = JSON.parse(raw); } catch { continue; }
       const eventType = event.event_type ?? event.type;
+      // Some stream events carry the interaction directly rather than nested.
+      if (typeof event.interaction_id === 'string') interactionId = event.interaction_id;
+      if (event.interaction && typeof event.interaction.id === 'string') {
+        interactionId = event.interaction.id;
+        status = event.interaction.status ?? status;
+      }
       if (eventType === 'interaction.created' && event.interaction?.id) {
         interactionId = event.interaction.id;
         status = event.interaction.status ?? status;
@@ -475,6 +481,8 @@ async function streamGemini(
       consume(decoder.decode(value, { stream: true }));
     }
     consume(decoder.decode());
+    // A final SSE data line need not end with a newline.
+    if (buffer.trim()) consume('\n');
   } catch {
     logger.warn({ event: 'ai.provider.stream_interrupted', profile, provider: 'gemini', model: selectedModel, elapsedMs: Date.now() - requestStartedAt, emittedTextCharacters: fullText.length, emittedToolCalls: calls.size }, 'AI provider stream interrupted after stream start; request was not replayed');
     throw new ApiError(502, 'AI_STREAM_INTERRUPTED', 'The AI response stream was interrupted. Please retry your message.');
@@ -489,7 +497,9 @@ async function streamGemini(
     }
     return { id: call.id, name: call.name, args };
   });
-  if (!interactionId) throw new ApiError(502, 'AI_MISSING_INTERACTION_ID', 'Gemini returned no interaction identifier');
+  // Text-only responses can finish without an ID. Tool calls require one
+  // for continuation and confirmation; never execute them without it.
+  if (!interactionId && functionCalls.length) throw new ApiError(502, 'AI_MISSING_INTERACTION_ID', 'Gemini returned a tool call without an interaction identifier. Please retry.');
   if (!fullText.trim() && !functionCalls.length) throw new ApiError(502, 'AI_EMPTY_RESPONSE', 'Gemini returned no response');
   logger.info({ event: 'ai.provider.stream_completed', profile, provider: 'gemini', model: selectedModel, elapsedMs: Date.now() - requestStartedAt, emittedTextCharacters: fullText.length, emittedToolCalls: functionCalls.length }, 'AI provider stream completed');
   return { text: fullText, functionCalls, interactionId, status, model: selectedModel };
