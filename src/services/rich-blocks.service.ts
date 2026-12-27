@@ -130,9 +130,9 @@ export function buildFootballOverviewContext(club: string, overview: FootballOve
 // scorers and other detail requests still use the normal orchestration path.
 export function footballResultDirectText(prompt: string, match: JsonRecord): string {
   const clean = stripLegacyContext(prompt).trim().replace(/[?!.,]+$/g, '').trim();
-  if (!/^(?:who won|who wins|what was the (?:final )?score(?: of)?|what is the (?:final )?score(?: of)?|(?:the )?final score(?: of)?)\\s+[^?!.]+$/i.test(clean)) return '';
+  if (!/^(?:who won|who wins|what was the (?:final )?score(?: of)?|what is the (?:final )?score(?: of)?|(?:the )?final score(?: of)?)\s+[^?!.]+$/i.test(clean)) return '';
   // Do not short-circuit compound questions or requests for extra information.
-  if (/\\b(?:and|why|how|when|where|who|scorers?|goals?|highlights?|lineups?|stats|statistics|details|report|table|standings|explain|tell|show)\\b/i.test(clean.replace(/^(?:who won|who wins)\\s+/i, ''))) return '';
+  if (/\b(?:and|why|how|when|where|who|scorers?|goals?|highlights?|lineups?|stats|statistics|details|report|table|standings|explain|tell|show)\b/i.test(clean.replace(/^(?:who won|who wins)\s+/i, ''))) return '';
   if (match.status !== 'full_time') return '';
   const home = match.home as JsonRecord | undefined;
   const away = match.away as JsonRecord | undefined;
