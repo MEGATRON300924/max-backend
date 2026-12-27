@@ -306,7 +306,8 @@ const calendarUpdateInput = z.object({
 const notionSearchInput = z.object({
   query: z.string().trim().max(200).optional(),
   pageSize: z.number().int().min(1).max(50).optional(),
-  startCursor: z.string().trim().max(500).optional()
+  startCursor: z.string().trim().max(500).optional(),
+  allPages: z.boolean().optional()
 }).strict();
 const notionPageInput = z.object({ pageId: z.string().trim().min(1).max(200) }).strict();
 const notionBlocksInput = z.object({
@@ -535,7 +536,12 @@ const tools: MaxTool[] = [
       parameters: { type: 'object', properties: {} }
     }
   },
-  { name: 'integrations.connect', capability: 'connect', description: 'Create a MAX Auth OAuth authorization session for a supported connected account when the user asks to connect or link an integration.', enabled: true, requiresConfirmation: false, declaration: { name: 'integrations_connect', description: 'Start a secure MAX Auth connection flow for Google, Spotify, Discord, Microsoft, GitHub, or Notion. Call this when the user asks to connect or link one of these accounts. Do not tell the user to visit settings; the frontend will show a Continue card.', parameters: { type: 'object', properties: { provider: { type: 'string', enum: ['google', 'spotify', 'discord', 'microsoft', 'github'] } }, required: ['provider'] } } },
+  {
+    name: 'integrations.list', capability: 'connect', description: 'List the authenticated user’s connected MAX Auth integrations.',
+    enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'integrations_list', description: 'List and count connected accounts on the current MAX Auth account. Use for questions about which integrations are connected or how many are connected. Count accounts separately from distinct providers; do not confuse available integrations with connected accounts.', parameters: { type: 'object', properties: {} } }
+  },
+  { name: 'integrations.connect', capability: 'connect', description: 'Create a MAX Auth OAuth authorization session for a supported connected account when the user asks to connect or link an integration.', enabled: true, requiresConfirmation: false, declaration: { name: 'integrations_connect', description: 'Start a secure MAX Auth connection flow for Google, Spotify, Discord, Microsoft, GitHub, or Notion. Call this when the user asks to connect or link one of these accounts. Do not tell the user to visit settings; the frontend will show a Continue card.', parameters: { type: 'object', properties: { provider: { type: 'string', enum: ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion'] } }, required: ['provider'] } } },
   { name: 'hotels.overview', capability: 'hotels', description: 'Read live hotel properties, room/device counts, current guest sessions and guest service requests for the authenticated MAX Auth business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_overview', description: 'Get a live operational overview of the currently connected MAX Hotels business. Use this for current guest counts, occupancy, rooms, active devices and open guest requests. Optionally scope to one workspaceId returned by MAX Hotels.', parameters: { type: 'object', properties: { workspaceId: { type: 'string', description: 'Optional property workspace ID from the authenticated business.' } } } } },
   { name: 'hotels.requests.list', capability: 'hotels', description: 'Read current guest service requests across the authenticated hotel business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_requests_list', description: 'List live guest service requests (room service, housekeeping, towels, maintenance, information and other requests). Filter by property workspaceId and/or status. Use returned request records only.', parameters: { type: 'object', properties: { workspaceId: { type: 'string' }, status: { type: 'string', enum: ['pending', 'accepted', 'in_progress', 'completed', 'cancelled'] }, limit: { type: 'number' } } } } },
   { name: 'hotels.guests.list', capability: 'hotels', description: 'Read current checked-in guest sessions for the authenticated hotel business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_guests_list', description: 'List current active guest sessions with guest name, property, room, language and stay timestamps. This is not a historical customer CRM. Optionally scope to one property workspaceId.', parameters: { type: 'object', properties: { workspaceId: { type: 'string' }, limit: { type: 'number' } } } } },
@@ -547,7 +553,7 @@ const tools: MaxTool[] = [
 
   {
     name: 'notion.search', capability: 'notion', description: 'Search pages and data sources in the Notion workspace connected to this MAX account.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
-    declaration: { name: 'notion_search', description: 'Search the connected Notion workspace for pages or data sources. Use a concise query and summarize matching titles and URLs. Only resources made available to the Notion integration are searchable.', parameters: { type: 'object', properties: { query: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' } } } }
+    declaration: { name: 'notion_search', description: 'Search the connected Notion workspace for pages or data sources. Use a concise query and summarize matching titles and URLs. Only resources made available to the Notion integration are searchable. For a workspace overview omit query and set allPages to true; results are bounded and may have more pages.', parameters: { type: 'object', properties: { query: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' }, allPages: { type: 'boolean' } } } }
   },
   {
     name: 'notion.page.get', capability: 'notion', description: 'Read a page from the connected Notion workspace.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
@@ -1205,6 +1211,18 @@ export async function executeTool(name: string, context: ToolContext, input: unk
           ...(mockData && typeof mockData === 'object' && !Array.isArray(mockData) ? mockData as Record<string, unknown> : { data: mockData ?? {} })
         };
       }
+    } else if (name === 'integrations.list') {
+      const subject = context.authSubject?.trim();
+      if (!subject) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in with your MAX Auth account to view connected integrations.');
+      const payload = await maxAuthService.connectedAccounts<unknown>(subject);
+      const data = payload && typeof payload === 'object' ? payload as Record<string, unknown> : {};
+      const accounts = Array.isArray(payload) ? payload : data.accounts;
+      if (!Array.isArray(accounts)) throw new ApiError(502, 'MAX_AUTH_INVALID_ACCOUNTS', 'MAX Auth returned an unexpected connected accounts response.');
+      const connections = accounts.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object')).map((item) => ({
+        provider: typeof item.provider === 'string' ? item.provider : null,
+        status: typeof item.status === 'string' ? item.status : null
+      }));
+      result = { success: true, tool: name, accountCount: connections.length, connections };
     } else if (name === 'integrations.connect') {
       const { provider } = integrationConnectInput.parse(input);
       const connectPaths: Record<z.infer<typeof integrationConnectInput>['provider'], string> = {
@@ -1349,11 +1367,25 @@ export async function executeTool(name: string, context: ToolContext, input: unk
 
     } else if (name === 'notion.search') {
       const data = validateToolInput(name, input) as z.infer<typeof notionSearchInput>;
-      result = { success: true, tool: name, ...(await maxAuthNotionRequest('/search', context, { method: 'POST', body: {
-        ...(data.query ? { query: data.query } : {}),
-        ...(data.pageSize ? { page_size: data.pageSize } : {}),
-        ...(data.startCursor ? { start_cursor: data.startCursor } : {})
-      } })) as object };
+      let cursor = data.startCursor;
+      const collected: unknown[] = [];
+      const seenCursors = new Set<string>();
+      let last: Record<string, unknown> = {};
+      const maxPages = data.allPages ? 5 : 1;
+      for (let page = 0; page < maxPages; page += 1) {
+        last = await maxAuthNotionRequest('/search', context, { method: 'POST', body: {
+          ...(data.query ? { query: data.query } : {}),
+          page_size: data.pageSize ?? 50,
+          ...(cursor ? { start_cursor: cursor } : {})
+        } }) as Record<string, unknown>;
+        if (!Array.isArray(last.results)) throw new ApiError(502, 'NOTION_INVALID_SEARCH', 'Notion returned an unexpected search response.');
+        collected.push(...last.results);
+        const next = typeof last.next_cursor === 'string' ? last.next_cursor : undefined;
+        if (!last.has_more || !next || seenCursors.has(next)) break;
+        seenCursors.add(next);
+        cursor = next;
+      }
+      result = { ...last, success: true, tool: name, results: collected, returnedCount: collected.length };
     } else if (name === 'notion.page.get') {
       const data = validateToolInput(name, input) as z.infer<typeof notionPageInput>;
       result = { success: true, tool: name, ...(await maxAuthNotionRequest('/pages/' + encodeURIComponent(data.pageId), context)) as object };
