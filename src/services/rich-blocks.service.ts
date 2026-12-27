@@ -126,6 +126,24 @@ export function buildFootballOverviewContext(club: string, overview: FootballOve
   ].filter(Boolean).join('\n');
 }
 
+// Only short result questions can bypass the model. Analysis, lineups, news,
+// scorers and other detail requests still use the normal orchestration path.
+export function footballResultDirectText(prompt: string, match: JsonRecord): string {
+  const clean = stripLegacyContext(prompt).trim().replace(/[?!.,]+$/g, '').trim();
+  if (!/^(?:who won|who wins|what was the (?:final )?score(?: of)?|what is the (?:final )?score(?: of)?|(?:the )?final score(?: of)?)\\s+[^?!.]+$/i.test(clean)) return '';
+  // Do not short-circuit compound questions or requests for extra information.
+  if (/\\b(?:and|why|how|when|where|who|scorers?|goals?|highlights?|lineups?|stats|statistics|details|report|table|standings|explain|tell|show)\\b/i.test(clean.replace(/^(?:who won|who wins)\\s+/i, ''))) return '';
+  if (match.status !== 'full_time') return '';
+  const home = match.home as JsonRecord | undefined;
+  const away = match.away as JsonRecord | undefined;
+  if (!home?.name || !away?.name || typeof home.score !== 'number' || typeof away.score !== 'number' ||
+      !Number.isInteger(home.score) || !Number.isInteger(away.score) || home.score < 0 || away.score < 0) return '';
+  if (home.score === away.score) return `It ended ${home.name} ${home.score}–${away.score} ${away.name}, a draw.`;
+  const winner = home.score > away.score ? home : away;
+  const loser = home.score > away.score ? away : home;
+  return `${winner.name} beat ${loser.name} ${winner.score}–${loser.score}.`;
+}
+
 async function resolveFootball(prompt: string): Promise<RichResolution | null> {
   const query = detectFootballQuery(prompt);
   if (!query) return null;
@@ -138,7 +156,7 @@ async function resolveFootball(prompt: string): Promise<RichResolution | null> {
     return {
       blocks: [{ type: 'football', match }],
       context: buildFootballContext(match) + (goalless ? '\nThe match is live and goalless. If you have web search, use it for reliable current match reports before commenting on chances or momentum.' : ''),
-      directText: '',
+      directText: footballResultDirectText(prompt, match),
       ...(goalless ? { liveGoalless: { home: String(home.name), away: String(away.name) } } : {})
     };
   } catch (error) {
