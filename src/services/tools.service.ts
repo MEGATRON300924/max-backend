@@ -840,7 +840,7 @@ const tools: MaxTool[] = [
     declaration: { name: 'studio_generate', description: 'Generate content, code, or a reusable prompt with MAX Studio.', parameters: { type: 'object', properties: { prompt: { type: 'string' }, type: { type: 'string', enum: ['text','code','prompt'] }, context: { type: 'string' } }, required: ['prompt'] } }
   },
   {
-    name: 'browser.search', capability: 'browser.search', description: 'Search the public web using Gemini grounding.', enabled: Boolean(env.GEMINI_API_KEY), requiresConfirmation: false,
+    name: 'browser.search', capability: 'browser.search', description: 'Search the public web using Tavily, with Exa fallback when configured.', enabled: Boolean(env.TAVILY_API_KEY || env.EXA_API_KEY || env.GEMINI_API_KEY), requiresConfirmation: false,
     declaration: { name: 'browser_search', description: 'Search the public web for current information and return grounded sources.', parameters: { type: 'object', properties: { query: { type: 'string' }, maxResults: { type: 'number' } }, required: ['query'] } }
   },
   {
