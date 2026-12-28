@@ -96,8 +96,7 @@ async function resolveSchoolAssignmentContext(user: { authSubject: string }, sch
 }
 
 async function getUser(req: AuthenticatedRequest) {
-  const authorization = req.header('authorization');
-  const accessToken = authorization?.replace(/^Bearer\s+/i, '').trim();
+  const accessToken = req.accessToken;
   const simulatorId = req.header('x-max-simulator-id');
   const scopes = Array.isArray(req.auth?.claims.scopes)
     ? req.auth.claims.scopes.filter((scope): scope is string => typeof scope === 'string')
