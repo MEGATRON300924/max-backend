@@ -320,9 +320,9 @@ const linearCommentInput = z.object({ issueId: z.string().trim().min(1).max(128)
 
 const slackChannelInput = z.object({ cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(200).optional() }).strict();
 const slackHistoryInput = z.object({ channelId: z.string().trim().min(1).max(120), cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
-const slackThreadInput = z.object({ channelId: z.string().trim().min(1).max(120), threadTs: z.string().regex(/^\\d{10}\\.\\d{6}$/), cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
+const slackThreadInput = z.object({ channelId: z.string().trim().min(1).max(120), threadTs: z.string().regex(/^\d{10}\.\d{6}$/), cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
 const slackSearchInput = z.object({ query: z.string().trim().min(2).max(200), limit: z.number().int().min(1).max(50).optional() }).strict();
-const slackSendInput = z.object({ channel: z.string().trim().min(1).max(120), text: z.string().trim().min(1).max(40000), threadTs: z.string().regex(/^\\d{10}\\.\\d{6}$/).optional() }).strict();
+const slackSendInput = z.object({ channel: z.string().trim().min(1).max(120), text: z.string().trim().min(1).max(40000), threadTs: z.string().regex(/^\d{10}\.\d{6}$/).optional() }).strict();
 
 const notionSearchInput = z.object({
   query: z.string().trim().max(200).optional(),
