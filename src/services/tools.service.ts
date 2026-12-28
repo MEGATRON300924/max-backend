@@ -1329,7 +1329,8 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         microsoft: '/connected-accounts/microsoft/connect',
         github: '/connected-accounts/github/connect',
         notion: '/integrations/notion/connect',
-        linear: '/integrations/linear/connect'
+        linear: '/integrations/linear/connect',
+        slack: '/integrations/slack/connect'
       };
       const response = await maxAuthUserGet(context.authAccessToken, connectPaths[provider]);
       if (!response.ok) {
