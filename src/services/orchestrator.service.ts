@@ -110,6 +110,7 @@ const MAX_MENTION_INTENTS: Record<string, string> = {
   google: 'google',
   notion: 'notion',
   linear: 'linear',
+  slack: 'slack',
   tiktok: 'tiktok'
 };
 
@@ -169,6 +170,7 @@ function buildMentionRoutingContext(targets: string[]): string {
     'For @maxhotels: use the hotels tools and respect the authenticated business scope.',
     'For @google: use the relevant connected Google tools.',
     'For @linear: use Linear teams, projects, cycles and issue tools only. Resolve the exact team with linear_teams_list when needed. Never claim a write succeeded until Linear confirms it; all issue creation, updates and comments require the MAX confirmation flow.',
+    'For @slack: use only the connected Slack workspace tools. List accessible channels before reading them, respect bot channel membership, summarise messages with clear channel/time context, and require MAX confirmation before sending any message.',
     'For @tiktok: use only TikTok profile and own-video context supplied by MAX Auth. The current connection does not expose liked videos, watch history, or the For You feed; never claim to know those preferences.',
     'For @maxstudio: use studio_generate for supported creative generation.',
     'For @maxtv: use tv_search or tv_assistant as appropriate.',
@@ -454,12 +456,12 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
   ].filter(Boolean).join('\n');
 }
 
-type IntegrationProvider = 'google' | 'spotify' | 'discord' | 'microsoft' | 'github' | 'notion' | 'linear';
+type IntegrationProvider = 'google' | 'spotify' | 'discord' | 'microsoft' | 'github' | 'notion' | 'linear' | 'slack';
 
 function detectExplicitIntegrationConnect(content: string): IntegrationProvider | null {
   const value = String(content || '').trim().toLowerCase();
   if (!/\b(connect|link|authorize|reconnect)\b/.test(value)) return null;
-  const providers: IntegrationProvider[] = ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear'];
+  const providers: IntegrationProvider[] = ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear', 'slack'];
   return providers.find((provider) => new RegExp('\\b' + provider + '\\b', 'i').test(value)) ?? null;
 }
 

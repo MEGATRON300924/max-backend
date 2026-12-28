@@ -204,7 +204,7 @@ export type MaxTool = {
 
 const githubFileInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), path: z.string().trim().min(1).max(400), ref: z.string().trim().max(200).optional() });
 const githubRepositoryInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100) });
-const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear']) });
+const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear', 'slack']) });
 const maxConnectSearchInput = z.object({ query: z.string().trim().min(1).max(100) }).strict();
 const maxConnectProvisionInput = z.object({
   applicationId: z.string().uuid()
@@ -307,6 +307,12 @@ const linearIssuesInput = z.object({ first: z.number().int().min(1).max(50).opti
 const linearCreateIssueInput = z.object({ teamId: z.string().trim().min(1).max(128), title: z.string().trim().min(1).max(300), description: z.string().max(20000).optional(), assigneeId: z.string().trim().min(1).max(128).optional(), priority: z.number().int().min(0).max(4).optional(), projectId: z.string().trim().min(1).max(128).optional() }).strict();
 const linearUpdateIssueInput = z.object({ issueId: z.string().trim().min(1).max(128), title: z.string().trim().min(1).max(300).optional(), description: z.string().max(20000).optional(), assigneeId: z.string().trim().min(1).max(128).nullable().optional(), priority: z.number().int().min(0).max(4).optional(), stateId: z.string().trim().min(1).max(128).optional(), projectId: z.string().trim().min(1).max(128).nullable().optional(), dueDate: z.string().trim().max(40).optional() }).strict().refine(value => Object.keys(value).some(key => key !== 'issueId'), { message: 'Provide at least one field to update.' });
 const linearCommentInput = z.object({ issueId: z.string().trim().min(1).max(128), body: z.string().trim().min(1).max(10000) }).strict();
+
+const slackChannelInput = z.object({ cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(200).optional() }).strict();
+const slackHistoryInput = z.object({ channelId: z.string().trim().min(1).max(120), cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
+const slackThreadInput = z.object({ channelId: z.string().trim().min(1).max(120), threadTs: z.string().regex(/^\\d{10}\\.\\d{6}$/), cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
+const slackSearchInput = z.object({ query: z.string().trim().min(2).max(200), limit: z.number().int().min(1).max(50).optional() }).strict();
+const slackSendInput = z.object({ channel: z.string().trim().min(1).max(120), text: z.string().trim().min(1).max(40000), threadTs: z.string().regex(/^\\d{10}\\.\\d{6}$/).optional() }).strict();
 
 const notionSearchInput = z.object({
   query: z.string().trim().max(200).optional(),
@@ -518,6 +524,12 @@ async function maxAuthLinearRequest(path: string, context: ToolContext, init: { 
   return payload?.data ?? payload;
 }
 
+async function maxAuthSlackRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
+  const userId = context.authSubject?.trim();
+  if (!userId) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in to MAX Auth before using Slack.');
+  return maxAuthService.provider(userId, 'slack', path, init);
+}
+
 async function maxAuthNotionRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
   const userId = context.authSubject?.trim();
   if (!userId) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in to MAX Auth before using Notion.');
@@ -557,7 +569,7 @@ const tools: MaxTool[] = [
     enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'integrations_list', description: 'List and count connected accounts on the current MAX Auth account. Use for questions about which integrations are connected or how many are connected. Count accounts separately from distinct providers; do not confuse available integrations with connected accounts.', parameters: { type: 'object', properties: {} } }
   },
-  { name: 'integrations.connect', capability: 'connect', description: 'Create a MAX Auth OAuth authorization session for a supported connected account when the user asks to connect or link an integration.', enabled: true, requiresConfirmation: false, declaration: { name: 'integrations_connect', description: 'Start a secure MAX Auth connection flow for Google, Spotify, Discord, Microsoft, GitHub, Notion, or Linear. Call this when the user asks to connect or link one of these accounts. Do not tell the user to visit settings; the frontend will show a Continue card.', parameters: { type: 'object', properties: { provider: { type: 'string', enum: ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear'] } }, required: ['provider'] } } },
+  { name: 'integrations.connect', capability: 'connect', description: 'Create a MAX Auth OAuth authorization session for a supported connected account when the user asks to connect or link an integration.', enabled: true, requiresConfirmation: false, declaration: { name: 'integrations_connect', description: 'Start a secure MAX Auth connection flow for Google, Spotify, Discord, Microsoft, GitHub, Notion, Linear, or Slack. Call this when the user asks to connect or link one of these accounts. Do not tell the user to visit settings; the frontend will show a Continue card.', parameters: { type: 'object', properties: { provider: { type: 'string', enum: ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear', 'slack'] } }, required: ['provider'] } } },
   { name: 'hotels.overview', capability: 'hotels', description: 'Read live hotel properties, room/device counts, current guest sessions and guest service requests for the authenticated MAX Auth business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_overview', description: 'Get a live operational overview of the currently connected MAX Hotels business. Use this for current guest counts, occupancy, rooms, active devices and open guest requests. Optionally scope to one workspaceId returned by MAX Hotels.', parameters: { type: 'object', properties: { workspaceId: { type: 'string', description: 'Optional property workspace ID from the authenticated business.' } } } } },
   { name: 'hotels.requests.list', capability: 'hotels', description: 'Read current guest service requests across the authenticated hotel business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_requests_list', description: 'List live guest service requests (room service, housekeeping, towels, maintenance, information and other requests). Filter by property workspaceId and/or status. Use returned request records only.', parameters: { type: 'object', properties: { workspaceId: { type: 'string' }, status: { type: 'string', enum: ['pending', 'accepted', 'in_progress', 'completed', 'cancelled'] }, limit: { type: 'number' } } } } },
   { name: 'hotels.guests.list', capability: 'hotels', description: 'Read current checked-in guest sessions for the authenticated hotel business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_guests_list', description: 'List current active guest sessions with guest name, property, room, language and stay timestamps. This is not a historical customer CRM. Optionally scope to one property workspaceId.', parameters: { type: 'object', properties: { workspaceId: { type: 'string' }, limit: { type: 'number' } } } } },
@@ -594,6 +606,35 @@ const tools: MaxTool[] = [
   {
     name: 'linear.comment.create', capability: 'linear', description: 'Add a comment to a Linear issue after explicit user confirmation.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: true,
     declaration: { name: 'linear_comment_create', description: 'Post a comment to a specific Linear issue only after the user confirms the exact issue and comment text.', parameters: { type: 'object', properties: { issueId: { type: 'string' }, body: { type: 'string' } }, required: ['issueId','body'] } }
+  },
+
+  {
+    name: 'slack.workspace.me', capability: 'slack', description: 'Read the connected Slack workspace identity.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_workspace_me', description: 'Identify the Slack workspace connected to this MAX account.', parameters: { type: 'object', properties: {} } }
+  },
+  {
+    name: 'slack.channels.list', capability: 'slack', description: 'List channels the connected Slack bot can access.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_channels_list', description: 'List accessible Slack channels. Private channels are visible only after the bot has been invited.', parameters: { type: 'object', properties: { cursor: { type: 'string' }, limit: { type: 'number' } } } }
+  },
+  {
+    name: 'slack.users.list', capability: 'slack', description: 'List workspace members visible to the connected Slack bot.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_users_list', description: 'List active Slack workspace members and display names.', parameters: { type: 'object', properties: { cursor: { type: 'string' }, limit: { type: 'number' } } } }
+  },
+  {
+    name: 'slack.messages.history', capability: 'slack', description: 'Read recent messages from an accessible Slack channel.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_messages_history', description: 'Read recent messages from a Slack channel ID returned by slack_channels_list. The bot must have access to the channel.', parameters: { type: 'object', properties: { channelId: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'number' } }, required: ['channelId'] } }
+  },
+  {
+    name: 'slack.messages.thread', capability: 'slack', description: 'Read replies in a Slack message thread.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_messages_thread', description: 'Read replies to a Slack message thread using its channel ID and timestamp.', parameters: { type: 'object', properties: { channelId: { type: 'string' }, threadTs: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'number' } }, required: ['channelId','threadTs'] } }
+  },
+  {
+    name: 'slack.messages.search', capability: 'slack', description: 'Search recent messages in accessible Slack channels.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_messages_search', description: 'Search recent messages in channels the bot belongs to. Search is bounded and may return partial results.', parameters: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } }, required: ['query'] } }
+  },
+  {
+    name: 'slack.messages.send', capability: 'slack', description: 'Send a Slack channel or thread message after explicit user confirmation.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: true,
+    declaration: { name: 'slack_messages_send', description: 'Send the exact text to the specified Slack channel or thread only after the user approves the confirmation card.', parameters: { type: 'object', properties: { channel: { type: 'string' }, text: { type: 'string' }, threadTs: { type: 'string' } }, required: ['channel','text'] } }
   },
 
   {
@@ -1123,7 +1164,7 @@ export function listTools() {
 }
 
 export function getGeminiTools(intent = 'general') {
-  return tools.filter((tool) => tool.enabled && !(intent === 'family' && (tool.name === 'google.contacts.list' || tool.capability === 'notion' || tool.capability === 'linear'))).map((tool) => tool.declaration);
+  return tools.filter((tool) => tool.enabled && !(intent === 'family' && (tool.name === 'google.contacts.list' || tool.capability === 'notion' || tool.capability === 'linear' || tool.capability === 'slack'))).map((tool) => tool.declaration);
 }
 
 export function resolveGeminiTool(name: string) {
@@ -1147,6 +1188,11 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'linear.issue.create') return linearCreateIssueInput.parse(input);
   if (name === 'linear.issue.update') return linearUpdateIssueInput.parse(input);
   if (name === 'linear.comment.create') return linearCommentInput.parse(input);
+  if (name === 'slack.channels.list' || name === 'slack.users.list') return slackChannelInput.parse(input);
+  if (name === 'slack.messages.history') return slackHistoryInput.parse(input);
+  if (name === 'slack.messages.thread') return slackThreadInput.parse(input);
+  if (name === 'slack.messages.search') return slackSearchInput.parse(input);
+  if (name === 'slack.messages.send') return slackSendInput.parse(input);
   if (name === 'github.file.get') return githubFileInput.parse(input);
   if (name === 'github.repository.inspect') return githubRepositoryInput.parse(input);
   if (name === 'github.create_pull_request') return githubPullRequestInput.parse(input);
@@ -1442,6 +1488,30 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       const inputData = validateToolInput(name, input) as z.infer<typeof linearCommentInput>;
       const data = await maxAuthLinearRequest('/issues/' + encodeURIComponent(inputData.issueId) + '/comments', context, { method: 'POST', body: { body: inputData.body } }) as Record<string, unknown>;
       result = { success: true, tool: name, ...data };
+    } else if (name === 'slack.workspace.me') {
+      const data = await maxAuthSlackRequest('/me', context) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'slack.channels.list' || name === 'slack.users.list') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackChannelInput>;
+      const endpoint = name === 'slack.channels.list' ? '/channels' : '/users';
+      const response = await maxAuthSlackRequest(endpoint, context, { query: { cursor: data.cursor, limit: data.limit } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
+    } else if (name === 'slack.messages.history') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackHistoryInput>;
+      const response = await maxAuthSlackRequest('/channels/' + encodeURIComponent(data.channelId) + '/history', context, { query: { cursor: data.cursor, limit: data.limit } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
+    } else if (name === 'slack.messages.thread') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackThreadInput>;
+      const response = await maxAuthSlackRequest('/channels/' + encodeURIComponent(data.channelId) + '/threads/' + encodeURIComponent(data.threadTs), context, { query: { cursor: data.cursor, limit: data.limit } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
+    } else if (name === 'slack.messages.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackSearchInput>;
+      const response = await maxAuthSlackRequest('/search', context, { method: 'POST', body: data }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
+    } else if (name === 'slack.messages.send') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackSendInput>;
+      const response = await maxAuthSlackRequest('/messages', context, { method: 'POST', body: data }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
     } else if (name === 'notion.search') {
       const data = validateToolInput(name, input) as z.infer<typeof notionSearchInput>;
       let cursor = data.startCursor;
