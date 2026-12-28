@@ -3,13 +3,14 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requireIntegrationEntitlement } from '../middleware/integrationEntitlements.js';
 import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-usage.service.js';
 
 const router = Router();
-router.use(requireAuth);
+router.use(requireAuth, requireIntegrationEntitlement('development_environments', 'READ'));
 
 const RETENTION_HOURS = 24;
 const MAX_FILES = 100;

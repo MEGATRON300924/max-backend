@@ -3,6 +3,7 @@ import express, { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
 import { requireAuth } from '../middleware/auth.js';
+import { requireIntegrationEntitlement } from '../middleware/integrationEntitlements.js';
 import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
@@ -11,7 +12,7 @@ import { createCloudStorageProvider } from '../services/cloud-storage.provider.j
 import { env } from '../config/env.js';
 
 const userRouter = Router();
-userRouter.use(requireAuth);
+userRouter.use(requireAuth, requireIntegrationEntitlement('build_services', 'EXECUTE'));
 const workerRouter = Router();
 
 const uuid = z.string().uuid();
