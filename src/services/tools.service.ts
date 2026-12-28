@@ -1236,7 +1236,11 @@ export function getGeminiTools(intent = 'general') {
   return tools.filter((tool) => tool.enabled && !(intent === 'family' && (tool.name === 'google.contacts.list' || tool.capability === 'notion' || tool.capability === 'linear' || tool.capability === 'slack' || tool.capability === 'trello' || tool.capability === 'zoom'))).map((tool) => tool.declaration);
 }
 
-export function getToolDefinition(name: string) {\n  return tools.find((tool) => tool.name === name);\n}\n\nexport function resolveGeminiTool(name: string) {
+export function getToolDefinition(name: string) {
+  return tools.find((tool) => tool.name === name);
+}
+
+export function resolveGeminiTool(name: string) {
   return tools.find((tool) => tool.enabled && tool.declaration.name === name);
 }
 
