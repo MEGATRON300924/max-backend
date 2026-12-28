@@ -141,11 +141,15 @@ type EmailDraftRequest = { to: string };
 
 function detectEmailDraftRequest(prompt: string): EmailDraftRequest | null {
   const text = String(prompt || '').trim();
-  if (!/\b(?:email|e-mail)\b/i.test(text) || !/\b(?:draft|compose|write|prepare)\b/i.test(text)) return null;
+  const hasDraftIntent = /\b(?:draft|compose|write|prepare)\b/i.test(text);
+  const explicitEmailIntent = /\b(?:email|e-mail|gmail)\b/i.test(text);
+  const impliedEmailIntent = hasDraftIntent && /\b(?:to|for)\b/i.test(text)
+    && !/\b(?:report|proposal|document|essay|article|resume|cv|post|contract|assignment)\b/i.test(text);
+  if (!hasDraftIntent || (!explicitEmailIntent && !impliedEmailIntent)) return null;
   if (/\b(?:in|on|to)\s+my\s+gmail\b/i.test(text)) return null;
   const email = text.match(/\b(?:to|for)\s+([A-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i);
   if (email?.[1]) return { to: email[1] };
-  const named = text.match(/\b(?:to|for)\s+([A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*){0,3})(?=\s+(?:about|regarding|concerning|to discuss|with the subject)\b|[,.!?;]|$)/);
+  const named = text.match(/\b(?:to|for)\s+([A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,3})(?=\s+(?:about|regarding|concerning|to discuss|with the subject)\b|[,.!?;]|$)/i);
   return { to: named?.[1] || '' };
 }
 
