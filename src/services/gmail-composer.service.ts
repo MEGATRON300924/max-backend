@@ -20,7 +20,12 @@ function recipientHeader(value: string, label: string, required = false): string
   if (!normalized) return '';
   const addresses = normalized.split(',').map(item => item.trim()).filter(Boolean);
   const validAddress = /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/;
-  if (!addresses.length || addresses.some(address => !validAddress.test(address))) {
+  const isValidMailbox = (mailbox: string) => {
+    const angleAddress = mailbox.match(/<([^<>]+)>$/);
+    const address = angleAddress ? angleAddress[1].trim() : mailbox;
+    return validAddress.test(address);
+  };
+  if (!addresses.length || addresses.some(address => !isValidMailbox(address))) {
     throw new ApiError(400, 'GMAIL_RECIPIENT_INVALID', label + ' must contain valid email addresses separated by commas.');
   }
   return addresses.join(', ');
