@@ -9,6 +9,7 @@ import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { orchestrate, orchestrateStream } from '../services/orchestrator.service.js';
 import { executeTool } from '../services/tools.service.js';
+import { buildGmailRawMessage } from '../services/gmail-composer.service.js';
 import { stripBlockMarkers } from '../services/rich-blocks.service.js';
 import { generateGeminiResponseWithTools } from '../services/ai.service.js';
 import { createChatImageUploadSignature, cloudinaryImageUrl, deleteCloudinaryImage, getCloudinaryImageDetails, verifyChatImageUpload } from '../services/cloudinary.service.js';
@@ -990,45 +991,6 @@ const gmailComposerSchema = z.object({
   messageId: z.string().uuid()
 });
 
-function gmailHeaderValue(value: string, label: string, required = false): string {
-  const normalized = String(value || '').replace(/\r?\n/g, ' ').trim();
-  if (required && !normalized) throw new ApiError(400, 'GMAIL_RECIPIENT_REQUIRED', label + ' is required.');
-  if (/[\r\n]/.test(normalized)) throw new ApiError(400, 'GMAIL_HEADER_INVALID', label + ' contains invalid characters.');
-  return normalized;
-}
-
-function gmailRecipientHeader(value: string, label: string, required = false): string {
-  const normalized = gmailHeaderValue(value, label, required);
-  if (!normalized) return '';
-  const addresses = normalized.split(',').map(item => item.trim()).filter(Boolean);
-  const validAddress = /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/;
-  if (!addresses.length || addresses.some(address => !validAddress.test(address))) {
-    throw new ApiError(400, 'GMAIL_RECIPIENT_INVALID', label + ' must contain valid email addresses separated by commas.');
-  }
-  return addresses.join(', ');
-}
-
-function gmailRawMessage(input: z.infer<typeof gmailComposerSchema>): string {
-  const to = gmailRecipientHeader(input.to, 'To', true);
-  const cc = gmailRecipientHeader(input.cc, 'CC');
-  const bcc = gmailRecipientHeader(input.bcc, 'BCC');
-  const subject = gmailHeaderValue(input.subject || '', 'Subject');
-  const encodedSubject = /^[\x20-\x7E]*$/.test(subject)
-    ? subject
-    : '=?UTF-8?B?' + Buffer.from(subject, 'utf8').toString('base64') + '?=';
-  const headers = [
-    'To: ' + to,
-    ...(cc ? ['Cc: ' + cc] : []),
-    ...(bcc ? ['Bcc: ' + bcc] : []),
-    'Subject: ' + encodedSubject,
-    'MIME-Version: 1.0',
-    'Content-Type: text/plain; charset=UTF-8',
-    'Content-Transfer-Encoding: base64'
-  ];
-  const body = Buffer.from(String(input.body || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64');
-  return Buffer.from(headers.join('\r\n') + '\r\n\r\n' + body, 'utf8').toString('base64url');
-}
-
 function gmailToolContext(user: Awaited<ReturnType<typeof getUser>>, conversationId: string) {
   if (user.isSimulator) throw new ApiError(403, 'SIMULATOR_GMAIL_UNAVAILABLE', 'Gmail actions are disabled in simulated MAX accounts.');
   if (!user.authSubject || !user.authAccessToken) throw new ApiError(401, 'MAX_AUTH_REQUIRED', 'Sign in with MAX Auth to use Gmail.');
@@ -1049,7 +1011,7 @@ conversationsRouter.post('/:id/gmail/drafts', async (req: AuthenticatedRequest, 
     const conversationId = conversationIdSchema.parse(req.params.id);
     await getConversationForUser(conversationId, user.id);
     const context = gmailToolContext(user, conversationId);
-    const raw = gmailRawMessage(input);
+    const raw = buildGmailRawMessage(input);
     const result = input.draftId
       ? await executeTool('google.gmail.draft.update', context, { id: input.draftId, raw })
       : await executeTool('google.gmail.draft.create', context, { raw });
