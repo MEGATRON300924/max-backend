@@ -38,8 +38,9 @@ confirmationsRouter.post('/:id/execute', async (req: AuthenticatedRequest, res, 
   try {
     const { id } = idSchema.parse(req.params);
     const user = await resolveEcosystemUser(req.auth!);
-    const authorization = req.header('authorization');
-    const authAccessToken = authorization?.replace(/^Bearer\s+/i, '').trim();
+    // requireAuth validates both bearer tokens and first-party HttpOnly cookie sessions.
+    // Reuse that exact validated token for downstream MAX Auth integration calls.
+    const authAccessToken = req.accessToken;
     const execution = await executeConfirmedAction(user.id, user.authSubject, id, authAccessToken, user.timezone);
     const response = await continueAfterConfirmation({ ...user, authAccessToken }, execution.action, execution.result);
     const assistantMessage = await prisma.message.create({
