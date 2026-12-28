@@ -1020,7 +1020,7 @@ conversationsRouter.post('/:id/gmail/drafts', async (req: AuthenticatedRequest, 
     const draftId = String(resultRecord.id || resultRecord.draftId || nestedDraft.id || input.draftId || '');
     if (!draftId) throw new ApiError(502, 'GMAIL_DRAFT_ID_MISSING', 'Gmail did not return a draft ID.');
     const existingMessage = await prisma.message.findFirst({
-      where: { id: input.messageId, conversationId, conversation: { userId: user.id } },
+      where: { id: input.messageId, conversationId },
       select: { id: true, metadata: true }
     });
     if (!existingMessage) throw new ApiError(404, 'GMAIL_COMPOSER_MESSAGE_NOT_FOUND', 'The email composer message is no longer available.');
@@ -1030,7 +1030,7 @@ conversationsRouter.post('/:id/gmail/drafts', async (req: AuthenticatedRequest, 
     const updatedBlocks = blocks.map(block => block.type === 'email_draft'
       ? { ...block, draftId, statusText: 'Draft saved in Gmail.' }
       : block);
-    await prisma.message.update({ where: { id: existingMessage.id }, data: { metadata: { ...metadata, richBlocks: updatedBlocks } } });
+    await prisma.message.update({ where: { id: existingMessage.id }, data: { metadata: jsonMetadata({ ...metadata, richBlocks: updatedBlocks }) } });
     res.status(200).json({ data: { ...resultRecord, id: draftId, draftId } });
   } catch (error) {
     next(error);
