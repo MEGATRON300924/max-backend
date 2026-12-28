@@ -210,6 +210,7 @@ const trelloId = z.string().trim().min(6).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const trelloBoardsInput = z.object({ limit: z.number().int().min(1).max(100).optional() }).strict();
 const trelloBoardInput = z.object({ boardId: trelloId, limit: z.number().int().min(1).max(100).optional() }).strict();
 const trelloCardInput = z.object({ cardId: trelloId }).strict();
+const trelloSearchInput = z.object({ query: z.string().trim().min(2).max(200), limit: z.number().int().min(1).max(100).optional() }).strict();
 const trelloCreateCardInput = z.object({ listId: trelloId, name: z.string().trim().min(1).max(500), description: z.string().max(10000).optional(), due: z.string().datetime().optional() }).strict();
 const trelloUpdateCardInput = z.object({ cardId: trelloId, name: z.string().trim().min(1).max(500).optional(), description: z.string().max(10000).optional(), listId: trelloId.optional(), due: z.string().datetime().nullable().optional(), dueComplete: z.boolean().optional() }).strict().refine(v => Object.keys(v).some(k => k !== 'cardId'));
 const trelloCommentInput = z.object({ cardId: trelloId, text: z.string().trim().min(1).max(10000) }).strict();
@@ -599,6 +600,7 @@ const tools: MaxTool[] = [
   { name: 'trello.boards.list', capability: 'trello', description: 'List open boards in the connected Trello account.', enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN), requiresConfirmation: false, declaration: { name: 'trello_boards_list', description: 'List the user’s open Trello boards. Use this first to resolve the exact board before listing lists or cards.', parameters: { type: 'object', properties: { limit: { type: 'integer' } } } } },
   { name: 'trello.lists.list', capability: 'trello', description: 'List open lists on a Trello board.', enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN), requiresConfirmation: false, declaration: { name: 'trello_lists_list', description: 'List the open lists for an exact boardId returned by trello_boards_list.', parameters: { type: 'object', properties: { boardId: { type: 'string' } }, required: ['boardId'] } } },
   { name: 'trello.cards.list', capability: 'trello', description: 'List open cards on a Trello board.', enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN), requiresConfirmation: false, declaration: { name: 'trello_cards_list', description: 'List open cards for an exact boardId returned by trello_boards_list. Use this to locate the exact card before reading or changing it.', parameters: { type: 'object', properties: { boardId: { type: 'string' }, limit: { type: 'integer' } }, required: ['boardId'] } } },
+  { name: 'trello.cards.search', capability: 'trello', description: 'Search cards across accessible Trello boards.', enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN), requiresConfirmation: false, declaration: { name: 'trello_cards_search', description: 'Search cards across the connected Trello account. Use this to find cards when the board is unknown; provide at least two characters.', parameters: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'integer' } }, required: ['query'] } } },
   { name: 'trello.card.get', capability: 'trello', description: 'Read a Trello card by its exact ID.', enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN), requiresConfirmation: false, declaration: { name: 'trello_card_get', description: 'Read a Trello card by the exact cardId returned from a board card list.', parameters: { type: 'object', properties: { cardId: { type: 'string' } }, required: ['cardId'] } } },
   { name: 'trello.card.create', capability: 'trello', description: 'Create a Trello card after explicit user confirmation.', enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN), requiresConfirmation: true, declaration: { name: 'trello_card_create', description: 'Create a card only after the user confirms the exact destination list, card title, description and due date.', parameters: { type: 'object', properties: { listId: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, due: { type: 'string' } }, required: ['listId','name'] } } },
   { name: 'trello.card.update', capability: 'trello', description: 'Update a Trello card after explicit user confirmation.', enabled: Boolean(env.MAX_AUTH_INTERNAL_URL && env.MAX_AUTH_SERVICE_TOKEN), requiresConfirmation: true, declaration: { name: 'trello_card_update', description: 'Update the exact Trello card only after the user confirms the card and requested field changes.', parameters: { type: 'object', properties: { cardId: { type: 'string' }, name: { type: 'string' }, description: { type: 'string' }, listId: { type: 'string' }, due: { type: 'string' }, dueComplete: { type: 'boolean' } }, required: ['cardId'] } } },
@@ -1211,6 +1213,7 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'trello.boards.list') return trelloBoardsInput.parse(input);
   if (name === 'trello.lists.list' || name === 'trello.cards.list') return trelloBoardInput.parse(input);
   if (name === 'trello.card.get' || name === 'trello.card.archive') return trelloCardInput.parse(input);
+  if (name === 'trello.cards.search') return trelloSearchInput.parse(input);
   if (name === 'trello.card.create') return trelloCreateCardInput.parse(input);
   if (name === 'trello.card.update') return trelloUpdateCardInput.parse(input);
   if (name === 'trello.card.comment') return trelloCommentInput.parse(input);
@@ -1508,6 +1511,10 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'trello.cards.list') {
       const inputData = validateToolInput(name, input) as z.infer<typeof trelloBoardInput>;
       const data = await maxAuthTrelloRequest('/boards/' + encodeURIComponent(inputData.boardId) + '/cards', context, { query: { limit: inputData.limit } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'trello.cards.search') {
+      const inputData = validateToolInput(name, input) as z.infer<typeof trelloSearchInput>;
+      const data = await maxAuthTrelloRequest('/search', context, { method: 'POST', body: inputData }) as Record<string, unknown>;
       result = { success: true, tool: name, ...data };
     } else if (name === 'trello.card.get') {
       const inputData = validateToolInput(name, input) as z.infer<typeof trelloCardInput>;
