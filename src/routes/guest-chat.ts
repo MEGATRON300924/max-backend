@@ -6,6 +6,8 @@ import { env, corsOrigins } from '../config/env.js';
 import { ApiError } from '../middleware/errors.js';
 import { orchestrateWebGuest } from '../services/orchestrator.service.js';
 import type { ChatTurn } from '../services/ai.service.js';
+import { synthesizeVoiceResponse } from '../services/voice-provider.service.js';
+import { reserveGuestVoiceCharacters, releaseGuestVoiceCharacters, MAX_GUEST_VOICE_TEXT_LENGTH } from '../services/guest-voice-quota.service.js';
 
 export const guestChatRouter = Router();
 
@@ -48,6 +50,49 @@ function assertGuestOrigin(origin: string | undefined) {
     throw new ApiError(403, 'GUEST_ORIGIN_REJECTED', 'Guest chat requests must come from an approved MAX application.');
   }
 }
+
+guestChatRouter.post('/voice/speak', async (req, res, next) => {
+  let tokenHash = '';
+  let reservedCharacters = 0;
+  let reservationMade = false;
+  try {
+    assertGuestOrigin(req.header('origin'));
+    const token = req.header('x-max-guest-session')?.trim() || readGuestCookie(req);
+    if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) {
+      throw new ApiError(401, 'GUEST_SESSION_REQUIRED', 'Start a new guest session to use MAX Voice.');
+    }
+    const input = z.object({
+      text: z.string().trim().min(1).max(MAX_GUEST_VOICE_TEXT_LENGTH),
+      voiceSlot: z.enum(['1', '2']).optional().default('2')
+    }).parse(req.body);
+    tokenHash = sha256(token);
+    reservedCharacters = input.text.length;
+
+    const reservation = await reserveGuestVoiceCharacters(tokenHash, reservedCharacters);
+    if (reservation.status === 'expired') {
+      throw new ApiError(401, 'GUEST_SESSION_EXPIRED', 'Your temporary guest session has expired. Start a new guest session to use voice.');
+    }
+    if (reservation.status === 'limit') {
+      throw new ApiError(429, 'GUEST_VOICE_LIMIT_REACHED', 'Your guest voice allowance has been used. Create a MAX Account for continued voice access.');
+    }
+    if (reservation.status !== 'reserved') {
+      throw new ApiError(400, 'GUEST_VOICE_REQUEST_INVALID', 'MAX could not reserve guest voice usage for this request.');
+    }
+    reservationMade = true;
+
+    const speech = await synthesizeVoiceResponse(input.text, input.voiceSlot);
+    res.setHeader('content-type', speech.contentType);
+    res.setHeader('cache-control', 'no-store');
+    res.setHeader('x-max-voice-provider', speech.provider);
+    res.setHeader('x-max-voice-model', speech.model);
+    return res.send(speech.audio);
+  } catch (error) {
+    if (reservationMade && tokenHash && reservedCharacters > 0) {
+      await releaseGuestVoiceCharacters(tokenHash, reservedCharacters).catch(() => undefined);
+    }
+    next(error);
+  }
+});
 
 guestChatRouter.post('/sessions', async (req, res, next) => {
   try {
