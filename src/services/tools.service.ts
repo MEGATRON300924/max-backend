@@ -510,7 +510,7 @@ export async function getGoogleCalendarEventForConfirmation(context: ToolContext
 async function maxAuthLinearRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
   const accessToken = context.authAccessToken?.trim();
   if (!accessToken) throw new ApiError(401, 'MAX_AUTH_REQUIRED', 'Sign in to MAX Auth before using Linear.');
-  const url = new URL(env.MAX_AUTH_API_URL.replace(/\\/$/, '') + '/integrations/linear' + path);
+  const url = new URL(env.MAX_AUTH_API_URL.replace(/\/$/, '') + '/integrations/linear' + path);
   for (const [key, value] of Object.entries(init.query || {})) if (value !== undefined) url.searchParams.set(key, String(value));
   const response = await fetch(url, { method: init.method || 'GET', headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) }, ...(init.body ? { body: JSON.stringify(init.body) } : {}), cache: 'no-store', signal: AbortSignal.timeout(15000) });
   const payload = await response.json().catch(() => ({}));
