@@ -3,7 +3,7 @@ import { listTools, validateToolInput } from './tools.service.js';
 
 describe('Linear tools', () => {
   it('registers read tools without confirmation', () => {
-    for (const name of ['linear.issues.list', 'linear.teams.list']) {
+    for (const name of ['linear.issues.list', 'linear.teams.list', 'linear.projects.list', 'linear.cycles.list']) {
       expect(listTools().find((tool) => tool.name === name)?.requiresConfirmation).toBe(false);
     }
   });
