@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { listTools, validateToolInput } from './tools.service.js';
+import { getGeminiTools, listTools, validateToolInput } from './tools.service.js';
 
 describe('Linear tools', () => {
   it('registers read tools without confirmation', () => {
@@ -12,6 +12,10 @@ describe('Linear tools', () => {
     for (const name of ['linear.issue.create', 'linear.issue.update', 'linear.comment.create']) {
       expect(listTools().find((tool) => tool.name === name)?.requiresConfirmation).toBe(true);
     }
+  });
+
+  it('does not expose private Linear workspace tools in family conversations', () => {
+    expect(getGeminiTools('family').some((tool) => tool.name.startsWith('linear_'))).toBe(false);
   });
 
   it('accepts Linear as an OAuth connection provider', () => {
