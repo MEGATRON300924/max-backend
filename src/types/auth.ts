@@ -12,4 +12,6 @@ export interface AuthPrincipal {
 
 export interface AuthenticatedRequest extends Request {
   auth?: AuthPrincipal;
+  /** Validated bearer or first-party cookie token set by requireAuth. */
+  accessToken?: string;
 }
