@@ -20,6 +20,12 @@ describe('Gmail composer MIME builder', () => {
     expect(Buffer.from(encodedBody, 'base64').toString('utf8')).toBe('Hello there,\r\n\r\nThis is a test message.');
   });
 
+  it('accepts recipients with display names', () => {
+    const raw = buildGmailRawMessage({ to: 'Jane Doe <jane@example.com>', body: 'Hello' });
+    const message = Buffer.from(raw, 'base64url').toString('utf8');
+    expect(message).toContain('To: Jane Doe <jane@example.com>');
+  });
+
   it('rejects missing or malformed recipients and header injection', () => {
     expect(() => buildGmailRawMessage({ to: '', body: 'Hello' })).toThrow();
     expect(() => buildGmailRawMessage({ to: 'not-an-email', body: 'Hello' })).toThrow();
