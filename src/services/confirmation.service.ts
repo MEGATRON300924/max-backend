@@ -65,7 +65,7 @@ function formatDateTime(value: unknown) {
   }).format(date);
 }
 
-function formatConfirmationSummary(toolName: string, args: Record<string, unknown>) {
+export function formatConfirmationSummary(toolName: string, args: Record<string, unknown>) {
   if (toolName === 'hosting.plugins.install') {
     const plugin = String(args.pluginName || "the selected plugin");
     const version = typeof args.version === "string" && args.version ? " " + args.version : "";
@@ -76,6 +76,22 @@ function formatConfirmationSummary(toolName: string, args: Record<string, unknow
   }
   if (toolName === 'hosting.server.control') {
     return `${String(args.action || "Control")} server ${String(args.resourceId || "the selected server")}`;
+  }
+  if (toolName === 'linear.issue.create') {
+    const title = String(args.title || 'the requested issue');
+    const teamId = String(args.teamId || 'the selected team');
+    return 'Create Linear issue “' + title + '” in team ' + teamId;
+  }
+  if (toolName === 'linear.issue.update') {
+    const issueId = String(args.issueId || 'the selected issue');
+    const fields = Object.keys(args).filter((key) => key !== 'issueId').join(', ');
+    return 'Update Linear issue ' + issueId + (fields ? ': ' + fields : '');
+  }
+  if (toolName === 'linear.comment.create') {
+    const issueId = String(args.issueId || 'the selected issue');
+    const body = String(args.body || '').trim();
+    const excerpt = body.length > 100 ? body.slice(0, 97) + '…' : body;
+    return 'Comment on Linear issue ' + issueId + (excerpt ? ': “' + excerpt + '”' : '');
   }
   if (toolName === 'notion.blocks.append') {
     const count = Array.isArray(args.children) ? args.children.length : 0;
