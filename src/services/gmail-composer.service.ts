@@ -20,7 +20,12 @@ function recipientHeader(value: string, label: string, required = false): string
   if (!normalized) return '';
   const addresses = normalized.split(',').map(item => item.trim()).filter(Boolean);
   const validAddress = /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/;
-  if (!addresses.length || addresses.some(address => !validAddress.test(address))) {
+  const isValidMailbox = (mailbox: string) => {
+    const angleAddress = mailbox.match(/<([^<>]+)>$/);
+    const address = angleAddress?.[1]?.trim() || mailbox;
+    return validAddress.test(address);
+  };
+  if (!addresses.length || addresses.some(address => !isValidMailbox(address))) {
     throw new ApiError(400, 'GMAIL_RECIPIENT_INVALID', label + ' must contain valid email addresses separated by commas.');
   }
   return addresses.join(', ');
@@ -49,4 +54,11 @@ export function buildGmailRawMessage(input: GmailComposerMessage): string {
   ];
   const body = wrapBase64(Buffer.from(String(input.body || '').replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64'));
   return Buffer.from(headers.join('\r\n') + '\r\n\r\n' + body, 'utf8').toString('base64url');
+}
+
+export function parseGeneratedEmailDraft(text: string): { subject: string; body: string } {
+  const normalized = String(text || '').trim();
+  const match = normalized.match(/^Subject:\s*(.*?)\r?\n\r?\n([\s\S]*)$/i);
+  if (!match) return { subject: '', body: normalized };
+  return { subject: match[1]?.trim() || '', body: match[2]?.trim() || '' };
 }

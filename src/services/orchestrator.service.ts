@@ -10,6 +10,7 @@ import { searchWeb } from './browser.service.js';
 import { formatPublicImagesForChat, getImageSearchQuery, isIdentityImageRequest, searchAllPublicImages } from './public-image-search.service.js';
 import { resolveRichBlocks, stripLegacyContext, type RichBlock, type RichResolution } from './rich-blocks.service.js';
 import { logger } from '../config/logger.js';
+import { parseGeneratedEmailDraft } from './gmail-composer.service.js';
 import { MAX_REASONING_GUIDANCE, isHealthRelatedRequest } from './reasoning-guidance.js';
 import { MAX_CODE_PRODUCT_GUIDANCE } from './product-knowledge.service.js';
 
@@ -1014,13 +1015,14 @@ export async function orchestrateStream(
   if (emailDraftRequest) {
     const emailGuidance = [
       '[MAX EMAIL COMPOSER REQUEST]',
-      'The user asked you to prepare an editable email draft inside MAX Webchat. Write the email body only: do not include To, CC, BCC, Subject headings, introductory commentary, markdown fences, or claim that it was saved or sent.',
+      'The user asked you to prepare an editable email draft inside MAX Webchat. Return a complete editable draft: put `Subject: [concise subject]` on the first line, then one blank line, then the email body. Do not include To, CC or BCC headings, introductory commentary, markdown fences, or claim that it was saved or sent.',
       'Be clear, professional and faithful to the user\'s stated purpose. Do not invent facts, dates, attachments, promises or commitments. Use placeholders such as [date] where essential details are missing.',
       'Do not call Gmail create, update, send, or delete tools for this request. The user will review and edit the in-chat composer and explicitly choose whether to save it to Gmail or send it.',
       'The composer recipient field is prefilled as: ' + (emailDraftRequest.to || 'blank; ask the user to enter an email address') + '. If this is a name rather than an email address, the UI will ask the user to replace it with a valid email address.'
     ].join('\n');
     const result = await runOrchestrateStream(user, conversationId, turns, latestContent, onText, onActivity, joinContext(additionalSystemContext, emailGuidance), options);
-    const block: RichBlock = { type: 'email_draft', to: emailDraftRequest.to, cc: '', bcc: '', subject: '', body: result.text };
+    const generatedDraft = parseGeneratedEmailDraft(result.text);
+    const block: RichBlock = { type: 'email_draft', to: emailDraftRequest.to, cc: '', bcc: '', subject: generatedDraft.subject, body: generatedDraft.body };
     options.onBlocks?.([block]);
     return { ...result, blocks: [...(result.blocks || []), block] };
   }
