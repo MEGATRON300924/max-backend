@@ -1014,7 +1014,7 @@ export async function orchestrateStream(
       'Be clear, professional and faithful to the user\'s stated purpose. Do not invent facts, dates, attachments, promises or commitments. Use placeholders such as [date] where essential details are missing.',
       'Do not call Gmail create, update, send, or delete tools for this request. The user will review and edit the in-chat composer and explicitly choose whether to save it to Gmail or send it.',
       'The composer recipient field is prefilled as: ' + (emailDraftRequest.to || 'blank; ask the user to enter an email address') + '. If this is a name rather than an email address, the UI will ask the user to replace it with a valid email address.'
-    ].join('\\n');
+    ].join('\n');
     const result = await runOrchestrateStream(user, conversationId, turns, latestContent, onText, onActivity, joinContext(additionalSystemContext, emailGuidance), options);
     const block: RichBlock = { type: 'email_draft', to: emailDraftRequest.to, cc: '', bcc: '', subject: '', body: result.text };
     options.onBlocks?.([block]);
