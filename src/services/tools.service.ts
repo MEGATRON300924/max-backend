@@ -1123,7 +1123,7 @@ export function listTools() {
 }
 
 export function getGeminiTools(intent = 'general') {
-  return tools.filter((tool) => tool.enabled && !(intent === 'family' && (tool.name === 'google.contacts.list' || tool.capability === 'notion'))).map((tool) => tool.declaration);
+  return tools.filter((tool) => tool.enabled && !(intent === 'family' && (tool.name === 'google.contacts.list' || tool.capability === 'notion' || tool.capability === 'linear'))).map((tool) => tool.declaration);
 }
 
 export function resolveGeminiTool(name: string) {
