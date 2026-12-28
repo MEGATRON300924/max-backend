@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { resolveGeminiTool, validateToolInput } from './tools.service.js';
 
+describe('Gmail message reading tools', () => {
+  it('registers inbox search and message retrieval as read-only operations', () => {
+    expect(resolveGeminiTool('google_gmail_list')?.requiresConfirmation).toBe(false);
+    expect(resolveGeminiTool('google_gmail_get')?.requiresConfirmation).toBe(false);
+  });
+
+  it('validates Gmail search and message identifiers', () => {
+    expect(validateToolInput('google.gmail.list', { q: 'from:team@example.com', maxResults: 20 }))
+      .toMatchObject({ q: 'from:team@example.com', maxResults: 20 });
+    expect(validateToolInput('google.gmail.get', { id: 'message-123' })).toEqual({ id: 'message-123' });
+    expect(() => validateToolInput('google.gmail.get', { id: '' })).toThrow();
+  });
+});
+
 describe('Gmail draft tools', () => {
   it('registers read-only draft discovery tools without confirmation', () => {
     expect(resolveGeminiTool('google_gmail_drafts_list')?.requiresConfirmation).toBe(false);
