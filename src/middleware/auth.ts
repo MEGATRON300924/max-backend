@@ -49,23 +49,26 @@ function principalFromIntrospection(result: IntrospectionResponse): AuthPrincipa
   };
 }
 
+export function resolveRequestToken(req: Pick<AuthenticatedRequest, 'header'>) {
+  const authorization = req.header('authorization');
+  const bearerToken = authorization && /^Bearer\s+/i.test(authorization)
+    ? authorization.replace(/^Bearer\s+/i, '').trim()
+    : '';
+  const origin = req.header('origin') || '';
+  const cookieName = origin === 'https://chat.max-ai.name.ng'
+    ? '__Secure-max_chat_access'
+    : origin === 'https://schools.max-ai.name.ng' || origin === 'https://teachers.max-ai.name.ng'
+      ? '__Secure-max_schools_access'
+      : '';
+  const cookieToken = cookieName ? readCookie(req.header('cookie'), cookieName) : '';
+  // First-party MAX browser applications authenticate with the shared HttpOnly
+  // domain cookie. Prefer it over any stale in-memory bearer token when present.
+  return { token: cookieToken || bearerToken, usingCookieSession: Boolean(cookieToken) };
+}
+
 export async function requireAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
   try {
-    const authorization = req.header('authorization');
-    const bearerToken = authorization && /^Bearer\s+/i.test(authorization)
-      ? authorization.replace(/^Bearer\s+/i, '').trim()
-      : '';
-    const origin = req.header('origin') || '';
-    const cookieName = origin === 'https://chat.max-ai.name.ng'
-      ? '__Secure-max_chat_access'
-      : origin === 'https://schools.max-ai.name.ng' || origin === 'https://teachers.max-ai.name.ng'
-        ? '__Secure-max_schools_access'
-        : '';
-    const cookieToken = cookieName ? readCookie(req.header('cookie'), cookieName) : '';
-    // First-party MAX browser applications authenticate with the shared HttpOnly
-    // domain cookie. Prefer it over any stale in-memory bearer token when present.
-    const usingCookieSession = Boolean(cookieToken);
-    const token = usingCookieSession ? cookieToken : bearerToken;
+    const { token, usingCookieSession } = resolveRequestToken(req);
     if (!token) {
       throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth browser session or access token is required');
     }
@@ -119,6 +122,9 @@ export async function requireAuth(req: AuthenticatedRequest, _res: Response, nex
     }
 
     req.auth = principalFromIntrospection(result);
+    // Preserve the token that passed introspection for downstream user-scoped
+    // MAX Auth calls. First-party sessions may authenticate via HttpOnly cookie.
+    req.accessToken = token;
     next();
   } catch (error) {
     next(error);
