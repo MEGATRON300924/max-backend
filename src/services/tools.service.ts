@@ -1187,7 +1187,12 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'linear.teams.list' || name === 'linear.projects.list' || name === 'linear.cycles.list') return z.object({}).strict().parse(input);
   if (name === 'linear.issue.create') return linearCreateIssueInput.parse(input);
   if (name === 'linear.issue.update') return linearUpdateIssueInput.parse(input);
-  if (name === 'linear.comment.create') return linearCommentInput.parse(input);\n  if (name === 'slack.channels.list' || name === 'slack.users.list') return slackChannelInput.parse(input);\n  if (name === 'slack.messages.history') return slackHistoryInput.parse(input);\n  if (name === 'slack.messages.thread') return slackThreadInput.parse(input);\n  if (name === 'slack.messages.search') return slackSearchInput.parse(input);\n  if (name === 'slack.messages.send') return slackSendInput.parse(input);
+  if (name === 'linear.comment.create') return linearCommentInput.parse(input);
+  if (name === 'slack.channels.list' || name === 'slack.users.list') return slackChannelInput.parse(input);
+  if (name === 'slack.messages.history') return slackHistoryInput.parse(input);
+  if (name === 'slack.messages.thread') return slackThreadInput.parse(input);
+  if (name === 'slack.messages.search') return slackSearchInput.parse(input);
+  if (name === 'slack.messages.send') return slackSendInput.parse(input);
   if (name === 'github.file.get') return githubFileInput.parse(input);
   if (name === 'github.repository.inspect') return githubRepositoryInput.parse(input);
   if (name === 'github.create_pull_request') return githubPullRequestInput.parse(input);
