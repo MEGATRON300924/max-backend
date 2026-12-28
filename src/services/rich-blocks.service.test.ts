@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFootballContext, buildProfileBlock, detectFootballQuery, hasDisambiguatingWebEvidence, stripBlockMarkers, stripLegacyContext, toBlockImage } from './rich-blocks.service.js';
+import { footballResultDirectText, buildFootballContext, buildProfileBlock, detectFootballQuery, hasDisambiguatingWebEvidence, stripBlockMarkers, stripLegacyContext, toBlockImage } from './rich-blocks.service.js';
 import { NO_INFO_SUMMARY } from './identity-research.service.js';
 
 describe('football query detection', () => {
@@ -100,5 +100,21 @@ describe('marker stripping', () => {
     expect(stripBlockMarkers('Answer\n\n[[MAX_PUBLIC_PROFILE:%7B%22a%22%7D]]')).toBe('Answer');
     expect(stripBlockMarkers('Hi [[MAX_PUBLIC_PROFILE:%7B%22a')).toBe('Hi');
     expect(stripBlockMarkers('Hi\n\n[FOOTBALL LOOKUP RESULT]\nx\n[END FOOTBALL LOOKUP RESULT]')).toBe('Hi');
+  });
+});
+
+describe('direct football results', () => {
+  const match = { id: 'm_abc123', status: 'full_time', home: { name: 'Manchester United', score: 2 }, away: { name: 'Nottingham Forest', score: 0 } };
+  it('answers a simple winner question without a model continuation', () => {
+    expect(footballResultDirectText('Who won man utd vs Nottingham?', match)).toBe('Manchester United beat Nottingham Forest 2–0.');
+  });
+  it('handles away wins and draws', () => {
+    expect(footballResultDirectText('What was the score of A vs B?', { ...match, home: { name: 'A', score: 0 }, away: { name: 'B', score: 1 } })).toBe('B beat A 1–0.');
+    expect(footballResultDirectText('Who won A vs B?', { ...match, home: { name: 'A', score: 1 }, away: { name: 'B', score: 1 } })).toContain('a draw');
+  });
+  it('does not bypass detail requests or unfinished fixtures', () => {
+    expect(footballResultDirectText('Who won A vs B and who scored?', match)).toBe('');
+    expect(footballResultDirectText('Who won A vs B?', { ...match, status: 'live' })).toBe('');
+    expect(footballResultDirectText('Who won A vs B?', { ...match, home: { name: 'A', score: null } })).toBe('');
   });
 });
