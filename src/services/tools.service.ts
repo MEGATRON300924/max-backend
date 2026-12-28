@@ -204,7 +204,7 @@ export type MaxTool = {
 
 const githubFileInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), path: z.string().trim().min(1).max(400), ref: z.string().trim().max(200).optional() });
 const githubRepositoryInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100) });
-const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear']) });
+const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear', 'slack']) });
 const maxConnectSearchInput = z.object({ query: z.string().trim().min(1).max(100) }).strict();
 const maxConnectProvisionInput = z.object({
   applicationId: z.string().uuid()
@@ -307,6 +307,12 @@ const linearIssuesInput = z.object({ first: z.number().int().min(1).max(50).opti
 const linearCreateIssueInput = z.object({ teamId: z.string().trim().min(1).max(128), title: z.string().trim().min(1).max(300), description: z.string().max(20000).optional(), assigneeId: z.string().trim().min(1).max(128).optional(), priority: z.number().int().min(0).max(4).optional(), projectId: z.string().trim().min(1).max(128).optional() }).strict();
 const linearUpdateIssueInput = z.object({ issueId: z.string().trim().min(1).max(128), title: z.string().trim().min(1).max(300).optional(), description: z.string().max(20000).optional(), assigneeId: z.string().trim().min(1).max(128).nullable().optional(), priority: z.number().int().min(0).max(4).optional(), stateId: z.string().trim().min(1).max(128).optional(), projectId: z.string().trim().min(1).max(128).nullable().optional(), dueDate: z.string().trim().max(40).optional() }).strict().refine(value => Object.keys(value).some(key => key !== 'issueId'), { message: 'Provide at least one field to update.' });
 const linearCommentInput = z.object({ issueId: z.string().trim().min(1).max(128), body: z.string().trim().min(1).max(10000) }).strict();
+
+const slackChannelInput = z.object({ cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(200).optional() }).strict();
+const slackHistoryInput = z.object({ channelId: z.string().trim().min(1).max(120), cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
+const slackThreadInput = z.object({ channelId: z.string().trim().min(1).max(120), threadTs: z.string().regex(/^\\d{10}\\.\\d{6}$/), cursor: z.string().max(500).optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
+const slackSearchInput = z.object({ query: z.string().trim().min(2).max(200), limit: z.number().int().min(1).max(50).optional() }).strict();
+const slackSendInput = z.object({ channel: z.string().trim().min(1).max(120), text: z.string().trim().min(1).max(40000), threadTs: z.string().regex(/^\\d{10}\\.\\d{6}$/).optional() }).strict();
 
 const notionSearchInput = z.object({
   query: z.string().trim().max(200).optional(),
@@ -516,6 +522,12 @@ async function maxAuthLinearRequest(path: string, context: ToolContext, init: { 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new ApiError(response.status, String(payload?.error?.code || 'LINEAR_REQUEST_FAILED'), String(payload?.error?.message || 'MAX Auth could not complete the Linear request.'));
   return payload?.data ?? payload;
+}
+
+async function maxAuthSlackRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
+  const userId = context.authSubject?.trim();
+  if (!userId) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in to MAX Auth before using Slack.');
+  return maxAuthService.provider(userId, 'slack', path, init);
 }
 
 async function maxAuthNotionRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
@@ -1146,7 +1158,7 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'linear.teams.list' || name === 'linear.projects.list' || name === 'linear.cycles.list') return z.object({}).strict().parse(input);
   if (name === 'linear.issue.create') return linearCreateIssueInput.parse(input);
   if (name === 'linear.issue.update') return linearUpdateIssueInput.parse(input);
-  if (name === 'linear.comment.create') return linearCommentInput.parse(input);
+  if (name === 'linear.comment.create') return linearCommentInput.parse(input);\n  if (name === 'slack.channels.list' || name === 'slack.users.list') return slackChannelInput.parse(input);\n  if (name === 'slack.messages.history') return slackHistoryInput.parse(input);\n  if (name === 'slack.messages.thread') return slackThreadInput.parse(input);\n  if (name === 'slack.messages.search') return slackSearchInput.parse(input);\n  if (name === 'slack.messages.send') return slackSendInput.parse(input);
   if (name === 'github.file.get') return githubFileInput.parse(input);
   if (name === 'github.repository.inspect') return githubRepositoryInput.parse(input);
   if (name === 'github.create_pull_request') return githubPullRequestInput.parse(input);
@@ -1442,6 +1454,30 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       const inputData = validateToolInput(name, input) as z.infer<typeof linearCommentInput>;
       const data = await maxAuthLinearRequest('/issues/' + encodeURIComponent(inputData.issueId) + '/comments', context, { method: 'POST', body: { body: inputData.body } }) as Record<string, unknown>;
       result = { success: true, tool: name, ...data };
+    } else if (name === 'slack.workspace.me') {
+      const data = await maxAuthSlackRequest('/me', context) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'slack.channels.list' || name === 'slack.users.list') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackChannelInput>;
+      const endpoint = name === 'slack.channels.list' ? '/channels' : '/users';
+      const response = await maxAuthSlackRequest(endpoint, context, { query: { cursor: data.cursor, limit: data.limit } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
+    } else if (name === 'slack.messages.history') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackHistoryInput>;
+      const response = await maxAuthSlackRequest('/channels/' + encodeURIComponent(data.channelId) + '/history', context, { query: { cursor: data.cursor, limit: data.limit } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
+    } else if (name === 'slack.messages.thread') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackThreadInput>;
+      const response = await maxAuthSlackRequest('/channels/' + encodeURIComponent(data.channelId) + '/threads/' + encodeURIComponent(data.threadTs), context, { query: { cursor: data.cursor, limit: data.limit } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
+    } else if (name === 'slack.messages.search') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackSearchInput>;
+      const response = await maxAuthSlackRequest('/search', context, { method: 'POST', body: data }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
+    } else if (name === 'slack.messages.send') {
+      const data = validateToolInput(name, input) as z.infer<typeof slackSendInput>;
+      const response = await maxAuthSlackRequest('/messages', context, { method: 'POST', body: data }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...response };
     } else if (name === 'notion.search') {
       const data = validateToolInput(name, input) as z.infer<typeof notionSearchInput>;
       let cursor = data.startCursor;
