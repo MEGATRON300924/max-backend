@@ -22,7 +22,7 @@ function recipientHeader(value: string, label: string, required = false): string
   const validAddress = /^[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+$/;
   const isValidMailbox = (mailbox: string) => {
     const angleAddress = mailbox.match(/<([^<>]+)>$/);
-    const address = angleAddress ? angleAddress[1].trim() : mailbox;
+    const address = angleAddress?.[1]?.trim() || mailbox;
     return validAddress.test(address);
   };
   if (!addresses.length || addresses.some(address => !isValidMailbox(address))) {
@@ -60,5 +60,5 @@ export function parseGeneratedEmailDraft(text: string): { subject: string; body:
   const normalized = String(text || '').trim();
   const match = normalized.match(/^Subject:\s*(.*?)\r?\n\r?\n([\s\S]*)$/i);
   if (!match) return { subject: '', body: normalized };
-  return { subject: match[1].trim(), body: match[2].trim() };
+  return { subject: match[1]?.trim() || '', body: match[2]?.trim() || '' };
 }
