@@ -1010,6 +1010,15 @@ conversationsRouter.post('/:id/gmail/drafts', async (req: AuthenticatedRequest, 
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     await getConversationForUser(conversationId, user.id);
+    const existingMessage = await prisma.message.findFirst({
+      where: { id: input.messageId, conversationId },
+      select: { id: true, metadata: true }
+    });
+    if (!existingMessage) throw new ApiError(404, 'GMAIL_COMPOSER_MESSAGE_NOT_FOUND', 'The email composer message is no longer available.');
+    const metadata = existingMessage.metadata && typeof existingMessage.metadata === 'object' && !Array.isArray(existingMessage.metadata)
+      ? existingMessage.metadata as Record<string, unknown> : {};
+    const blocks = Array.isArray(metadata.richBlocks) ? metadata.richBlocks as Array<Record<string, unknown>> : [];
+    if (!blocks.some(block => block.type === 'email_draft')) throw new ApiError(404, 'GMAIL_COMPOSER_BLOCK_NOT_FOUND', 'This message does not contain an email composer.');
     const context = gmailToolContext(user, conversationId);
     const raw = buildGmailRawMessage(input);
     const result = input.draftId
@@ -1019,14 +1028,6 @@ conversationsRouter.post('/:id/gmail/drafts', async (req: AuthenticatedRequest, 
     const nestedDraft = resultRecord.draft && typeof resultRecord.draft === 'object' ? resultRecord.draft as Record<string, unknown> : {};
     const draftId = String(resultRecord.id || resultRecord.draftId || nestedDraft.id || input.draftId || '');
     if (!draftId) throw new ApiError(502, 'GMAIL_DRAFT_ID_MISSING', 'Gmail did not return a draft ID.');
-    const existingMessage = await prisma.message.findFirst({
-      where: { id: input.messageId, conversationId },
-      select: { id: true, metadata: true }
-    });
-    if (!existingMessage) throw new ApiError(404, 'GMAIL_COMPOSER_MESSAGE_NOT_FOUND', 'The email composer message is no longer available.');
-    const metadata = existingMessage.metadata && typeof existingMessage.metadata === 'object' && !Array.isArray(existingMessage.metadata)
-      ? existingMessage.metadata as Record<string, unknown> : {};
-    const blocks = Array.isArray(metadata.richBlocks) ? metadata.richBlocks as Array<Record<string, unknown>> : [];
     const updatedBlocks = blocks.map(block => block.type === 'email_draft'
       ? { ...block, draftId, statusText: 'Draft saved in Gmail.' }
       : block);
@@ -1043,24 +1044,24 @@ conversationsRouter.post('/:id/gmail/send', async (req: AuthenticatedRequest, re
     const user = await getUser(req);
     const conversationId = conversationIdSchema.parse(req.params.id);
     await getConversationForUser(conversationId, user.id);
-    const context = gmailToolContext(user, conversationId);
     if (!input.draftId) throw new ApiError(400, 'GMAIL_DRAFT_REQUIRED', 'Save the email as a Gmail draft before sending it.');
-    const raw = gmailRawMessage(input);
-    await executeTool('google.gmail.draft.update', context, { id: input.draftId, raw });
-    const result = await executeTool('google.gmail.draft.send', context, { id: input.draftId });
     const existingMessage = await prisma.message.findFirst({
-      where: { id: input.messageId, conversationId, conversation: { userId: user.id } },
+      where: { id: input.messageId, conversationId },
       select: { id: true, metadata: true }
     });
-    if (existingMessage) {
-      const metadata = existingMessage.metadata && typeof existingMessage.metadata === 'object' && !Array.isArray(existingMessage.metadata)
-        ? existingMessage.metadata as Record<string, unknown> : {};
-      const blocks = Array.isArray(metadata.richBlocks) ? metadata.richBlocks as Array<Record<string, unknown>> : [];
-      const updatedBlocks = blocks.map(block => block.type === 'email_draft'
-        ? { ...block, draftId: input.draftId, sent: true, statusText: 'Email sent successfully.' }
-        : block);
-      await prisma.message.update({ where: { id: existingMessage.id }, data: { metadata: { ...metadata, richBlocks: updatedBlocks } } });
-    }
+    if (!existingMessage) throw new ApiError(404, 'GMAIL_COMPOSER_MESSAGE_NOT_FOUND', 'The email composer message is no longer available.');
+    const metadata = existingMessage.metadata && typeof existingMessage.metadata === 'object' && !Array.isArray(existingMessage.metadata)
+      ? existingMessage.metadata as Record<string, unknown> : {};
+    const blocks = Array.isArray(metadata.richBlocks) ? metadata.richBlocks as Array<Record<string, unknown>> : [];
+    if (!blocks.some(block => block.type === 'email_draft')) throw new ApiError(404, 'GMAIL_COMPOSER_BLOCK_NOT_FOUND', 'This message does not contain an email composer.');
+    const context = gmailToolContext(user, conversationId);
+    const raw = buildGmailRawMessage(input);
+    await executeTool('google.gmail.draft.update', context, { id: input.draftId, raw });
+    const result = await executeTool('google.gmail.draft.send', context, { id: input.draftId });
+    const updatedBlocks = blocks.map(block => block.type === 'email_draft'
+      ? { ...block, draftId: input.draftId, sent: true, statusText: 'Email sent successfully.' }
+      : block);
+    await prisma.message.update({ where: { id: existingMessage.id }, data: { metadata: jsonMetadata({ ...metadata, richBlocks: updatedBlocks }) } });
     res.status(200).json({ data: result });
   } catch (error) {
     next(error);
