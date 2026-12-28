@@ -218,6 +218,7 @@ const trelloCommentInput = z.object({ cardId: trelloId, text: z.string().trim().
 const zoomMeetingId = z.string().trim().min(1).max(128);
 const zoomMeetingsListInput = z.object({ type: z.enum(['upcoming', 'scheduled', 'live', 'previous_meetings']).optional(), page_size: z.number().int().min(1).max(100).optional(), next_page_token: z.string().max(512).optional() }).strict();
 const zoomMeetingInput = z.object({ meetingId: zoomMeetingId }).strict();
+const zoomParticipantsInput = z.object({ meetingId: zoomMeetingId, page_size: z.number().int().min(1).max(100).optional(), next_page_token: z.string().max(512).optional() }).strict();
 const zoomMeetingCreateInput = z.object({
   topic: z.string().trim().min(1).max(200),
   startTime: z.string().datetime({ offset: true }).optional(),
@@ -1265,6 +1266,7 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'trello.card.comment') return trelloCommentInput.parse(input);
   if (name === 'zoom.meetings.list') return zoomMeetingsListInput.parse(input);
   if (name === 'zoom.meeting.get' || name === 'zoom.meeting.cancel' || name === 'zoom.transcript.get') return zoomMeetingInput.parse(input);
+  if (name === 'zoom.meeting.participants') return zoomParticipantsInput.parse(input);
   if (name === 'zoom.meeting.create') return zoomMeetingCreateInput.parse(input);
   if (name === 'zoom.meeting.update') return zoomMeetingUpdateInput.parse(input);
   if (name === 'zoom.recordings.list') return zoomRecordingsInput.parse(input);
@@ -1599,6 +1601,10 @@ export async function executeTool(name: string, context: ToolContext, input: unk
     } else if (name === 'zoom.meeting.get') {
       const data = validateToolInput(name, input) as z.infer<typeof zoomMeetingInput>;
       result = { success: true, tool: name, ...(await maxAuthZoomRequest('/meetings/' + encodeURIComponent(data.meetingId), context)) as object };
+    } else if (name === 'zoom.meeting.participants') {
+      const data = validateToolInput(name, input) as z.infer<typeof zoomParticipantsInput>;
+      const { meetingId, ...query } = data;
+      result = { success: true, tool: name, ...(await maxAuthZoomRequest('/meetings/' + encodeURIComponent(meetingId) + '/participants', context, { query })) as object };
     } else if (name === 'zoom.meeting.create') {
       const data = validateToolInput(name, input) as z.infer<typeof zoomMeetingCreateInput>;
       const { startTime, waitingRoom, passcode, authentication, muteUponEntry, joinBeforeHost, hostVideo, participantVideo, autoRecording, ...rest } = data;
