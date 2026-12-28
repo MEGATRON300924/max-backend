@@ -609,6 +609,35 @@ const tools: MaxTool[] = [
   },
 
   {
+    name: 'slack.workspace.me', capability: 'slack', description: 'Read the connected Slack workspace identity.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_workspace_me', description: 'Identify the Slack workspace connected to this MAX account.', parameters: { type: 'object', properties: {} } }
+  },
+  {
+    name: 'slack.channels.list', capability: 'slack', description: 'List channels the connected Slack bot can access.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_channels_list', description: 'List accessible Slack channels. Private channels are visible only after the bot has been invited.', parameters: { type: 'object', properties: { cursor: { type: 'string' }, limit: { type: 'number' } } } }
+  },
+  {
+    name: 'slack.users.list', capability: 'slack', description: 'List workspace members visible to the connected Slack bot.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_users_list', description: 'List active Slack workspace members and display names.', parameters: { type: 'object', properties: { cursor: { type: 'string' }, limit: { type: 'number' } } } }
+  },
+  {
+    name: 'slack.messages.history', capability: 'slack', description: 'Read recent messages from an accessible Slack channel.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_messages_history', description: 'Read recent messages from a Slack channel ID returned by slack_channels_list. The bot must have access to the channel.', parameters: { type: 'object', properties: { channelId: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'number' } }, required: ['channelId'] } }
+  },
+  {
+    name: 'slack.messages.thread', capability: 'slack', description: 'Read replies in a Slack message thread.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_messages_thread', description: 'Read replies to a Slack message thread using its channel ID and timestamp.', parameters: { type: 'object', properties: { channelId: { type: 'string' }, threadTs: { type: 'string' }, cursor: { type: 'string' }, limit: { type: 'number' } }, required: ['channelId','threadTs'] } }
+  },
+  {
+    name: 'slack.messages.search', capability: 'slack', description: 'Search recent messages in accessible Slack channels.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
+    declaration: { name: 'slack_messages_search', description: 'Search recent messages in channels the bot belongs to. Search is bounded and may return partial results.', parameters: { type: 'object', properties: { query: { type: 'string' }, limit: { type: 'number' } }, required: ['query'] } }
+  },
+  {
+    name: 'slack.messages.send', capability: 'slack', description: 'Send a Slack channel or thread message after explicit user confirmation.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: true,
+    declaration: { name: 'slack_messages_send', description: 'Send the exact text to the specified Slack channel or thread only after the user approves the confirmation card.', parameters: { type: 'object', properties: { channel: { type: 'string' }, text: { type: 'string' }, threadTs: { type: 'string' } }, required: ['channel','text'] } }
+  },
+
+  {
     name: 'notion.search', capability: 'notion', description: 'Search pages and data sources in the Notion workspace connected to this MAX account.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'notion_search', description: 'Search the connected Notion workspace for pages or data sources. Use a concise query and summarize matching titles and URLs. Only resources made available to the Notion integration are searchable. For a workspace overview omit query and set allPages to true; results are bounded and may have more pages.', parameters: { type: 'object', properties: { query: { type: 'string' }, pageSize: { type: 'number' }, startCursor: { type: 'string' }, allPages: { type: 'boolean' } } } }
   },
