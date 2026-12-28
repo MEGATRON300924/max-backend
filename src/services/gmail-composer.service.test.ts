@@ -36,16 +36,16 @@ describe('Gmail composer MIME builder', () => {
 
 describe('Generated email draft parser', () => {
   it('extracts a subject and body from the model draft format', () => {
-    expect(parseGeneratedEmailDraft('Subject: Partnership discussion\\n\\nHello Alex,\\n\\nI would like to discuss a partnership.')).toEqual({
+    expect(parseGeneratedEmailDraft('Subject: Partnership discussion\n\nHello Alex,\n\nI would like to discuss a partnership.')).toEqual({
       subject: 'Partnership discussion',
-      body: 'Hello Alex,\\n\\nI would like to discuss a partnership.'
+      body: 'Hello Alex,\n\nI would like to discuss a partnership.'
     });
   });
 
   it('keeps the full text as the body when no subject line is present', () => {
-    expect(parseGeneratedEmailDraft('Hello Alex,\\n\\nFollowing up on our conversation.')).toEqual({
+    expect(parseGeneratedEmailDraft('Hello Alex,\n\nFollowing up on our conversation.')).toEqual({
       subject: '',
-      body: 'Hello Alex,\\n\\nFollowing up on our conversation.'
+      body: 'Hello Alex,\n\nFollowing up on our conversation.'
     });
   });
 });
