@@ -137,6 +137,23 @@ function joinContext(...parts: Array<string | undefined>): string {
   return parts.filter(part => part && part.trim()).join('\n\n');
 }
 
+type EmailDraftRequest = { to: string };
+
+function detectEmailDraftRequest(prompt: string): EmailDraftRequest | null {
+  const text = String(prompt || '').trim();
+  const hasDraftIntent = /\b(?:draft|compose|write|prepare)\b/i.test(text);
+  const explicitEmailIntent = /\b(?:email|e-mail|gmail)\b/i.test(text);
+  const impliedEmailIntent = hasDraftIntent && /\b(?:to|for)\b/i.test(text)
+    && !/\b(?:report|proposal|document|essay|article|resume|cv|post|contract|assignment)\b/i.test(text);
+  if (!hasDraftIntent || (!explicitEmailIntent && !impliedEmailIntent)) return null;
+  if (/\b(?:in|on|to)\s+my\s+gmail\b/i.test(text)) return null;
+  const email = text.match(/\b(?:to|for)\s+([A-Z0-9.!#$%&'*+\/=?^_`{|}~-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i);
+  if (email?.[1]) return { to: email[1] };
+  const named = text.match(/\b(?:to|for)\s+([A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*){0,3})(?=\s+(?:about|regarding|concerning|to discuss|with the subject)\b|[,.!?;]|$)/i);
+  return { to: named?.[1] || '' };
+}
+
+
 function directRichResult(rich: RichResolution): OrchestrationResult {
   return {
     text: rich.directText, provider: 'gemini', model: 'grounded-research', intent: 'research',
@@ -993,6 +1010,20 @@ export async function orchestrateStream(
 ): Promise<OrchestrationResult> {
   const explicitConnection = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnection) return runOrchestrateStream(user, conversationId, turns, latestContent, onText, onActivity, additionalSystemContext, options);
+  const emailDraftRequest = detectEmailDraftRequest(latestContent);
+  if (emailDraftRequest) {
+    const emailGuidance = [
+      '[MAX EMAIL COMPOSER REQUEST]',
+      'The user asked you to prepare an editable email draft inside MAX Webchat. Write the email body only: do not include To, CC, BCC, Subject headings, introductory commentary, markdown fences, or claim that it was saved or sent.',
+      'Be clear, professional and faithful to the user\'s stated purpose. Do not invent facts, dates, attachments, promises or commitments. Use placeholders such as [date] where essential details are missing.',
+      'Do not call Gmail create, update, send, or delete tools for this request. The user will review and edit the in-chat composer and explicitly choose whether to save it to Gmail or send it.',
+      'The composer recipient field is prefilled as: ' + (emailDraftRequest.to || 'blank; ask the user to enter an email address') + '. If this is a name rather than an email address, the UI will ask the user to replace it with a valid email address.'
+    ].join('\n');
+    const result = await runOrchestrateStream(user, conversationId, turns, latestContent, onText, onActivity, joinContext(additionalSystemContext, emailGuidance), options);
+    const block: RichBlock = { type: 'email_draft', to: emailDraftRequest.to, cc: '', bcc: '', subject: '', body: result.text };
+    options.onBlocks?.([block]);
+    return { ...result, blocks: [...(result.blocks || []), block] };
+  }
   const rich = await resolveRichBlocks(latestContent, label => onActivity?.({ kind: 'working', label, status: 'running' }), user.timezone || 'UTC');
   if (rich.blocks.length) options.onBlocks?.(rich.blocks);
   if (rich.directText) {

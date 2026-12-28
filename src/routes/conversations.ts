@@ -8,6 +8,8 @@ import { requireSchoolMembership } from '../services/school-access.service.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { orchestrate, orchestrateStream } from '../services/orchestrator.service.js';
+import { executeTool } from '../services/tools.service.js';
+import { buildGmailRawMessage } from '../services/gmail-composer.service.js';
 import { stripBlockMarkers } from '../services/rich-blocks.service.js';
 import { generateGeminiResponseWithTools } from '../services/ai.service.js';
 import { createChatImageUploadSignature, cloudinaryImageUrl, deleteCloudinaryImage, getCloudinaryImageDetails, verifyChatImageUpload } from '../services/cloudinary.service.js';
@@ -974,6 +976,94 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
     res.status(201).json({ data: assistantMessage, confirmations: generated.confirmations, connections: generated.connections });
   } catch (error) {
     if (maxCodeReservation) await releaseMaxCodeUsage(maxCodeReservation);
+    next(error);
+  }
+});
+
+
+const gmailComposerSchema = z.object({
+  to: z.string().trim().min(1).max(2000),
+  cc: z.string().trim().max(2000).optional().default(''),
+  bcc: z.string().trim().max(2000).optional().default(''),
+  subject: z.string().max(998).optional().default(''),
+  body: z.string().max(100000),
+  draftId: z.string().trim().max(512).optional(),
+  messageId: z.string().uuid()
+});
+
+function gmailToolContext(user: Awaited<ReturnType<typeof getUser>>, conversationId: string) {
+  if (user.isSimulator) throw new ApiError(403, 'SIMULATOR_GMAIL_UNAVAILABLE', 'Gmail actions are disabled in simulated MAX accounts.');
+  if (!user.authSubject || !user.authAccessToken) throw new ApiError(401, 'MAX_AUTH_REQUIRED', 'Sign in with MAX Auth to use Gmail.');
+  return {
+    userId: user.id,
+    authSubject: user.authSubject,
+    authAccessToken: user.authAccessToken,
+    scopes: user.scopes || [],
+    conversationId,
+    confirmed: true
+  };
+}
+
+conversationsRouter.post('/:id/gmail/drafts', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = gmailComposerSchema.parse(req.body);
+    const user = await getUser(req);
+    const conversationId = conversationIdSchema.parse(req.params.id);
+    await getConversationForUser(conversationId, user.id);
+    const existingMessage = await prisma.message.findFirst({
+      where: { id: input.messageId, conversationId },
+      select: { id: true, metadata: true }
+    });
+    if (!existingMessage) throw new ApiError(404, 'GMAIL_COMPOSER_MESSAGE_NOT_FOUND', 'The email composer message is no longer available.');
+    const metadata = existingMessage.metadata && typeof existingMessage.metadata === 'object' && !Array.isArray(existingMessage.metadata)
+      ? existingMessage.metadata as Record<string, unknown> : {};
+    const blocks = Array.isArray(metadata.richBlocks) ? metadata.richBlocks as Array<Record<string, unknown>> : [];
+    if (!blocks.some(block => block.type === 'email_draft')) throw new ApiError(404, 'GMAIL_COMPOSER_BLOCK_NOT_FOUND', 'This message does not contain an email composer.');
+    const context = gmailToolContext(user, conversationId);
+    const raw = buildGmailRawMessage(input);
+    const result = input.draftId
+      ? await executeTool('google.gmail.draft.update', context, { id: input.draftId, raw })
+      : await executeTool('google.gmail.draft.create', context, { raw });
+    const resultRecord = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+    const nestedDraft = resultRecord.draft && typeof resultRecord.draft === 'object' ? resultRecord.draft as Record<string, unknown> : {};
+    const draftId = String(resultRecord.id || resultRecord.draftId || nestedDraft.id || input.draftId || '');
+    if (!draftId) throw new ApiError(502, 'GMAIL_DRAFT_ID_MISSING', 'Gmail did not return a draft ID.');
+    const updatedBlocks = blocks.map(block => block.type === 'email_draft'
+      ? { ...block, draftId, statusText: 'Draft saved in Gmail.' }
+      : block);
+    await prisma.message.update({ where: { id: existingMessage.id }, data: { metadata: jsonMetadata({ ...metadata, richBlocks: updatedBlocks }) } });
+    res.status(200).json({ data: { ...resultRecord, id: draftId, draftId } });
+  } catch (error) {
+    next(error);
+  }
+});
+
+conversationsRouter.post('/:id/gmail/send', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const input = gmailComposerSchema.parse(req.body);
+    const user = await getUser(req);
+    const conversationId = conversationIdSchema.parse(req.params.id);
+    await getConversationForUser(conversationId, user.id);
+    if (!input.draftId) throw new ApiError(400, 'GMAIL_DRAFT_REQUIRED', 'Save the email as a Gmail draft before sending it.');
+    const existingMessage = await prisma.message.findFirst({
+      where: { id: input.messageId, conversationId },
+      select: { id: true, metadata: true }
+    });
+    if (!existingMessage) throw new ApiError(404, 'GMAIL_COMPOSER_MESSAGE_NOT_FOUND', 'The email composer message is no longer available.');
+    const metadata = existingMessage.metadata && typeof existingMessage.metadata === 'object' && !Array.isArray(existingMessage.metadata)
+      ? existingMessage.metadata as Record<string, unknown> : {};
+    const blocks = Array.isArray(metadata.richBlocks) ? metadata.richBlocks as Array<Record<string, unknown>> : [];
+    if (!blocks.some(block => block.type === 'email_draft')) throw new ApiError(404, 'GMAIL_COMPOSER_BLOCK_NOT_FOUND', 'This message does not contain an email composer.');
+    const context = gmailToolContext(user, conversationId);
+    const raw = buildGmailRawMessage(input);
+    await executeTool('google.gmail.draft.update', context, { id: input.draftId, raw });
+    const result = await executeTool('google.gmail.draft.send', context, { id: input.draftId });
+    const updatedBlocks = blocks.map(block => block.type === 'email_draft'
+      ? { ...block, draftId: input.draftId, sent: true, statusText: 'Email sent successfully.' }
+      : block);
+    await prisma.message.update({ where: { id: existingMessage.id }, data: { metadata: jsonMetadata({ ...metadata, richBlocks: updatedBlocks }) } });
+    res.status(200).json({ data: result });
+  } catch (error) {
     next(error);
   }
 });

@@ -27,7 +27,8 @@ export type ProfileBlock = {
 };
 export type ImagesBlock = { type: 'images'; query: string; images: BlockImage[] };
 export type FootballOverviewBlock = { type: 'football_overview'; overview: FootballOverview };
-export type RichBlock = FootballBlock | FootballOverviewBlock | ProfileBlock | ImagesBlock;
+export type EmailDraftBlock = { type: 'email_draft'; to: string; cc: string; bcc: string; subject: string; body: string };
+export type RichBlock = FootballBlock | FootballOverviewBlock | ProfileBlock | ImagesBlock | EmailDraftBlock;
 export type RichResolution = { blocks: RichBlock[]; context: string; directText: string; liveGoalless?: { home: string; away: string } };
 
 const EMPTY: RichResolution = { blocks: [], context: '', directText: '' };
