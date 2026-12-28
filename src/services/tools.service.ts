@@ -204,7 +204,7 @@ export type MaxTool = {
 
 const githubFileInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), path: z.string().trim().min(1).max(400), ref: z.string().trim().max(200).optional() });
 const githubRepositoryInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100) });
-const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion']) });
+const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear']) });
 const maxConnectSearchInput = z.object({ query: z.string().trim().min(1).max(100) }).strict();
 const maxConnectProvisionInput = z.object({
   applicationId: z.string().uuid()
@@ -302,6 +302,11 @@ const calendarUpdateInput = z.object({
   })
 });
 
+
+const linearIssuesInput = z.object({ first: z.number().int().min(1).max(50).optional(), after: z.string().max(500).optional() }).strict();
+const linearCreateIssueInput = z.object({ teamId: z.string().trim().min(1).max(128), title: z.string().trim().min(1).max(300), description: z.string().max(20000).optional(), assigneeId: z.string().trim().min(1).max(128).optional(), priority: z.number().int().min(0).max(4).optional(), projectId: z.string().trim().min(1).max(128).optional() }).strict();
+const linearUpdateIssueInput = z.object({ issueId: z.string().trim().min(1).max(128), title: z.string().trim().min(1).max(300).optional(), description: z.string().max(20000).optional(), assigneeId: z.string().trim().min(1).max(128).nullable().optional(), priority: z.number().int().min(0).max(4).optional(), stateId: z.string().trim().min(1).max(128).optional(), projectId: z.string().trim().min(1).max(128).nullable().optional(), dueDate: z.string().trim().max(40).optional() }).strict().refine(value => Object.keys(value).some(key => key !== 'issueId'), { message: 'Provide at least one field to update.' });
+const linearCommentInput = z.object({ issueId: z.string().trim().min(1).max(128), body: z.string().trim().min(1).max(10000) }).strict();
 
 const notionSearchInput = z.object({
   query: z.string().trim().max(200).optional(),
@@ -502,6 +507,17 @@ export async function getGoogleCalendarEventForConfirmation(context: ToolContext
 }
 
 
+async function maxAuthLinearRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
+  const accessToken = context.authAccessToken?.trim();
+  if (!accessToken) throw new ApiError(401, 'MAX_AUTH_REQUIRED', 'Sign in to MAX Auth before using Linear.');
+  const url = new URL(env.MAX_AUTH_API_URL.replace(/\\/$/, '') + '/integrations/linear' + path);
+  for (const [key, value] of Object.entries(init.query || {})) if (value !== undefined) url.searchParams.set(key, String(value));
+  const response = await fetch(url, { method: init.method || 'GET', headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}) }, ...(init.body ? { body: JSON.stringify(init.body) } : {}), cache: 'no-store', signal: AbortSignal.timeout(15000) });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new ApiError(response.status, String(payload?.error?.code || 'LINEAR_REQUEST_FAILED'), String(payload?.error?.message || 'MAX Auth could not complete the Linear request.'));
+  return payload?.data ?? payload;
+}
+
 async function maxAuthNotionRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
   const userId = context.authSubject?.trim();
   if (!userId) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in to MAX Auth before using Notion.');
@@ -541,7 +557,7 @@ const tools: MaxTool[] = [
     enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'integrations_list', description: 'List and count connected accounts on the current MAX Auth account. Use for questions about which integrations are connected or how many are connected. Count accounts separately from distinct providers; do not confuse available integrations with connected accounts.', parameters: { type: 'object', properties: {} } }
   },
-  { name: 'integrations.connect', capability: 'connect', description: 'Create a MAX Auth OAuth authorization session for a supported connected account when the user asks to connect or link an integration.', enabled: true, requiresConfirmation: false, declaration: { name: 'integrations_connect', description: 'Start a secure MAX Auth connection flow for Google, Spotify, Discord, Microsoft, GitHub, or Notion. Call this when the user asks to connect or link one of these accounts. Do not tell the user to visit settings; the frontend will show a Continue card.', parameters: { type: 'object', properties: { provider: { type: 'string', enum: ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion'] } }, required: ['provider'] } } },
+  { name: 'integrations.connect', capability: 'connect', description: 'Create a MAX Auth OAuth authorization session for a supported connected account when the user asks to connect or link an integration.', enabled: true, requiresConfirmation: false, declaration: { name: 'integrations_connect', description: 'Start a secure MAX Auth connection flow for Google, Spotify, Discord, Microsoft, GitHub, Notion, or Linear. Call this when the user asks to connect or link one of these accounts. Do not tell the user to visit settings; the frontend will show a Continue card.', parameters: { type: 'object', properties: { provider: { type: 'string', enum: ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear'] } }, required: ['provider'] } } },
   { name: 'hotels.overview', capability: 'hotels', description: 'Read live hotel properties, room/device counts, current guest sessions and guest service requests for the authenticated MAX Auth business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_overview', description: 'Get a live operational overview of the currently connected MAX Hotels business. Use this for current guest counts, occupancy, rooms, active devices and open guest requests. Optionally scope to one workspaceId returned by MAX Hotels.', parameters: { type: 'object', properties: { workspaceId: { type: 'string', description: 'Optional property workspace ID from the authenticated business.' } } } } },
   { name: 'hotels.requests.list', capability: 'hotels', description: 'Read current guest service requests across the authenticated hotel business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_requests_list', description: 'List live guest service requests (room service, housekeeping, towels, maintenance, information and other requests). Filter by property workspaceId and/or status. Use returned request records only.', parameters: { type: 'object', properties: { workspaceId: { type: 'string' }, status: { type: 'string', enum: ['pending', 'accepted', 'in_progress', 'completed', 'cancelled'] }, limit: { type: 'number' } } } } },
   { name: 'hotels.guests.list', capability: 'hotels', description: 'Read current checked-in guest sessions for the authenticated hotel business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_guests_list', description: 'List current active guest sessions with guest name, property, room, language and stay timestamps. This is not a historical customer CRM. Optionally scope to one property workspaceId.', parameters: { type: 'object', properties: { workspaceId: { type: 'string' }, limit: { type: 'number' } } } } },
@@ -550,6 +566,27 @@ const tools: MaxTool[] = [
   { name: 'github.repository.inspect', capability: 'github', description: 'Inspect a repository before coding: read its README, default branch, language, and file tree. Use the exact repository selected from github.repositories.', enabled: githubEnabled, requiresConfirmation: false, declaration: { name: 'github_repository_inspect', description: 'Inspect a GitHub repository before making changes. Returns repository metadata, README text, default branch and a bounded file tree. Use this to understand the project structure and identify the correct existing paths before editing.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' } }, required: ['owner','repo'] } } },
   { name: 'github.file.get', capability: 'github', description: 'Read a file from the exact selected GitHub repository.', enabled: githubEnabled, requiresConfirmation: false, declaration: { name: 'github_file_get', description: 'Read a repository file before editing it. Use the exact owner/repo selected from the connected repository list and a path found in the repository tree. Provide owner, repo, path, and optional branch/ref.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, path: { type: 'string' }, ref: { type: 'string' } }, required: ['owner','repo','path'] } } },
   { name: 'github.create_pull_request', capability: 'github', description: 'Create a branch, commit code changes, and open a pull request.', enabled: githubEnabled, requiresConfirmation: true, declaration: { name: 'github_create_pull_request', description: 'After explicit user confirmation, create a new branch and one commit with proposed files, then open a pull request. Never commit directly to the base branch. Read relevant files first, keep changes minimal, and do not modify GitHub Actions workflows.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, baseBranch: { type: 'string' }, branchName: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path','content'] } } }, required: ['owner','repo','baseBranch','branchName','title','body','files'] } } },
+
+  {
+    name: 'linear.issues.list', capability: 'linear', description: 'List issues from the Linear workspace connected to this MAX account.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: false,
+    declaration: { name: 'linear_issues_list', description: 'List recent issues in the connected Linear workspace. Use this to find bugs, tasks and engineering work. Results are paginated.', parameters: { type: 'object', properties: { first: { type: 'number' }, after: { type: 'string' } } } }
+  },
+  {
+    name: 'linear.teams.list', capability: 'linear', description: 'List teams in the connected Linear workspace.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: false,
+    declaration: { name: 'linear_teams_list', description: 'List Linear teams and their IDs/keys. Retrieve a team before creating an issue if its teamId is not already known.', parameters: { type: 'object', properties: {} } }
+  },
+  {
+    name: 'linear.issue.create', capability: 'linear', description: 'Create a Linear issue after explicit user confirmation.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: true,
+    declaration: { name: 'linear_issue_create', description: 'Create an issue in the connected Linear workspace after the user confirms the team, title and details. Obtain a teamId from linear_teams_list when needed.', parameters: { type: 'object', properties: { teamId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, assigneeId: { type: 'string' }, priority: { type: 'number' }, projectId: { type: 'string' } }, required: ['teamId','title'] } }
+  },
+  {
+    name: 'linear.issue.update', capability: 'linear', description: 'Update a Linear issue after explicit user confirmation.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: true,
+    declaration: { name: 'linear_issue_update', description: 'Update a specific Linear issue after the user confirms the exact issue and requested changes.', parameters: { type: 'object', properties: { issueId: { type: 'string' }, title: { type: 'string' }, description: { type: 'string' }, assigneeId: { type: 'string' }, priority: { type: 'number' }, stateId: { type: 'string' }, projectId: { type: 'string' }, dueDate: { type: 'string' } }, required: ['issueId'] } }
+  },
+  {
+    name: 'linear.comment.create', capability: 'linear', description: 'Add a comment to a Linear issue after explicit user confirmation.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: true,
+    declaration: { name: 'linear_comment_create', description: 'Post a comment to a specific Linear issue only after the user confirms the exact issue and comment text.', parameters: { type: 'object', properties: { issueId: { type: 'string' }, body: { type: 'string' } }, required: ['issueId','body'] } }
+  },
 
   {
     name: 'notion.search', capability: 'notion', description: 'Search pages and data sources in the Notion workspace connected to this MAX account.', enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
@@ -1097,6 +1134,11 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'hosting.config.write') return hostingConfigInput.parse(input);
   if (name === 'hosting.server.control') return hostingControlInput.parse(input);
   if (name === 'integrations.connect') return integrationConnectInput.parse(input);
+  if (name === 'linear.issues.list') return linearIssuesInput.parse(input);
+  if (name === 'linear.teams.list') return z.object({}).strict().parse(input);
+  if (name === 'linear.issue.create') return linearCreateIssueInput.parse(input);
+  if (name === 'linear.issue.update') return linearUpdateIssueInput.parse(input);
+  if (name === 'linear.comment.create') return linearCommentInput.parse(input);
   if (name === 'github.file.get') return githubFileInput.parse(input);
   if (name === 'github.repository.inspect') return githubRepositoryInput.parse(input);
   if (name === 'github.create_pull_request') return githubPullRequestInput.parse(input);
@@ -1232,7 +1274,8 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         discord: '/connected-accounts/discord/connect',
         microsoft: '/connected-accounts/microsoft/connect',
         github: '/connected-accounts/github/connect',
-        notion: '/integrations/notion/connect'
+        notion: '/integrations/notion/connect',
+        linear: '/integrations/linear/connect'
       };
       const response = await maxAuthUserGet(context.authAccessToken, connectPaths[provider]);
       if (!response.ok) {
@@ -1365,6 +1408,26 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       const data = validateToolInput(name, input) as z.infer<typeof storeProductInput>;
       result = { success: true, tool: name, ...(await storeService.product(data.slug)) };
 
+    } else if (name === 'linear.teams.list') {
+      const data = await maxAuthLinearRequest('/teams', context) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'linear.issues.list') {
+      const inputData = validateToolInput(name, input) as z.infer<typeof linearIssuesInput>;
+      const data = await maxAuthLinearRequest('/issues', context, { query: { first: inputData.first, after: inputData.after } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'linear.issue.create') {
+      const inputData = validateToolInput(name, input) as z.infer<typeof linearCreateIssueInput>;
+      const data = await maxAuthLinearRequest('/issues', context, { method: 'POST', body: inputData }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'linear.issue.update') {
+      const inputData = validateToolInput(name, input) as z.infer<typeof linearUpdateIssueInput>;
+      const { issueId, ...patch } = inputData;
+      const data = await maxAuthLinearRequest('/issues/' + encodeURIComponent(issueId), context, { method: 'PATCH', body: patch }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'linear.comment.create') {
+      const inputData = validateToolInput(name, input) as z.infer<typeof linearCommentInput>;
+      const data = await maxAuthLinearRequest('/issues/' + encodeURIComponent(inputData.issueId) + '/comments', context, { method: 'POST', body: { body: inputData.body } }) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
     } else if (name === 'notion.search') {
       const data = validateToolInput(name, input) as z.infer<typeof notionSearchInput>;
       let cursor = data.startCursor;
