@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getGeminiTools, validateToolInput } from './tools.service.js';
+import { getGeminiTools, getToolDefinition, validateToolInput } from './tools.service.js';
 
 describe('Zoom tools', () => {
   it('exposes meeting and recording tools', () => {
@@ -7,8 +7,7 @@ describe('Zoom tools', () => {
     for (const name of ['zoom_me', 'zoom_meetings_list', 'zoom_meeting_get', 'zoom_recordings_list', 'zoom_transcript_get']) expect(names).toContain(name);
   });
   it('requires confirmation for meeting creation, changes and cancellation', () => {
-    const tools = getGeminiTools();
-    for (const name of ['zoom_meeting_create', 'zoom_meeting_update', 'zoom_meeting_cancel']) expect(tools.find((tool) => tool.name === name)?.requiresConfirmation).toBe(true);
+    for (const name of ['zoom.meeting.create', 'zoom.meeting.update', 'zoom.meeting.cancel']) expect(getToolDefinition(name)?.requiresConfirmation).toBe(true);
   });
   it('validates explicit ISO date-times and IANA timezone fields', () => {
     expect(validateToolInput('zoom.meeting.create', { topic: 'Client review', startTime: '2027-01-05T10:00:00+01:00', duration: 45, timezone: 'Africa/Lagos' })).toMatchObject({ topic: 'Client review', duration: 45, timezone: 'Africa/Lagos' });
