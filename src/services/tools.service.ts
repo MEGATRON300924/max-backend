@@ -568,6 +568,14 @@ const tools: MaxTool[] = [
   { name: 'github.create_pull_request', capability: 'github', description: 'Create a branch, commit code changes, and open a pull request.', enabled: githubEnabled, requiresConfirmation: true, declaration: { name: 'github_create_pull_request', description: 'After explicit user confirmation, create a new branch and one commit with proposed files, then open a pull request. Never commit directly to the base branch. Read relevant files first, keep changes minimal, and do not modify GitHub Actions workflows.', parameters: { type: 'object', properties: { owner: { type: 'string' }, repo: { type: 'string' }, baseBranch: { type: 'string' }, branchName: { type: 'string' }, title: { type: 'string' }, body: { type: 'string' }, files: { type: 'array', items: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path','content'] } } }, required: ['owner','repo','baseBranch','branchName','title','body','files'] } } },
 
   {
+    name: 'linear.projects.list', capability: 'linear', description: 'List projects in the connected Linear workspace.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: false,
+    declaration: { name: 'linear_projects_list', description: 'List Linear projects with their names, states and URLs.', parameters: { type: 'object', properties: {} } }
+  },
+  {
+    name: 'linear.cycles.list', capability: 'linear', description: 'List cycles in the connected Linear workspace.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: false,
+    declaration: { name: 'linear_cycles_list', description: 'List Linear cycles and their date ranges and team associations.', parameters: { type: 'object', properties: {} } }
+  },
+  {
     name: 'linear.issues.list', capability: 'linear', description: 'List issues from the Linear workspace connected to this MAX account.', enabled: Boolean(env.MAX_AUTH_API_URL), requiresConfirmation: false,
     declaration: { name: 'linear_issues_list', description: 'List recent issues in the connected Linear workspace. Use this to find bugs, tasks and engineering work. Results are paginated.', parameters: { type: 'object', properties: { first: { type: 'number' }, after: { type: 'string' } } } }
   },
@@ -1135,7 +1143,7 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'hosting.server.control') return hostingControlInput.parse(input);
   if (name === 'integrations.connect') return integrationConnectInput.parse(input);
   if (name === 'linear.issues.list') return linearIssuesInput.parse(input);
-  if (name === 'linear.teams.list') return z.object({}).strict().parse(input);
+  if (name === 'linear.teams.list' || name === 'linear.projects.list' || name === 'linear.cycles.list') return z.object({}).strict().parse(input);
   if (name === 'linear.issue.create') return linearCreateIssueInput.parse(input);
   if (name === 'linear.issue.update') return linearUpdateIssueInput.parse(input);
   if (name === 'linear.comment.create') return linearCommentInput.parse(input);
@@ -1410,6 +1418,12 @@ export async function executeTool(name: string, context: ToolContext, input: unk
 
     } else if (name === 'linear.teams.list') {
       const data = await maxAuthLinearRequest('/teams', context) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'linear.projects.list') {
+      const data = await maxAuthLinearRequest('/projects', context) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'linear.cycles.list') {
+      const data = await maxAuthLinearRequest('/cycles', context) as Record<string, unknown>;
       result = { success: true, tool: name, ...data };
     } else if (name === 'linear.issues.list') {
       const inputData = validateToolInput(name, input) as z.infer<typeof linearIssuesInput>;
