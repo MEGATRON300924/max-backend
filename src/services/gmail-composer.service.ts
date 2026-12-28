@@ -53,7 +53,7 @@ export function buildGmailRawMessage(input: GmailComposerMessage): string {
 
 export function parseGeneratedEmailDraft(text: string): { subject: string; body: string } {
   const normalized = String(text || '').trim();
-  const match = normalized.match(/^Subject:\\s*(.*?)\\r?\\n\\r?\\n([\\s\\S]*)$/i);
+  const match = normalized.match(/^Subject:\s*(.*?)\r?\n\r?\n([\s\S]*)$/i);
   if (!match) return { subject: '', body: normalized };
   return { subject: match[1].trim(), body: match[2].trim() };
 }
