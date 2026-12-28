@@ -1364,6 +1364,7 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         github: '/connected-accounts/github/connect',
         notion: '/integrations/notion/connect',
         linear: '/integrations/linear/connect',
+        slack: '/integrations/slack/connect',
         trello: '/integrations/trello/connect'
       };
       const response = await maxAuthUserGet(context.authAccessToken, connectPaths[provider]);
