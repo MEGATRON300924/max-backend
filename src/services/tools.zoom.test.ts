@@ -4,7 +4,7 @@ import { getGeminiTools, getToolDefinition, validateToolInput } from './tools.se
 describe('Zoom tools', () => {
   it('exposes meeting and recording tools', () => {
     const names = getGeminiTools().map((tool) => tool.name);
-    for (const name of ['zoom_me', 'zoom_meetings_list', 'zoom_meeting_get', 'zoom_recordings_list', 'zoom_transcript_get']) expect(names).toContain(name);
+    for (const name of ['zoom_me', 'zoom_meetings_list', 'zoom_meeting_get', 'zoom_meeting_participants', 'zoom_recordings_list', 'zoom_transcript_get']) expect(names).toContain(name);
   });
   it('requires confirmation for meeting creation, changes and cancellation', () => {
     for (const name of ['zoom.meeting.create', 'zoom.meeting.update', 'zoom.meeting.cancel']) expect(getToolDefinition(name)?.requiresConfirmation).toBe(true);
