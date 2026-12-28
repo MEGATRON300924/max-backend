@@ -23,7 +23,7 @@ describe('Gmail composer MIME builder', () => {
   it('rejects missing or malformed recipients and header injection', () => {
     expect(() => buildGmailRawMessage({ to: '', body: 'Hello' })).toThrow();
     expect(() => buildGmailRawMessage({ to: 'not-an-email', body: 'Hello' })).toThrow();
-    expect(() => buildGmailRawMessage({ to: 'person@example.com\\r\\nBcc: attacker@example.com', body: 'Hello' })).toThrow();
+    expect(() => buildGmailRawMessage({ to: 'person@example.com\r\nBcc: attacker@example.com', body: 'Hello' })).toThrow();
   });
 
   it('folds long base64 bodies to MIME-safe lines', () => {
