@@ -204,7 +204,7 @@ export type MaxTool = {
 
 const githubFileInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100), path: z.string().trim().min(1).max(400), ref: z.string().trim().max(200).optional() });
 const githubRepositoryInput = z.object({ owner: z.string().trim().min(1).max(100), repo: z.string().trim().min(1).max(100) });
-const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear', 'slack', 'trello']) });
+const integrationConnectInput = z.object({ provider: z.enum(['google', 'youtube_music', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear', 'slack', 'trello', 'zoom']) });
 
 const trelloId = z.string().trim().min(6).max(64).regex(/^[A-Za-z0-9_-]+$/);
 const trelloBoardsInput = z.object({ limit: z.number().int().min(1).max(100).optional() }).strict();
@@ -214,6 +214,42 @@ const trelloSearchInput = z.object({ query: z.string().trim().min(2).max(200), l
 const trelloCreateCardInput = z.object({ listId: trelloId, name: z.string().trim().min(1).max(500), description: z.string().max(10000).optional(), due: z.string().datetime().optional() }).strict();
 const trelloUpdateCardInput = z.object({ cardId: trelloId, name: z.string().trim().min(1).max(500).optional(), description: z.string().max(10000).optional(), listId: trelloId.optional(), due: z.string().datetime().nullable().optional(), dueComplete: z.boolean().optional() }).strict().refine(v => Object.keys(v).some(k => k !== 'cardId'));
 const trelloCommentInput = z.object({ cardId: trelloId, text: z.string().trim().min(1).max(10000) }).strict();
+
+const zoomMeetingId = z.string().trim().min(1).max(128);
+const zoomMeetingsListInput = z.object({ type: z.enum(['upcoming', 'scheduled', 'live', 'previous_meetings']).optional(), page_size: z.number().int().min(1).max(100).optional(), next_page_token: z.string().max(512).optional() }).strict();
+const zoomMeetingInput = z.object({ meetingId: zoomMeetingId }).strict();
+const zoomMeetingCreateInput = z.object({
+  topic: z.string().trim().min(1).max(200),
+  startTime: z.string().datetime({ offset: true }).optional(),
+  duration: z.number().int().min(1).max(1440).default(30),
+  timezone: z.string().trim().min(1).max(80).optional(),
+  agenda: z.string().max(2000).optional(),
+  waitingRoom: z.boolean().optional(),
+  passcode: z.string().min(1).max(10).optional(),
+  authentication: z.boolean().optional(),
+  muteUponEntry: z.boolean().optional(),
+  joinBeforeHost: z.boolean().optional(),
+  hostVideo: z.boolean().optional(),
+  participantVideo: z.boolean().optional(),
+  autoRecording: z.enum(['none', 'local', 'cloud']).optional()
+}).strict();
+const zoomMeetingUpdateInput = z.object({
+  meetingId: zoomMeetingId,
+  topic: z.string().trim().min(1).max(200).optional(),
+  startTime: z.string().datetime({ offset: true }).optional(),
+  duration: z.number().int().min(1).max(1440).optional(),
+  timezone: z.string().trim().min(1).max(80).optional(),
+  agenda: z.string().max(2000).optional(),
+  waitingRoom: z.boolean().optional(),
+  passcode: z.string().min(1).max(10).optional(),
+  authentication: z.boolean().optional(),
+  muteUponEntry: z.boolean().optional(),
+  joinBeforeHost: z.boolean().optional(),
+  hostVideo: z.boolean().optional(),
+  participantVideo: z.boolean().optional(),
+  autoRecording: z.enum(['none', 'local', 'cloud']).optional()
+}).strict().refine(v => Object.keys(v).some(k => k !== 'meetingId'));
+const zoomRecordingsInput = z.object({ from: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/), to: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/), page_size: z.number().int().min(1).max(100).optional() }).strict().refine(v => Date.parse(v.from) <= Date.parse(v.to));
 
 const maxConnectSearchInput = z.object({ query: z.string().trim().min(1).max(100) }).strict();
 const maxConnectProvisionInput = z.object({
@@ -546,6 +582,12 @@ async function maxAuthTrelloRequest(path: string, context: ToolContext, init: { 
   return maxAuthService.provider(userId, 'trello', path, init);
 }
 
+async function maxAuthZoomRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
+  const userId = context.authSubject?.trim();
+  if (!userId) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in to MAX Auth before using Zoom.');
+  return maxAuthService.provider(userId, 'zoom', path, init);
+}
+
 async function maxAuthNotionRequest(path: string, context: ToolContext, init: { method?: string; body?: unknown; query?: Record<string, string | number | boolean | undefined> } = {}) {
   const userId = context.authSubject?.trim();
   if (!userId) throw new ApiError(401, 'MAX_AUTH_SUBJECT_REQUIRED', 'Sign in to MAX Auth before using Notion.');
@@ -585,7 +627,7 @@ const tools: MaxTool[] = [
     enabled: Boolean(env.MAX_AUTH_SERVICE_TOKEN && env.MAX_AUTH_INTERNAL_URL), requiresConfirmation: false,
     declaration: { name: 'integrations_list', description: 'List and count connected accounts on the current MAX Auth account. Use for questions about which integrations are connected or how many are connected. Count accounts separately from distinct providers; do not confuse available integrations with connected accounts.', parameters: { type: 'object', properties: {} } }
   },
-  { name: 'integrations.connect', capability: 'connect', description: 'Create a MAX Auth OAuth authorization session for a supported connected account when the user asks to connect or link an integration.', enabled: true, requiresConfirmation: false, declaration: { name: 'integrations_connect', description: 'Start a secure MAX Auth connection flow for Google, Spotify, Discord, Microsoft, GitHub, Notion, Linear, Slack or Trello. Call this when the user asks to connect or link one of these accounts. Do not tell the user to visit settings; the frontend will show a Continue card.', parameters: { type: 'object', properties: { provider: { type: 'string', enum: ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear', 'slack', 'trello'] } }, required: ['provider'] } } },
+  { name: 'integrations.connect', capability: 'connect', description: 'Create a MAX Auth OAuth authorization session for a supported connected account when the user asks to connect or link an integration.', enabled: true, requiresConfirmation: false, declaration: { name: 'integrations_connect', description: 'Start a secure MAX Auth connection flow for Google, Spotify, Discord, Microsoft, GitHub, Notion, Linear, Slack, Trello or Zoom. Call this when the user asks to connect or link one of these accounts. Do not tell the user to visit settings; the frontend will show a Continue card.', parameters: { type: 'object', properties: { provider: { type: 'string', enum: ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear', 'slack', 'trello', 'zoom'] } }, required: ['provider'] } } },
   { name: 'hotels.overview', capability: 'hotels', description: 'Read live hotel properties, room/device counts, current guest sessions and guest service requests for the authenticated MAX Auth business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_overview', description: 'Get a live operational overview of the currently connected MAX Hotels business. Use this for current guest counts, occupancy, rooms, active devices and open guest requests. Optionally scope to one workspaceId returned by MAX Hotels.', parameters: { type: 'object', properties: { workspaceId: { type: 'string', description: 'Optional property workspace ID from the authenticated business.' } } } } },
   { name: 'hotels.requests.list', capability: 'hotels', description: 'Read current guest service requests across the authenticated hotel business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_requests_list', description: 'List live guest service requests (room service, housekeeping, towels, maintenance, information and other requests). Filter by property workspaceId and/or status. Use returned request records only.', parameters: { type: 'object', properties: { workspaceId: { type: 'string' }, status: { type: 'string', enum: ['pending', 'accepted', 'in_progress', 'completed', 'cancelled'] }, limit: { type: 'number' } } } } },
   { name: 'hotels.guests.list', capability: 'hotels', description: 'Read current checked-in guest sessions for the authenticated hotel business.', enabled: Boolean(env.MAX_HOTELS_API_URL), requiresConfirmation: false, declaration: { name: 'hotels_guests_list', description: 'List current active guest sessions with guest name, property, room, language and stay timestamps. This is not a historical customer CRM. Optionally scope to one property workspaceId.', parameters: { type: 'object', properties: { workspaceId: { type: 'string' }, limit: { type: 'number' } } } } },
@@ -1191,7 +1233,7 @@ export function listTools() {
 }
 
 export function getGeminiTools(intent = 'general') {
-  return tools.filter((tool) => tool.enabled && !(intent === 'family' && (tool.name === 'google.contacts.list' || tool.capability === 'notion' || tool.capability === 'linear' || tool.capability === 'slack' || tool.capability === 'trello'))).map((tool) => tool.declaration);
+  return tools.filter((tool) => tool.enabled && !(intent === 'family' && (tool.name === 'google.contacts.list' || tool.capability === 'notion' || tool.capability === 'linear' || tool.capability === 'slack' || tool.capability === 'trello' || tool.capability === 'zoom'))).map((tool) => tool.declaration);
 }
 
 export function resolveGeminiTool(name: string) {
@@ -1217,6 +1259,11 @@ export function validateToolInput(name: string, input: unknown) {
   if (name === 'trello.card.create') return trelloCreateCardInput.parse(input);
   if (name === 'trello.card.update') return trelloUpdateCardInput.parse(input);
   if (name === 'trello.card.comment') return trelloCommentInput.parse(input);
+  if (name === 'zoom.meetings.list') return zoomMeetingsListInput.parse(input);
+  if (name === 'zoom.meeting.get' || name === 'zoom.meeting.cancel' || name === 'zoom.transcript.get') return zoomMeetingInput.parse(input);
+  if (name === 'zoom.meeting.create') return zoomMeetingCreateInput.parse(input);
+  if (name === 'zoom.meeting.update') return zoomMeetingUpdateInput.parse(input);
+  if (name === 'zoom.recordings.list') return zoomRecordingsInput.parse(input);
   if (name === 'linear.issues.list') return linearIssuesInput.parse(input);
   if (name === 'linear.teams.list' || name === 'linear.projects.list' || name === 'linear.cycles.list') return z.object({}).strict().parse(input);
   if (name === 'linear.issue.create') return linearCreateIssueInput.parse(input);
@@ -1538,6 +1585,36 @@ export async function executeTool(name: string, context: ToolContext, input: unk
       const inputData = validateToolInput(name, input) as z.infer<typeof trelloCardInput>;
       const data = await maxAuthTrelloRequest('/cards/' + encodeURIComponent(inputData.cardId) + '/archive', context, { method: 'POST' }) as Record<string, unknown>;
       result = { success: true, tool: name, ...data };
+
+    } else if (name === 'zoom.me') {
+      const data = await maxAuthZoomRequest('/me', context) as Record<string, unknown>;
+      result = { success: true, tool: name, ...data };
+    } else if (name === 'zoom.meetings.list') {
+      const data = validateToolInput(name, input) as z.infer<typeof zoomMeetingsListInput>;
+      result = { success: true, tool: name, ...(await maxAuthZoomRequest('/meetings', context, { query: data })) as object };
+    } else if (name === 'zoom.meeting.get') {
+      const data = validateToolInput(name, input) as z.infer<typeof zoomMeetingInput>;
+      result = { success: true, tool: name, ...(await maxAuthZoomRequest('/meetings/' + encodeURIComponent(data.meetingId), context)) as object };
+    } else if (name === 'zoom.meeting.create') {
+      const data = validateToolInput(name, input) as z.infer<typeof zoomMeetingCreateInput>;
+      const { startTime, waitingRoom, passcode, authentication, muteUponEntry, joinBeforeHost, hostVideo, participantVideo, autoRecording, ...rest } = data;
+      const settings = Object.fromEntries(Object.entries({ waiting_room: waitingRoom, passcode, meeting_authentication: authentication, mute_upon_entry: muteUponEntry, join_before_host: joinBeforeHost, host_video: hostVideo, participant_video: participantVideo, auto_recording: autoRecording }).filter(([, value]) => value !== undefined));
+      result = { success: true, tool: name, ...(await maxAuthZoomRequest('/meetings', context, { method: 'POST', body: { ...rest, ...(startTime ? { start_time: startTime } : {}), settings } })) as object };
+    } else if (name === 'zoom.meeting.update') {
+      const data = validateToolInput(name, input) as z.infer<typeof zoomMeetingUpdateInput>;
+      const { meetingId, startTime, waitingRoom, passcode, authentication, muteUponEntry, joinBeforeHost, hostVideo, participantVideo, autoRecording, ...rest } = data;
+      const settings = Object.fromEntries(Object.entries({ waiting_room: waitingRoom, passcode, meeting_authentication: authentication, mute_upon_entry: muteUponEntry, join_before_host: joinBeforeHost, host_video: hostVideo, participant_video: participantVideo, auto_recording: autoRecording }).filter(([, value]) => value !== undefined));
+      result = { success: true, tool: name, ...(await maxAuthZoomRequest('/meetings/' + encodeURIComponent(meetingId), context, { method: 'PATCH', body: { ...rest, ...(startTime ? { start_time: startTime } : {}), ...(Object.keys(settings).length ? { settings } : {}) } })) as object };
+    } else if (name === 'zoom.meeting.cancel') {
+      const data = validateToolInput(name, input) as z.infer<typeof zoomMeetingInput>;
+      await maxAuthZoomRequest('/meetings/' + encodeURIComponent(data.meetingId), context, { method: 'DELETE' });
+      result = { success: true, tool: name, cancelled: true, meetingId: data.meetingId };
+    } else if (name === 'zoom.recordings.list') {
+      const data = validateToolInput(name, input) as z.infer<typeof zoomRecordingsInput>;
+      result = { success: true, tool: name, ...(await maxAuthZoomRequest('/recordings', context, { query: data })) as object };
+    } else if (name === 'zoom.transcript.get') {
+      const data = validateToolInput(name, input) as z.infer<typeof zoomMeetingInput>;
+      result = { success: true, tool: name, ...(await maxAuthZoomRequest('/meetings/' + encodeURIComponent(data.meetingId) + '/transcript', context)) as object };
     } else if (name === 'linear.teams.list') {
       const data = await maxAuthLinearRequest('/teams', context) as Record<string, unknown>;
       result = { success: true, tool: name, ...data };
