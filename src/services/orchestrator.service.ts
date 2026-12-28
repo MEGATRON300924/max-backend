@@ -109,6 +109,7 @@ const MAX_MENTION_INTENTS: Record<string, string> = {
   hotels: 'hotels',
   google: 'google',
   notion: 'notion',
+  linear: 'linear',
   tiktok: 'tiktok'
 };
 
@@ -167,6 +168,7 @@ function buildMentionRoutingContext(targets: string[]): string {
     'For @maxbrowser: use browser_search and browser_open for web research.',
     'For @maxhotels: use the hotels tools and respect the authenticated business scope.',
     'For @google: use the relevant connected Google tools.',
+    'For @linear: use Linear teams, projects, cycles and issue tools only. Resolve the exact team with linear_teams_list when needed. Never claim a write succeeded until Linear confirms it; all issue creation, updates and comments require the MAX confirmation flow.',
     'For @tiktok: use only TikTok profile and own-video context supplied by MAX Auth. The current connection does not expose liked videos, watch history, or the For You feed; never claim to know those preferences.',
     'For @maxstudio: use studio_generate for supported creative generation.',
     'For @maxtv: use tv_search or tv_assistant as appropriate.',
@@ -452,13 +454,13 @@ function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; ke
   ].filter(Boolean).join('\n');
 }
 
-type IntegrationProvider = 'google' | 'spotify' | 'discord' | 'microsoft' | 'github' | 'notion';
+type IntegrationProvider = 'google' | 'spotify' | 'discord' | 'microsoft' | 'github' | 'notion' | 'linear';
 
 function detectExplicitIntegrationConnect(content: string): IntegrationProvider | null {
   const value = String(content || '').trim().toLowerCase();
   if (!/\b(connect|link|authorize|reconnect)\b/.test(value)) return null;
-  const providers: IntegrationProvider[] = ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion'];
-  return providers.find((provider) => new RegExp('\b' + provider + '\b', 'i').test(value)) ?? null;
+  const providers: IntegrationProvider[] = ['google', 'spotify', 'discord', 'microsoft', 'github', 'notion', 'linear'];
+  return providers.find((provider) => new RegExp('\\b' + provider + '\\b', 'i').test(value)) ?? null;
 }
 
 async function createIntegrationConnectionResult(
@@ -901,11 +903,50 @@ export async function orchestrateWebGuest(
   };
 }
 
+
+export function formatLinearConfirmationResult(toolName: string, result: unknown): string {
+  const root = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+  const mutationKey = toolName === 'linear.issue.create' ? 'issueCreate'
+    : toolName === 'linear.issue.update' ? 'issueUpdate'
+    : toolName === 'linear.comment.create' ? 'commentCreate' : '';
+  const mutation = mutationKey && root[mutationKey] && typeof root[mutationKey] === 'object'
+    ? root[mutationKey] as Record<string, unknown> : null;
+  if (!mutation || mutation.success !== true) {
+    return 'Linear did not confirm that operation succeeded. Check the issue in Linear before trying again.';
+  }
+  const itemKey = toolName === 'linear.comment.create' ? 'comment' : 'issue';
+  const item = mutation[itemKey] && typeof mutation[itemKey] === 'object' ? mutation[itemKey] as Record<string, unknown> : {};
+  const identifier = typeof item.identifier === 'string' ? item.identifier : '';
+  const title = typeof item.title === 'string' ? item.title : '';
+  const url = typeof item.url === 'string' ? item.url : '';
+  if (toolName === 'linear.issue.create') {
+    const label = identifier ? identifier + (title ? ' — ' + title : '') : title || 'the requested issue';
+    return 'Created Linear issue ' + label + (url ? '. ' + url : '.');
+  }
+  if (toolName === 'linear.issue.update') {
+    return 'Updated Linear issue ' + (identifier || 'successfully') + (url ? '. ' + url : '.');
+  }
+  return 'Added the comment to Linear successfully' + (url ? '. ' + url : '.');
+}
+
 export async function continueAfterConfirmation(
   user: UserContext,
   action: { conversationId: string; interactionId: string; callId: string; toolName: string; modelProfile?: GeminiModelProfile; model?: string },
   result: unknown
 ): Promise<OrchestrationResult> {
+  if (action.toolName.startsWith('linear.')) {
+    return {
+      text: formatLinearConfirmationResult(action.toolName, result),
+      provider: 'max-backend',
+      model: 'linear-confirmation-result',
+      intent: 'linear',
+      tools: [action.toolName],
+      confirmations: [],
+      connections: [],
+      interactionId: action.interactionId
+    };
+  }
+
   const memories = await getContext(user);
   const intent = action.toolName === 'home.family.message' ? 'family' : action.toolName.startsWith('home.') ? 'home' : action.toolName.startsWith('calendar.') ? 'calendar' : action.toolName.startsWith('spotify.') ? 'music' : action.toolName.startsWith('google.') ? 'google' : action.toolName.startsWith('notion.') ? 'notion' : 'memory';
   const personalization = await getPersonalizationContext(user.id, intent).catch(() => ({}));
@@ -1041,7 +1082,29 @@ async function runOrchestrateStream(
     }
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
+    const confirmationCountBefore = confirmations.length;
     const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model);
+    const newlyPendingConfirmations = confirmations.slice(confirmationCountBefore);
+    const awaitingOnlyConfirmation = interaction.functionCalls.length > 0
+      && interaction.functionCalls.every((call) => resolveGeminiTool(call.name)?.requiresConfirmation === true)
+      && newlyPendingConfirmations.length === interaction.functionCalls.length;
+    if (awaitingOnlyConfirmation) {
+      const summaries = newlyPendingConfirmations.map((item) => item.confirmationSummary || item.toolName);
+      const approvalText = summaries.length === 1
+        ? 'Please review and confirm this action: ' + summaries[0] + '.'
+        : 'Please review and confirm these actions: ' + summaries.join('; ') + '.';
+      onText(approvalText);
+      return {
+        text: approvalText,
+        provider: interaction.provider,
+        model: interaction.model,
+        intent,
+        tools: executed,
+        confirmations,
+        connections,
+        interactionId
+      };
+    }
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
