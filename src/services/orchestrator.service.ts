@@ -785,7 +785,8 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
     executed,
     confirmations,
     connections,
-    interactionId
+    interactionId,
+    blocks
   };
 }
 
@@ -828,7 +829,7 @@ async function runOrchestrate(user: UserContext, conversationId: string, turns: 
     ...studentLearningGuidance
   ].join('\n') : '';
   const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\n\n');
-  const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile, options.onBlocks);
+  const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile);
   const responseText = structuredBlocks ? generated.text : await appendPublicImages(generated.text, latestContent);
   return {
     text: responseText,
