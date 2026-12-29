@@ -8,7 +8,7 @@ import { getPersonalizationContext } from './personalization.service.js';
 import { env } from '../config/env.js';
 import { searchWeb } from './browser.service.js';
 import { formatPublicImagesForChat, getImageSearchQuery, isIdentityImageRequest, searchAllPublicImages } from './public-image-search.service.js';
-import { resolveRichBlocks, stripLegacyContext, type RichBlock, type RichResolution } from './rich-blocks.service.js';
+import { buildZoomMeetingBlock, resolveRichBlocks, stripLegacyContext, type RichBlock, type RichResolution } from './rich-blocks.service.js';
 import { logger } from '../config/logger.js';
 import { parseGeneratedEmailDraft } from './gmail-composer.service.js';
 import { MAX_REASONING_GUIDANCE, isHealthRelatedRequest } from './reasoning-guidance.js';
@@ -541,7 +541,9 @@ async function processToolCalls(
   executionBudget: ToolCallBudget,
   onActivity?: (activity: ActivityUpdate) => void,
   modelProfile: GeminiModelProfile = 'general',
-  model?: string
+  model?: string,
+  richBlocks: RichBlock[] = [],
+  onBlocks?: (blocks: RichBlock[]) => void
 ) {
   const functionResults: Array<{ name: string; callId: string; result: unknown }> = [];
 
@@ -681,6 +683,13 @@ async function processToolCalls(
         confirmed: false
       }, call.args);
       executed.push(tool.name);
+      if (tool.name === 'zoom.meeting.create') {
+        const meetingBlock = buildZoomMeetingBlock(output);
+        if (meetingBlock) {
+          richBlocks.push(meetingBlock);
+          onBlocks?.([meetingBlock]);
+        }
+      }
       if (isNotionTool) onActivity?.({ kind: 'notion', toolName: tool.name, label: 'Notion operation completed', phase: 'completed', status: 'completed' });
       if (isGithubTool) {
         onActivity?.({
@@ -728,11 +737,12 @@ async function processToolCalls(
   return functionResults;
 }
 
-async function runToolLoop(user: UserContext, conversationId: string, turns: ChatTurn[], system: string, intent = 'general', modelProfile: GeminiModelProfile = 'general') {
+async function runToolLoop(user: UserContext, conversationId: string, turns: ChatTurn[], system: string, intent = 'general', modelProfile: GeminiModelProfile = 'general', onBlocks?: (blocks: RichBlock[]) => void) {
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
+  const blocks: RichBlock[] = [];
   const executionBudget = createToolCallBudget(12);
   let result = await generateGeminiResponseWithTools(turns, tools, system, undefined, modelProfile);
   let interactionId = result.interactionId;
@@ -743,10 +753,10 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
   for (let iteration = 0; iteration < maxToolRounds; iteration += 1) {
     if (!result.functionCalls.length) {
       if (!result.text) throw new Error('AI returned neither text nor a tool call');
-      return { ...result, executed, confirmations, connections, interactionId };
+      return { ...result, executed, confirmations, connections, interactionId, blocks };
     }
 
-    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, executionBudget, undefined, modelProfile, result.model);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, executionBudget, undefined, modelProfile, result.model, blocks, onBlocks);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
@@ -762,7 +772,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
   // it before reporting a limit: the previous loop exited without inspecting
   // this result and could reject a completed four-round interaction.
   if (!result.functionCalls.length && result.text) {
-    return { ...result, executed, confirmations, connections, interactionId };
+    return { ...result, executed, confirmations, connections, interactionId, blocks };
   }
 
   const completedTools = executed.length ? executed.join(', ') : 'none';
@@ -775,7 +785,8 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
     executed,
     confirmations,
     connections,
-    interactionId
+    interactionId,
+    blocks
   };
 }
 
@@ -828,7 +839,8 @@ async function runOrchestrate(user: UserContext, conversationId: string, turns: 
     tools: generated.executed,
     confirmations: generated.confirmations,
     connections: generated.connections,
-    interactionId: generated.interactionId
+    interactionId: generated.interactionId,
+    ...(generated.blocks?.length ? { blocks: generated.blocks } : {})
   };
 }
 
@@ -1044,7 +1056,7 @@ async function runOrchestrateStream(
   onText: (text: string) => void,
   onActivity?: (activity: ActivityUpdate) => void,
   additionalSystemContext?: string,
-  options: { codingMode?: boolean; studentMode?: boolean } = {}
+  options: { codingMode?: boolean; studentMode?: boolean; onBlocks?: (blocks: RichBlock[]) => void } = {}
 ): Promise<OrchestrationResult> {
   const explicitConnectionProvider = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnectionProvider) {
@@ -1095,6 +1107,7 @@ async function runOrchestrateStream(
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
+  const blocks: RichBlock[] = [];
   const executionBudget = createToolCallBudget(12);
   let interaction = await streamGeminiResponseWithTools(turns, tools, system, onText, modelProfile);
   let interactionId = interaction.interactionId;
@@ -1112,13 +1125,14 @@ async function runOrchestrateStream(
         tools: executed,
         confirmations,
         connections,
-        interactionId
+        interactionId,
+        ...(blocks.length ? { blocks } : {})
       };
     }
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
     const confirmationCountBefore = confirmations.length;
-    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model, blocks, options.onBlocks);
     const newlyPendingConfirmations = confirmations.slice(confirmationCountBefore);
     const awaitingOnlyConfirmation = interaction.functionCalls.length > 0
       && interaction.functionCalls.every((call) => resolveGeminiTool(call.name)?.requiresConfirmation === true)
@@ -1137,7 +1151,8 @@ async function runOrchestrateStream(
         tools: executed,
         confirmations,
         connections,
-        interactionId
+        interactionId,
+        ...(blocks.length ? { blocks } : {})
       };
     }
     for (const item of functionResults) {
@@ -1166,7 +1181,8 @@ async function runOrchestrateStream(
       tools: executed,
       confirmations,
       connections,
-      interactionId
+      interactionId,
+      ...(blocks.length ? { blocks } : {})
     };
   }
 
@@ -1188,6 +1204,7 @@ async function runOrchestrateStream(
     tools: executed,
     confirmations,
     connections,
-    interactionId
+    interactionId,
+    ...(blocks.length ? { blocks } : {})
   };
 }

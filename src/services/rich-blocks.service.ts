@@ -28,7 +28,31 @@ export type ProfileBlock = {
 export type ImagesBlock = { type: 'images'; query: string; images: BlockImage[] };
 export type FootballOverviewBlock = { type: 'football_overview'; overview: FootballOverview };
 export type EmailDraftBlock = { type: 'email_draft'; to: string; cc: string; bcc: string; subject: string; body: string };
-export type RichBlock = FootballBlock | FootballOverviewBlock | ProfileBlock | ImagesBlock | EmailDraftBlock;
+export type ZoomMeetingBlock = {
+  type: 'zoom_meeting'; meetingNumber: string; topic: string; joinUrl: string;
+  startTime: string | null; duration: number | null; passcode: string | null;
+};
+export type RichBlock = FootballBlock | FootballOverviewBlock | ProfileBlock | ImagesBlock | EmailDraftBlock | ZoomMeetingBlock;
+
+/** Build a safe in-chat card only from a successfully created Zoom meeting response. */
+export function buildZoomMeetingBlock(value: unknown): ZoomMeetingBlock | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const meeting = value as Record<string, unknown>;
+  const meetingNumber = String(meeting.id ?? '').trim();
+  const topic = String(meeting.topic ?? '').trim();
+  const joinUrl = String(meeting.join_url ?? '').trim();
+  let parsedUrl: URL;
+  try { parsedUrl = new URL(joinUrl); } catch { return null; }
+  if (!meetingNumber || meetingNumber.length > 32 || !/^\d+$/.test(meetingNumber)
+    || !topic || topic.length > 200 || parsedUrl.protocol !== 'https:'
+    || !/(^|\.)zoom\.us$/i.test(parsedUrl.hostname)) return null;
+  const startTime = typeof meeting.start_time === 'string' && !Number.isNaN(Date.parse(meeting.start_time))
+    ? meeting.start_time : null;
+  const durationValue = Number(meeting.duration);
+  const duration = Number.isInteger(durationValue) && durationValue > 0 && durationValue <= 1440 ? durationValue : null;
+  const passcode = typeof meeting.password === 'string' && meeting.password.length <= 10 ? meeting.password : null;
+  return { type: 'zoom_meeting', meetingNumber, topic, joinUrl: parsedUrl.toString(), startTime, duration, passcode };
+}
 export type RichResolution = { blocks: RichBlock[]; context: string; directText: string; liveGoalless?: { home: string; away: string } };
 
 const EMPTY: RichResolution = { blocks: [], context: '', directText: '' };

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFootballContext, buildProfileBlock, detectFootballQuery, hasDisambiguatingWebEvidence, stripBlockMarkers, stripLegacyContext, toBlockImage } from './rich-blocks.service.js';
+import { buildFootballContext, buildProfileBlock, buildZoomMeetingBlock, detectFootballQuery, hasDisambiguatingWebEvidence, stripBlockMarkers, stripLegacyContext, toBlockImage } from './rich-blocks.service.js';
 import { NO_INFO_SUMMARY } from './identity-research.service.js';
 
 describe('football query detection', () => {
@@ -100,5 +100,34 @@ describe('marker stripping', () => {
     expect(stripBlockMarkers('Answer\n\n[[MAX_PUBLIC_PROFILE:%7B%22a%22%7D]]')).toBe('Answer');
     expect(stripBlockMarkers('Hi [[MAX_PUBLIC_PROFILE:%7B%22a')).toBe('Hi');
     expect(stripBlockMarkers('Hi\n\n[FOOTBALL LOOKUP RESULT]\nx\n[END FOOTBALL LOOKUP RESULT]')).toBe('Hi');
+  });
+});
+
+
+describe('Zoom meeting rich block', () => {
+  it('builds a card from a valid Zoom meeting response', () => {
+    const block = buildZoomMeetingBlock({
+      id: 12345678901,
+      topic: 'MAX planning session',
+      join_url: 'https://us02web.zoom.us/j/12345678901',
+      start_time: '2026-12-30T10:00:00Z',
+      duration: 45,
+      password: 'abc123'
+    });
+    expect(block).toEqual({
+      type: 'zoom_meeting',
+      meetingNumber: '12345678901',
+      topic: 'MAX planning session',
+      joinUrl: 'https://us02web.zoom.us/j/12345678901',
+      startTime: '2026-12-30T10:00:00Z',
+      duration: 45,
+      passcode: 'abc123'
+    });
+  });
+
+  it('rejects malformed meeting IDs and untrusted join URLs', () => {
+    expect(buildZoomMeetingBlock({ id: 'bad-id', topic: 'Bad', join_url: 'https://zoom.us/j/123' })).toBeNull();
+    expect(buildZoomMeetingBlock({ id: 123, topic: 'Bad', join_url: 'https://attacker.example/j/123' })).toBeNull();
+    expect(buildZoomMeetingBlock({ id: 123, topic: 'Bad', join_url: 'javascript:alert(1)' })).toBeNull();
   });
 });
