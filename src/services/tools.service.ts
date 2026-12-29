@@ -250,7 +250,7 @@ const zoomMeetingUpdateInput = z.object({
   participantVideo: z.boolean().optional(),
   autoRecording: z.enum(['none', 'local', 'cloud']).optional()
 }).strict().refine(v => Object.keys(v).some(k => k !== 'meetingId'));
-const zoomRecordingsInput = z.object({ from: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/), to: z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/), page_size: z.number().int().min(1).max(100).optional() }).strict().refine(v => Date.parse(v.from) <= Date.parse(v.to));
+const zoomRecordingsInput = z.object({ from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), page_size: z.number().int().min(1).max(100).optional() }).strict().refine(v => Date.parse(v.from) <= Date.parse(v.to));
 
 const maxConnectSearchInput = z.object({ query: z.string().trim().min(1).max(100) }).strict();
 const maxConnectProvisionInput = z.object({
