@@ -1106,6 +1106,7 @@ async function runOrchestrateStream(
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
+  const blocks: RichBlock[] = [];
   const executionBudget = createToolCallBudget(12);
   let interaction = await streamGeminiResponseWithTools(turns, tools, system, onText, modelProfile);
   let interactionId = interaction.interactionId;
@@ -1123,13 +1124,14 @@ async function runOrchestrateStream(
         tools: executed,
         confirmations,
         connections,
-        interactionId
+        interactionId,
+        ...(blocks.length ? { blocks } : {})
       };
     }
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
     const confirmationCountBefore = confirmations.length;
-    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model, blocks, options.onBlocks);
     const newlyPendingConfirmations = confirmations.slice(confirmationCountBefore);
     const awaitingOnlyConfirmation = interaction.functionCalls.length > 0
       && interaction.functionCalls.every((call) => resolveGeminiTool(call.name)?.requiresConfirmation === true)
@@ -1148,7 +1150,8 @@ async function runOrchestrateStream(
         tools: executed,
         confirmations,
         connections,
-        interactionId
+        interactionId,
+        ...(blocks.length ? { blocks } : {})
       };
     }
     for (const item of functionResults) {
@@ -1177,7 +1180,8 @@ async function runOrchestrateStream(
       tools: executed,
       confirmations,
       connections,
-      interactionId
+      interactionId,
+      ...(blocks.length ? { blocks } : {})
     };
   }
 
