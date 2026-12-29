@@ -43,9 +43,9 @@ export function buildZoomMeetingBlock(value: unknown): ZoomMeetingBlock | null {
   const joinUrl = String(meeting.join_url ?? '').trim();
   let parsedUrl: URL;
   try { parsedUrl = new URL(joinUrl); } catch { return null; }
-  if (!meetingNumber || meetingNumber.length > 32 || !/^\\d+$/.test(meetingNumber)
+  if (!meetingNumber || meetingNumber.length > 32 || !/^\d+$/.test(meetingNumber)
     || !topic || topic.length > 200 || parsedUrl.protocol !== 'https:'
-    || !/(^|\\.)zoom\\.us$/i.test(parsedUrl.hostname)) return null;
+    || !/(^|\.)zoom\.us$/i.test(parsedUrl.hostname)) return null;
   const startTime = typeof meeting.start_time === 'string' && !Number.isNaN(Date.parse(meeting.start_time))
     ? meeting.start_time : null;
   const durationValue = Number(meeting.duration);
