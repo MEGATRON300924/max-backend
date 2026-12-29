@@ -49,26 +49,49 @@ function principalFromIntrospection(result: IntrospectionResponse): AuthPrincipa
   };
 }
 
+const BROWSER_SESSION_COOKIES = [
+  { clientId: 'max_client_OHnbfpb_bEfwe1z9', cookieName: '__Secure-max_chat_access', origins: ['https://chat.max-ai.name.ng'] },
+  { clientId: 'max_client_vA5p1zFbyNHuilFx', cookieName: '__Secure-max_schools_access', origins: ['https://schools.max-ai.name.ng', 'https://teachers.max-ai.name.ng'] }
+] as const;
+
 export function resolveRequestToken(req: Pick<AuthenticatedRequest, 'header'>) {
   const authorization = req.header('authorization');
-  const bearerToken = authorization && /^Bearer\s+/i.test(authorization)
-    ? authorization.replace(/^Bearer\s+/i, '').trim()
+  const bearerToken = authorization && /^Bearer\\s+/i.test(authorization)
+    ? authorization.replace(/^Bearer\\s+/i, '').trim()
     : '';
   const origin = req.header('origin') || '';
-  const cookieName = origin === 'https://chat.max-ai.name.ng'
-    ? '__Secure-max_chat_access'
-    : origin === 'https://schools.max-ai.name.ng' || origin === 'https://teachers.max-ai.name.ng'
-      ? '__Secure-max_schools_access'
-      : '';
-  const cookieToken = cookieName ? readCookie(req.header('cookie'), cookieName) : '';
-  // First-party MAX browser applications authenticate with the shared HttpOnly
-  // domain cookie. Prefer it over any stale in-memory bearer token when present.
-  return { token: cookieToken || bearerToken, usingCookieSession: Boolean(cookieToken) };
+  const referer = req.header('referer') || '';
+  let sourceOrigin = origin;
+
+  // Some safe browser requests omit Origin. Use a trusted Referer to identify
+  // the first-party app without weakening the Origin checks for mutations.
+  if (!sourceOrigin && referer) {
+    try { sourceOrigin = new URL(referer).origin; } catch { sourceOrigin = ''; }
+  }
+
+  let cookieClient = BROWSER_SESSION_COOKIES.find((entry) => entry.origins.includes(sourceOrigin));
+  const cookieHeader = req.header('cookie');
+
+  // If both source headers are absent, accept a cookie only when exactly one
+  // first-party MAX browser session is present. Never guess between app sessions.
+  if (!sourceOrigin && !origin && !referer) {
+    const present = BROWSER_SESSION_COOKIES.filter((entry) => readCookie(cookieHeader, entry.cookieName));
+    if (present.length === 1) cookieClient = present[0];
+  }
+
+  const cookieToken = cookieClient ? readCookie(cookieHeader, cookieClient.cookieName) : '';
+  // Prefer the HttpOnly cookie over a stale bearer token. The caller verifies
+  // that the introspected OAuth client matches the cookie's owning app.
+  return {
+    token: cookieToken || bearerToken,
+    usingCookieSession: Boolean(cookieToken),
+    cookieClientId: cookieToken ? cookieClient?.clientId : undefined
+  };
 }
 
 export async function requireAuth(req: AuthenticatedRequest, _res: Response, next: NextFunction) {
   try {
-    const { token, usingCookieSession } = resolveRequestToken(req);
+    const { token, usingCookieSession, cookieClientId } = resolveRequestToken(req);
     if (!token) {
       throw new ApiError(401, 'AUTH_REQUIRED', 'A MAX Auth browser session or access token is required');
     }
@@ -117,8 +140,8 @@ export async function requireAuth(req: AuthenticatedRequest, _res: Response, nex
     if (result.active !== true) {
       throw new ApiError(401, 'INVALID_AUTH_TOKEN', 'Authentication token is invalid, revoked, or expired');
     }
-    if (usingCookieSession && !['max_client_OHnbfpb_bEfwe1z9', 'max_client_vA5p1zFbyNHuilFx'].includes(result.client_id || '')) {
-      throw new ApiError(401, 'INVALID_BROWSER_SESSION', 'This OAuth application is not approved for MAX browser-session access');
+    if (usingCookieSession && result.client_id !== cookieClientId) {
+      throw new ApiError(401, 'INVALID_BROWSER_SESSION', 'This browser cookie does not belong to the OAuth application for this request');
     }
 
     req.auth = principalFromIntrospection(result);
