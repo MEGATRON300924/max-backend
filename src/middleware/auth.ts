@@ -49,10 +49,10 @@ function principalFromIntrospection(result: IntrospectionResponse): AuthPrincipa
   };
 }
 
-const BROWSER_SESSION_COOKIES = [
+const BROWSER_SESSION_COOKIES: ReadonlyArray<{ clientId: string; cookieName: string; origins: readonly string[] }> = [
   { clientId: 'max_client_OHnbfpb_bEfwe1z9', cookieName: '__Secure-max_chat_access', origins: ['https://chat.max-ai.name.ng'] },
   { clientId: 'max_client_vA5p1zFbyNHuilFx', cookieName: '__Secure-max_schools_access', origins: ['https://schools.max-ai.name.ng', 'https://teachers.max-ai.name.ng'] }
-] as const;
+];
 
 export function resolveRequestToken(req: Pick<AuthenticatedRequest, 'header'>) {
   const authorization = req.header('authorization');
