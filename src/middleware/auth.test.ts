@@ -16,7 +16,7 @@ describe('resolveRequestToken', () => {
       origin: 'https://chat.max-ai.name.ng',
       cookie: '__Secure-max_chat_access=cookie-session-token',
       authorization: 'Bearer stale-token'
-    }))).toEqual({ token: 'cookie-session-token', usingCookieSession: true });
+    }))).toEqual({ token: 'cookie-session-token', usingCookieSession: true, cookieClientId: 'max_client_OHnbfpb_bEfwe1z9' });
   });
 
   it('uses the bearer token when no first-party session cookie is present', () => {
