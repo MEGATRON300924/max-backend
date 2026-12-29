@@ -56,8 +56,8 @@ const BROWSER_SESSION_COOKIES = [
 
 export function resolveRequestToken(req: Pick<AuthenticatedRequest, 'header'>) {
   const authorization = req.header('authorization');
-  const bearerToken = authorization && /^Bearer\\s+/i.test(authorization)
-    ? authorization.replace(/^Bearer\\s+/i, '').trim()
+  const bearerToken = authorization && /^Bearer\s+/i.test(authorization)
+    ? authorization.replace(/^Bearer\s+/i, '').trim()
     : '';
   const origin = req.header('origin') || '';
   const referer = req.header('referer') || '';
