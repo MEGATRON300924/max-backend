@@ -1429,7 +1429,8 @@ export async function executeTool(name: string, context: ToolContext, input: unk
         notion: '/integrations/notion/connect',
         linear: '/integrations/linear/connect',
         slack: '/integrations/slack/connect',
-        trello: '/integrations/trello/connect'
+        trello: '/integrations/trello/connect',
+        zoom: '/integrations/zoom/connect'
       };
       const response = await maxAuthUserGet(context.authAccessToken, connectPaths[provider]);
       if (!response.ok) {
