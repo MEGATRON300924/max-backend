@@ -1203,6 +1203,7 @@ async function runOrchestrateStream(
     tools: executed,
     confirmations,
     connections,
-    interactionId
+    interactionId,
+    ...(blocks.length ? { blocks } : {})
   };
 }
