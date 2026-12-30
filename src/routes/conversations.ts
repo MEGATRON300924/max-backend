@@ -1141,7 +1141,12 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     res.setHeader('cache-control', 'no-cache, no-transform');
     res.setHeader('connection', 'keep-alive');
     res.flushHeaders();
-    res.write('event: response_started\ndata: {}\n\n');
+    const writeStreamEvent = (event: string, payload: unknown) => {
+      // Keep orchestration and database persistence alive when a browser leaves.
+      if (res.destroyed || res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
+    };
+    writeStreamEvent('response_started', {});
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
     const generated = await orchestrateStream(
@@ -1150,10 +1155,10 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       turns,
       modelPrompt,
       (text) => {
-        res.write(`event: text_delta\ndata: ${JSON.stringify({ text })}\n\n`);
+        writeStreamEvent('text_delta', { text });
       },
       (activity) => {
-        res.write(`event: activity\ndata: ${JSON.stringify(activity)}\n\n`);
+        writeStreamEvent('activity', activity);
       },
       [
         clientPlatformMetadata(req, religionContext),
@@ -1163,7 +1168,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       {
         codingMode,
         studentMode,
-        onBlocks: (blocks) => { for (const block of blocks) res.write(`event: rich_block\ndata: ${JSON.stringify(block)}\n\n`); }
+        onBlocks: (blocks) => { for (const block of blocks) writeStreamEvent('rich_block', block); }
       }
     );
 
@@ -1209,8 +1214,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       }
     }
 
-    res.write(`event: response_completed\ndata: ${JSON.stringify({ messageId: assistantMessage.id, intent: generated.intent, tools: generated.tools, confirmations: jsonMetadata(generated.confirmations), connections: jsonMetadata(generated.connections), interactionId: generated.interactionId })}\n\n`);
-    res.end();
+    writeStreamEvent('response_completed', { messageId: assistantMessage.id, intent: generated.intent, tools: generated.tools, confirmations: jsonMetadata(generated.confirmations), connections: jsonMetadata(generated.connections), interactionId: generated.interactionId });
+    if (!res.destroyed && !res.writableEnded) res.end();
   } catch (error) {
     if (maxCodeReservation) await releaseMaxCodeUsage(maxCodeReservation);
     if (res.headersSent) {
@@ -1239,8 +1244,10 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
         providerStatus: typeof providerStatus === 'number' ? providerStatus : undefined,
         providerCode: typeof candidate?.code === 'string' ? candidate.code.slice(0, 64) : undefined
       }, 'MAX conversation stream failed');
-      res.write(`event: response_error\ndata: ${JSON.stringify({ code, message })}\n\n`);
-      res.end();
+      if (!res.destroyed && !res.writableEnded) {
+        res.write(`event: response_error\ndata: ${JSON.stringify({ code, message })}\n\n`);
+        res.end();
+      }
       return;
     }
     next(error);
