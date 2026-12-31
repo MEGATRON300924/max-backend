@@ -213,7 +213,7 @@ describe('MAX model profile routing', () => {
       type: 'function_result',
       name: 'browser_search',
       call_id: 'search-1',
-      result: [{ type: 'text', text: JSON.stringify(functionResults[0]?.result) }]
+      result: functionResults[0]?.result
     }]);
   });
 
@@ -264,6 +264,12 @@ describe('MAX model profile routing', () => {
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
     const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
     expect(body.previous_interaction_id).toBe('code-interaction-id');
+    expect(body.input).toEqual([{
+      type: 'function_result',
+      name: 'github.inspect_repository',
+      call_id: 'inspect-1',
+      result: { files: ['src/index.ts'] }
+    }]);
   });
 
   it('fails over MAX Code from its single dedicated key to the existing shared Gemini keys', async () => {
@@ -294,6 +300,41 @@ describe('MAX model profile routing', () => {
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'general-primary-key' });
   });
 
+
+  it('sends structured tool results directly during streaming MAX Code continuations', async () => {
+    const streamBody = [
+      'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'continued-stream', status: 'in_progress' } }),
+      'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Repository review complete.' } }),
+      ''
+    ].join('\n');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Dedicated Code model unavailable' } }))
+      .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { streamGeminiInteraction } = await import('./ai.service.js');
+    const toolResult = { repository: 'MEGATRON300924/taskflow', files: ['README.md', 'src/index.ts'] };
+    const result = await streamGeminiInteraction(
+      'taskflow-interaction',
+      [{ name: 'github.repository.inspect', callId: 'inspect-taskflow', result: toolResult }],
+      [],
+      'MAX Code instructions',
+      () => undefined,
+      'code',
+      'code-model'
+    );
+
+    expect(result.text).toBe('Repository review complete.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const body = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+    expect(body.previous_interaction_id).toBe('taskflow-interaction');
+    expect(body.input).toEqual([{
+      type: 'function_result',
+      name: 'github.repository.inspect',
+      call_id: 'inspect-taskflow',
+      result: toolResult
+    }]);
+  });
 
   it('fails over a MAX Code stream to its dedicated secondary model before emitting output', async () => {
     const streamBody = [
@@ -410,5 +451,37 @@ describe('MAX model profile routing', () => {
     expect(chunks.join('')).toBe('Recovered Code response.');
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
+  });
+
+  it('keeps MAX Code out of the Student fallback and continues through shared General credentials', async () => {
+    vi.stubEnv('GEMINI_CODE_SECONDARY_API_KEY', '');
+    vi.stubEnv('GEMINI_CODE_SECONDARY_MODEL', '');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_API_KEY', '');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_MODEL', '');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Dedicated Code model unavailable' } }))
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'code-general-secondary',
+        output_text: 'Recovered MAX Code response.',
+        steps: []
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { generateGeminiResponseWithTools } = await import('./ai.service.js');
+    const result = await generateGeminiResponseWithTools(
+      [{ role: 'user', content: 'Inspect and improve the Taskflow application.' }],
+      [],
+      'MAX Code instructions',
+      undefined,
+      'code'
+    );
+
+    expect(result.model).toBe('general-secondary-model');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-only-key' });
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'general-primary-key' });
+    expect(fetchMock.mock.calls[2]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'general-backup-key' });
+    expect(fetchMock.mock.calls.some(call => call[1]?.headers?.['x-goog-api-key'] === 'student-only-key')).toBe(false);
   });
 });
