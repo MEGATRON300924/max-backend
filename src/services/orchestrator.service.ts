@@ -43,6 +43,7 @@ type ActivityUpdate = {
   completedFiles?: string[];
   query?: string;
   url?: string;
+  sources?: Array<{ title?: string; url: string }>;
 };
 
 type Confirmation = {
@@ -742,6 +743,25 @@ async function processToolCalls(
         confirmed: false
       }, call.args);
       executed.push(tool.name);
+      if (tool.name === 'browser.search' || tool.name === 'browser.open') {
+        const research = output && typeof output === 'object' ? output as Record<string, unknown> : {};
+        const citations = Array.isArray(research.citations)
+          ? research.citations.flatMap((citation) => {
+              if (!citation || typeof citation !== 'object') return [];
+              const item = citation as Record<string, unknown>;
+              if (typeof item.url !== 'string' || !/^https?:\\/\\//i.test(item.url)) return [];
+              return [{ ...(typeof item.title === 'string' ? { title: item.title.slice(0, 240) } : {}), url: item.url.slice(0, 2000) }];
+            }).slice(0, 10)
+          : [];
+        onActivity?.({
+          kind: 'research',
+          toolName: tool.name,
+          label: tool.name === 'browser.search' ? 'Web search completed · ' + citations.length + ' sources' : 'Web page reviewed',
+          ...(typeof call.args.query === 'string' ? { query: call.args.query.slice(0, 300) } : {}),
+          ...(typeof research.url === 'string' ? { url: research.url.slice(0, 1000) } : {}),
+          ...(citations.length ? { sources: citations } : {})
+        });
+      }
       if (tool.name === 'zoom.meeting.create') {
         const meetingBlock = buildZoomMeetingBlock(output);
         if (meetingBlock) {
