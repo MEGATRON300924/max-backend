@@ -103,7 +103,7 @@ if (config.NODE_ENV === 'production' && !config.MAX_AUTH_SERVICE_TOKEN) {
 export const env = config;
 export const corsOrigins = [...new Set([...env.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean), 'https://chat.max-ai.name.ng', 'https://teachers.max-ai.name.ng', 'https://schools.max-ai.name.ng'])];
 
-const MAX_CHAT_VERCEL_ORIGIN = /^max-chat(?:-[a-z0-9-]+)?-megatron300924s-projects\\.vercel\\.app$/i;
+const MAX_CHAT_VERCEL_ORIGIN = /^max-chat(?:-[a-z0-9-]+)?-megatron300924s-projects\.vercel\.app$/i;
 
 export function isAllowedCorsOrigin(origin: string | undefined): boolean {
   if (!origin) return false;
