@@ -1,0 +1,93 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../lib/prisma.js';
+import { requireAuth } from '../middleware/auth.js';
+import { ApiError } from '../middleware/errors.js';
+import type { AuthenticatedRequest } from '../types/auth.js';
+import { resolveEcosystemUser } from '../services/user.service.js';
+
+export const maxCodeRouter = Router();
+maxCodeRouter.use(requireAuth);
+
+const defaults = {
+  thinkingLevel: 'medium' as const,
+  autonomyMode: 'balanced' as const,
+  deepAnalysis: true,
+  dependencyAnalysis: true,
+  testBeforeCompletion: true,
+  selfCorrection: true,
+  securityReview: true,
+  documentationUpdates: false,
+  allowTerminalCommands: true,
+  allowFileModifications: true,
+  allowPackageInstallation: false,
+  allowNetworkAccess: false,
+  requireApprovalForDestructiveActions: true,
+  planBeforeEdit: true
+};
+
+const settingsSchema = z.object({
+  thinkingLevel: z.enum(['low', 'medium', 'high']).default(defaults.thinkingLevel),
+  autonomyMode: z.enum(['supervised', 'balanced', 'autonomous']).default(defaults.autonomyMode),
+  deepAnalysis: z.boolean().default(defaults.deepAnalysis),
+  dependencyAnalysis: z.boolean().default(defaults.dependencyAnalysis),
+  testBeforeCompletion: z.boolean().default(defaults.testBeforeCompletion),
+  selfCorrection: z.boolean().default(defaults.selfCorrection),
+  securityReview: z.boolean().default(defaults.securityReview),
+  documentationUpdates: z.boolean().default(defaults.documentationUpdates),
+  allowTerminalCommands: z.boolean().default(defaults.allowTerminalCommands),
+  allowFileModifications: z.boolean().default(defaults.allowFileModifications),
+  allowPackageInstallation: z.boolean().default(defaults.allowPackageInstallation),
+  allowNetworkAccess: z.boolean().default(defaults.allowNetworkAccess),
+  requireApprovalForDestructiveActions: z.literal(true).default(true),
+  planBeforeEdit: z.boolean().default(defaults.planBeforeEdit)
+});
+
+function scopeKey(conversationId?: string, projectId?: string) {
+  if (projectId) return 'project:' + projectId;
+  if (conversationId) return 'conversation:' + conversationId;
+  return 'default';
+}
+
+async function resolveScope(userId: string, conversationId?: string, projectId?: string) {
+  if (projectId) {
+    const project = await prisma.projectWorkspace.findFirst({ where: { id: projectId, userId }, select: { id: true } });
+    if (!project) throw new ApiError(404, 'PROJECT_WORKSPACE_NOT_FOUND', 'This project workspace is unavailable.');
+  }
+  if (conversationId) {
+    const conversation = await prisma.conversation.findFirst({ where: { id: conversationId, userId }, select: { id: true } });
+    if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'This conversation is unavailable.');
+  }
+  return scopeKey(conversationId, projectId);
+}
+
+maxCodeRouter.get('/preferences', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = await resolveEcosystemUser(req.auth!);
+    const query = z.object({ conversationId: z.string().uuid().optional(), projectId: z.string().uuid().optional() }).parse(req.query);
+    const key = await resolveScope(user.id, query.conversationId, query.projectId);
+    const saved = await prisma.maxCodePreference.findUnique({ where: { userId_scopeKey: { userId: user.id, scopeKey: key } } });
+    const settings = settingsSchema.parse({ ...defaults, ...(saved?.settings && typeof saved.settings === 'object' ? saved.settings as Record<string, unknown> : {}) });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { scopeKey: key, settings } });
+  } catch (error) { next(error); }
+});
+
+maxCodeRouter.put('/preferences', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = await resolveEcosystemUser(req.auth!);
+    const input = z.object({
+      conversationId: z.string().uuid().optional(),
+      projectId: z.string().uuid().optional(),
+      settings: settingsSchema
+    }).parse(req.body);
+    const key = await resolveScope(user.id, input.conversationId, input.projectId);
+    const saved = await prisma.maxCodePreference.upsert({
+      where: { userId_scopeKey: { userId: user.id, scopeKey: key } },
+      create: { userId: user.id, scopeKey: key, settings: input.settings },
+      update: { settings: input.settings }
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { scopeKey: key, settings: settingsSchema.parse(saved.settings) } });
+  } catch (error) { next(error); }
+});
