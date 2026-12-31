@@ -61,16 +61,21 @@ function geminiCredentials(profile: GeminiModelProfile = 'general'): GeminiCrede
     env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'student' } : null,
     env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'student-general-fallback' } : null
   ] : [
+    // MAX Code keeps its single dedicated key first, then safely fails over
+    // through the existing shared Gemini credentials when Code-specific
+    // secondary/tertiary credentials are not configured.
     env.GEMINI_TERTIARY_API_KEY ? { apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL, label: 'code-primary' } : null,
-    env.GEMINI_CODE_SECONDARY_API_KEY && env.GEMINI_CODE_SECONDARY_MODEL ? { apiKey: env.GEMINI_CODE_SECONDARY_API_KEY, model: env.GEMINI_CODE_SECONDARY_MODEL, label: 'code-secondary' } : null,
-    env.GEMINI_CODE_TERTIARY_API_KEY && env.GEMINI_CODE_TERTIARY_MODEL ? { apiKey: env.GEMINI_CODE_TERTIARY_API_KEY, model: env.GEMINI_CODE_TERTIARY_MODEL, label: 'code-tertiary' } : null
+    env.GEMINI_CODE_SECONDARY_API_KEY && env.GEMINI_CODE_SECONDARY_MODEL
+      ? { apiKey: env.GEMINI_CODE_SECONDARY_API_KEY, model: env.GEMINI_CODE_SECONDARY_MODEL, label: 'code-secondary' }
+      : env.GEMINI_API_KEY ? { apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL, label: 'code-general-fallback' } : null,
+    env.GEMINI_CODE_TERTIARY_API_KEY && env.GEMINI_CODE_TERTIARY_MODEL
+      ? { apiKey: env.GEMINI_CODE_TERTIARY_API_KEY, model: env.GEMINI_CODE_TERTIARY_MODEL, label: 'code-tertiary' }
+      : env.GEMINI_FALLBACK_API_KEY ? { apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL, label: 'code-final-fallback' } : null
   ];
   const seen = new Set<string>();
   return configured.filter((item): item is GeminiCredential => {
-    if (!item) return false;
-    const identity = `${item.apiKey}:${item.model}`;
-    if (seen.has(identity)) return false;
-    seen.add(identity);
+    if (!item || seen.has(item.apiKey)) return false;
+    seen.add(item.apiKey);
     return true;
   });
 }
