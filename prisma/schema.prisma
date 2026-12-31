@@ -69,6 +69,7 @@ model EcosystemUser {
   homeMemberships  HomeMember[]
 
   projectWorkspaces ProjectWorkspace[]
+  maxCodePreferences MaxCodePreference[]
   projectBuildJobs ProjectBuildJob[]
   projectGenerationJobs ProjectGenerationJob[]
   codeExecutionJobs CodeExecutionJob[]
@@ -788,6 +789,21 @@ enum ProjectBuildStatus {
 enum ProjectBuildFormat {
   APK
   AAB
+  @@schema("max_backend")
+}
+
+model MaxCodePreference {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  scopeKey  String        @map("scope_key") @db.VarChar(100)
+  settings  Json          @default("{}") @db.JsonB
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+  user      EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scopeKey])
+  @@index([userId, updatedAt])
+  @@map("max_code_preferences")
   @@schema("max_backend")
 }
 
