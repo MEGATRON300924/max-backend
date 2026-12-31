@@ -160,7 +160,7 @@ async function processJob(jobId: string) {
   } catch (error) {
     if (error instanceof GeminiProjectGenerationError) {
       for (const attempt of error.attempts) {
-        logger.warn({ event: 'project.generation.provider_attempt_failed', jobId: job.id, provider: attempt.provider, model: attempt.model, providerHttpStatus: attempt.httpStatus, providerCode: attempt.providerCode, providerStatus: attempt.providerStatus, retryDelayMs: attempt.retryDelayMs, outcome: attempt.outcome }, 'Project generation provider attempt failed');
+        logger.warn({ event: 'project.generation.provider_attempt_failed', jobId: job.id, provider: attempt.provider, model: attempt.model, providerHttpStatus: attempt.httpStatus, providerCode: attempt.providerCode, providerStatus: attempt.providerStatus, providerMessage: attempt.providerMessage, retryDelayMs: attempt.retryDelayMs, outcome: attempt.outcome }, 'Project generation provider attempt failed');
       }
     }
     let code = 'PROJECT_GENERATION_FAILED';
