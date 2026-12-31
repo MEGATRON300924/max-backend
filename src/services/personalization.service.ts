@@ -53,8 +53,10 @@ export function normalizeTikTokCreatorContext(profilePayload: unknown, videosPay
 type PersonalizationSnapshot = {
   version?: number;
   childSafety?: {
-    isMinor?: boolean;
-    ageGroup?: "UNDER_16" | "AGE_16_17";
+    ageKnown?: boolean;
+    isMinor?: boolean | null;
+    age?: number | null;
+    ageGroup?: "UNDER_16" | "AGE_16_17" | "AGE_18_PLUS" | "UNKNOWN";
     parentalConsentStatus?: string;
     guardianAccountLinked?: boolean;
     consentApprovedAt?: string | null;
@@ -114,7 +116,7 @@ export async function getPersonalizationContext(userId: string, intent: string) 
       timezone: base.user?.timezone ?? null,
       subscriptionTier: base.user?.subscriptionTier ?? null
     },
-    childSafety: base.childSafety ?? { isMinor: false, parentalConsentStatus: "NOT_APPLICABLE" },
+    childSafety: base.childSafety ?? { ageKnown: false, isMinor: null, age: null, ageGroup: 'UNKNOWN', parentalConsentStatus: 'NOT_APPLICABLE' },
     studentExperience: String(base.user?.subscriptionTier ?? '').toUpperCase() === 'STUDENT'
       ? {
           enabled: true,
