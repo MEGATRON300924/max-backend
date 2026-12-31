@@ -81,13 +81,10 @@ maxCodeRouter.get('/mode', async (req: AuthenticatedRequest, res, next) => {
     if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'This conversation is unavailable.');
     const saved = await prisma.maxCodePreference.findUnique({
       where: { userId_scopeKey: { userId: user.id, scopeKey: 'conversation:' + conversation.id } },
-      select: { settings: true }
+      select: { codeModeEnabled: true }
     });
-    const settings = saved?.settings && typeof saved.settings === 'object' && !Array.isArray(saved.settings)
-      ? saved.settings as Record<string, unknown>
-      : {};
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ data: { configured: typeof settings.codeModeEnabled === 'boolean', enabled: settings.codeModeEnabled === true } });
+    res.json({ data: { configured: saved?.codeModeEnabled !== null && saved?.codeModeEnabled !== undefined, enabled: saved?.codeModeEnabled === true } });
   } catch (error) { next(error); }
 });
 
@@ -98,17 +95,10 @@ maxCodeRouter.put('/mode', async (req: AuthenticatedRequest, res, next) => {
     const conversation = await prisma.conversation.findFirst({ where: { id: input.conversationId, userId: user.id }, select: { id: true } });
     if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'This conversation is unavailable.');
     const scopeKey = 'conversation:' + conversation.id;
-    const existing = await prisma.maxCodePreference.findUnique({
-      where: { userId_scopeKey: { userId: user.id, scopeKey } },
-      select: { settings: true }
-    });
-    const current = existing?.settings && typeof existing.settings === 'object' && !Array.isArray(existing.settings)
-      ? existing.settings as Record<string, unknown>
-      : {};
     await prisma.maxCodePreference.upsert({
       where: { userId_scopeKey: { userId: user.id, scopeKey } },
-      create: { userId: user.id, scopeKey, settings: { codeModeEnabled: input.enabled } },
-      update: { settings: { ...current, codeModeEnabled: input.enabled } }
+      create: { userId: user.id, scopeKey, settings: {}, codeModeEnabled: input.enabled },
+      update: { codeModeEnabled: input.enabled }
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json({ data: { configured: true, enabled: input.enabled } });
