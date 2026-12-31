@@ -22,6 +22,7 @@ import { resolveModelProfile } from '../services/model-routing.service.js';
 import { observeConversationInterest } from '../services/interest-learning.service.js';
 import { normalizeAiConversationTitle } from '../services/conversation-title.service.js';
 import { isCodingIntent } from '../services/max-code-intent.service.js';
+import { resolveMaxCodeSettings } from '../services/max-code-preferences.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
 const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100), source: z.enum(['manual', 'auto']).optional().default('manual') });
@@ -953,7 +954,8 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
     const schoolContext = await resolveSchoolChatContext(req, input.schoolId);
     const modelProfile = await resolveModelProfile(user, input.schoolId ?? req.header('x-max-school-id'), codingMode);
     const studentMode = modelProfile === 'student';
-    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, assignmentContext, user.simulationContext || ''].filter(Boolean).join('\n\n'), { codingMode, studentMode, richBlocks: true });
+    const maxCodeSettings = codingMode ? await resolveMaxCodeSettings(user.id, conversation.id) : undefined;
+    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, assignmentContext, user.simulationContext || ''].filter(Boolean).join('\n\n'), { codingMode, studentMode, richBlocks: true, ...(maxCodeSettings ? { thinkingLevel: maxCodeSettings.thinkingLevel, maxCodeSettings } : {}) });
     const assistantMessage = await prisma.message.create({
       data: {
         conversationId: conversation.id,
@@ -1135,6 +1137,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     const schoolContext = await resolveSchoolChatContext(req, input.schoolId);
     const modelProfile = await resolveModelProfile(user, input.schoolId ?? req.header('x-max-school-id'), codingMode);
     const studentMode = modelProfile === 'student';
+    const maxCodeSettings = codingMode ? await resolveMaxCodeSettings(user.id, conversation.id) : undefined;
 
     res.status(200);
     res.setHeader('content-type', 'text/event-stream');
@@ -1168,6 +1171,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       {
         codingMode,
         studentMode,
+        ...(maxCodeSettings ? { thinkingLevel: maxCodeSettings.thinkingLevel, maxCodeSettings } : {}),
         onBlocks: (blocks) => { for (const block of blocks) writeStreamEvent('rich_block', block); }
       }
     );
