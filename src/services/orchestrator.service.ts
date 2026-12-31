@@ -749,7 +749,7 @@ async function processToolCalls(
           ? research.citations.flatMap((citation) => {
               if (!citation || typeof citation !== 'object') return [];
               const item = citation as Record<string, unknown>;
-              if (typeof item.url !== 'string' || !/^https?:\\/\\//i.test(item.url)) return [];
+              if (typeof item.url !== 'string' || (!item.url.startsWith('http://') && !item.url.startsWith('https://'))) return [];
               return [{ ...(typeof item.title === 'string' ? { title: item.title.slice(0, 240) } : {}), url: item.url.slice(0, 2000) }];
             }).slice(0, 10)
           : [];
