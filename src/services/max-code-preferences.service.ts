@@ -58,14 +58,17 @@ function normalizeSettings(value: unknown): MaxCodeSettings {
   return result;
 }
 
-export async function resolveMaxCodeSettings(userId: string, conversationId?: string): Promise<MaxCodeSettings> {
-  const keys = conversationId ? ['conversation:' + conversationId, 'default'] : ['default'];
+export async function resolveMaxCodeSettings(userId: string, conversationId?: string, projectId?: string): Promise<MaxCodeSettings> {
+  const keys = [...(projectId ? ['project:' + projectId] : []), ...(conversationId ? ['conversation:' + conversationId] : []), 'default'];
   const rows = await prisma.maxCodePreference.findMany({
     where: { userId, scopeKey: { in: keys } },
     select: { scopeKey: true, settings: true }
   });
   const byKey = new Map(rows.map(row => [row.scopeKey, row.settings]));
-  const base = normalizeSettings(byKey.get('default'));
-  const override = conversationId ? byKey.get('conversation:' + conversationId) : undefined;
-  return override ? normalizeSettings({ ...base, ...(override as Record<string, unknown>) }) : base;
+  let settings = normalizeSettings(byKey.get('default'));
+  for (const key of keys.filter(value => value !== 'default').reverse()) {
+    const override = byKey.get(key);
+    if (override) settings = normalizeSettings({ ...settings, ...(override as Record<string, unknown>) });
+  }
+  return settings;
 }
