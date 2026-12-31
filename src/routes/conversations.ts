@@ -1161,6 +1161,26 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
         writeStreamEvent('text_delta', { text });
       },
       (activity) => {
+        if (codingMode) {
+          const item = activity as unknown as Record<string, unknown>;
+          const toolName = typeof item.toolName === 'string' ? item.toolName.slice(0, 120) : null;
+          const query = typeof item.query === 'string' ? item.query.slice(0, 2000) : null;
+          const url = typeof item.url === 'string' && /^https?:\/\//i.test(item.url) ? item.url.slice(0, 2000) : null;
+          const filename = typeof item.filename === 'string' ? item.filename.slice(0, 240) : null;
+          if (toolName || query || url || filename) {
+            void prisma.maxCodeActivity.create({
+              data: {
+                userId: user.id,
+                conversationId: conversation.id,
+                kind: typeof item.kind === 'string' ? item.kind.slice(0, 64) : 'working',
+                label: (typeof item.label === 'string' ? item.label : toolName || 'MAX Code activity').slice(0, 240),
+                ...(toolName ? { toolName } : {}),
+                ...(query ? { query } : {}),
+                ...(url ? { url } : {})
+              }
+            }).catch(() => undefined);
+          }
+        }
         writeStreamEvent('activity', activity);
       },
       [
