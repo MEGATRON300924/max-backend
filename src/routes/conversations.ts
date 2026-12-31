@@ -1191,6 +1191,31 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
               }
             }).catch(() => undefined));
           }
+          if (Array.isArray(item.sources)) {
+            for (const source of item.sources.slice(0, 10)) {
+              if (!source || typeof source !== 'object') continue;
+              const citation = source as Record<string, unknown>;
+              const title = typeof citation.title === 'string' ? citation.title.slice(0, 240) : 'Web research source';
+              if (typeof citation.url !== 'string') continue;
+              try {
+                const parsedSourceUrl = new URL(citation.url);
+                if (parsedSourceUrl.protocol !== 'http:' && parsedSourceUrl.protocol !== 'https:') continue;
+                parsedSourceUrl.search = '';
+                parsedSourceUrl.hash = '';
+                activityWrites.push(prisma.maxCodeActivity.create({
+                  data: {
+                    userId: user.id,
+                    conversationId: conversation.id,
+                    kind: 'research_source',
+                    label: title,
+                    toolName: toolName || 'browser.search',
+                    ...(query ? { query } : {}),
+                    url: parsedSourceUrl.toString().slice(0, 2000)
+                  }
+                }).catch(() => undefined));
+              } catch { /* Ignore malformed research source URLs. */ }
+            }
+          }
         }
         writeStreamEvent('activity', activity);
       },
