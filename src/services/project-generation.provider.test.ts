@@ -37,7 +37,11 @@ describe('MAX Code project-generation provider routing', () => {
       GEMINI_CODE_SECONDARY_API_KEY: 'code-secondary-secret',
       GEMINI_CODE_SECONDARY_MODEL: 'code-secondary-model',
       GEMINI_CODE_TERTIARY_API_KEY: 'code-tertiary-secret',
-      GEMINI_CODE_TERTIARY_MODEL: 'code-tertiary-model'
+      GEMINI_CODE_TERTIARY_MODEL: 'code-tertiary-model',
+      GEMINI_API_KEY: 'general-secret',
+      GEMINI_MODEL: 'general-model',
+      GEMINI_FALLBACK_API_KEY: 'general-fallback-secret',
+      GEMINI_FALLBACK_MODEL: 'general-fallback-model'
     });
     expect(configured).toEqual([
       { name: 'primary', apiKey: 'code-primary-secret', model: 'code-primary-model' },
@@ -53,9 +57,49 @@ describe('MAX Code project-generation provider routing', () => {
       GEMINI_CODE_SECONDARY_API_KEY: undefined,
       GEMINI_CODE_SECONDARY_MODEL: 'code-secondary-model',
       GEMINI_CODE_TERTIARY_API_KEY: undefined,
-      GEMINI_CODE_TERTIARY_MODEL: 'code-tertiary-model'
+      GEMINI_CODE_TERTIARY_MODEL: 'code-tertiary-model',
+      GEMINI_API_KEY: undefined,
+      GEMINI_MODEL: 'general-model',
+      GEMINI_FALLBACK_API_KEY: undefined,
+      GEMINI_FALLBACK_MODEL: 'general-fallback-model'
     });
     expect(configured.filter(provider => provider.apiKey)).toHaveLength(0);
+  });
+
+  it('keeps the single dedicated MAX Code key first and uses general keys only as failover', () => {
+    const configured = createGeminiCodeProjectProviders({
+      GEMINI_TERTIARY_API_KEY: 'the-code-key',
+      GEMINI_TERTIARY_MODEL: 'code-model',
+      GEMINI_CODE_SECONDARY_API_KEY: undefined,
+      GEMINI_CODE_SECONDARY_MODEL: '',
+      GEMINI_CODE_TERTIARY_API_KEY: undefined,
+      GEMINI_CODE_TERTIARY_MODEL: '',
+      GEMINI_API_KEY: 'general-key',
+      GEMINI_MODEL: 'general-model',
+      GEMINI_FALLBACK_API_KEY: 'general-fallback-key',
+      GEMINI_FALLBACK_MODEL: 'general-fallback-model'
+    });
+    expect(configured).toEqual([
+      { name: 'primary', apiKey: 'the-code-key', model: 'code-model' },
+      { name: 'secondary', apiKey: 'general-key', model: 'general-model' },
+      { name: 'tertiary', apiKey: 'general-fallback-key', model: 'general-fallback-model' }
+    ]);
+  });
+
+  it('does not attempt the same API key twice', () => {
+    const configured = createGeminiCodeProjectProviders({
+      GEMINI_TERTIARY_API_KEY: 'shared-key',
+      GEMINI_TERTIARY_MODEL: 'code-model',
+      GEMINI_CODE_SECONDARY_API_KEY: undefined,
+      GEMINI_CODE_SECONDARY_MODEL: '',
+      GEMINI_CODE_TERTIARY_API_KEY: undefined,
+      GEMINI_CODE_TERTIARY_MODEL: '',
+      GEMINI_API_KEY: 'shared-key',
+      GEMINI_MODEL: 'general-model',
+      GEMINI_FALLBACK_API_KEY: undefined,
+      GEMINI_FALLBACK_MODEL: 'general-fallback-model'
+    });
+    expect(configured).toEqual([{ name: 'primary', apiKey: 'shared-key', model: 'code-model' }]);
   });
 });
 

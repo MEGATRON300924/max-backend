@@ -80,13 +80,30 @@ export type GeminiRetryOptions = {
 export function createGeminiCodeProjectProviders(config: Pick<typeof env,
   'GEMINI_TERTIARY_API_KEY' | 'GEMINI_TERTIARY_MODEL' |
   'GEMINI_CODE_SECONDARY_API_KEY' | 'GEMINI_CODE_SECONDARY_MODEL' |
-  'GEMINI_CODE_TERTIARY_API_KEY' | 'GEMINI_CODE_TERTIARY_MODEL'
+  'GEMINI_CODE_TERTIARY_API_KEY' | 'GEMINI_CODE_TERTIARY_MODEL' |
+  'GEMINI_API_KEY' | 'GEMINI_MODEL' |
+  'GEMINI_FALLBACK_API_KEY' | 'GEMINI_FALLBACK_MODEL'
 >): ProviderConfig[] {
-  return [
+  const candidates: ProviderConfig[] = [
+    // Keep the dedicated MAX Code key first. General MAX AI keys are failover only.
     { name: 'primary', apiKey: config.GEMINI_TERTIARY_API_KEY, model: config.GEMINI_TERTIARY_MODEL },
-    { name: 'secondary', apiKey: config.GEMINI_CODE_SECONDARY_API_KEY, model: config.GEMINI_CODE_SECONDARY_MODEL },
-    { name: 'tertiary', apiKey: config.GEMINI_CODE_TERTIARY_API_KEY, model: config.GEMINI_CODE_TERTIARY_MODEL }
+    {
+      name: 'secondary',
+      apiKey: config.GEMINI_CODE_SECONDARY_API_KEY || config.GEMINI_API_KEY,
+      model: config.GEMINI_CODE_SECONDARY_API_KEY ? config.GEMINI_CODE_SECONDARY_MODEL : config.GEMINI_MODEL
+    },
+    {
+      name: 'tertiary',
+      apiKey: config.GEMINI_CODE_TERTIARY_API_KEY || config.GEMINI_FALLBACK_API_KEY,
+      model: config.GEMINI_CODE_TERTIARY_API_KEY ? config.GEMINI_CODE_TERTIARY_MODEL : config.GEMINI_FALLBACK_MODEL
+    }
   ];
+  const seenKeys = new Set<string>();
+  return candidates.filter(provider => {
+    if (!provider.apiKey || seenKeys.has(provider.apiKey)) return false;
+    seenKeys.add(provider.apiKey);
+    return true;
+  });
 }
 
 const codeProjectProviders = createGeminiCodeProjectProviders(env);
