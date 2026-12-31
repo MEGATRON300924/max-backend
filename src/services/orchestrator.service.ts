@@ -29,7 +29,7 @@ type UserContext = {
 };
 
 type ActivityUpdate = {
-  kind: 'thinking' | 'working' | 'connecting_to_max_home' | 'github_coding' | 'notion';
+  kind: 'thinking' | 'working' | 'connecting_to_max_home' | 'github_coding' | 'notion' | 'research';
   toolName?: string;
   label?: string;
   filename?: string;
