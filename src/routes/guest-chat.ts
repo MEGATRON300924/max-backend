@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
-import { env, corsOrigins } from '../config/env.js';
+import { env, isAllowedCorsOrigin } from '../config/env.js';
 import { ApiError } from '../middleware/errors.js';
 import { orchestrateWebGuest } from '../services/orchestrator.service.js';
 import type { ChatTurn } from '../services/ai.service.js';
@@ -44,7 +44,7 @@ function setGuestCookie(res: Response, token: string, expiresAt: Date) {
 }
 
 function assertGuestOrigin(origin: string | undefined) {
-  if (!origin || !corsOrigins.includes(origin)) {
+  if (!isAllowedCorsOrigin(origin)) {
     throw new ApiError(403, 'GUEST_ORIGIN_REJECTED', 'Guest chat requests must come from an approved MAX application.');
   }
 }

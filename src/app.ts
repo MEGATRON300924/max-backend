@@ -2,7 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
-import { corsOrigins, env } from './config/env.js';
+import { env, isAllowedCorsOrigin } from './config/env.js';
 import { logger } from './config/logger.js';
 import { correlationMiddleware } from './middleware/correlation.js';
 import { errorHandler, notFoundHandler } from './middleware/errors.js';
@@ -62,7 +62,15 @@ export const app = express();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 app.use(helmet());
-app.use(cors({ origin: corsOrigins, credentials: true }));
+app.use(cors({
+  origin(origin, callback) {
+    if (isAllowedCorsOrigin(origin)) return callback(null, true);
+    // Non-browser/server-to-server requests have no Origin header and do not
+    // need CORS response headers. Unapproved browser origins get no CORS grant.
+    return callback(null, false);
+  },
+  credentials: true
+}));
 app.use(express.json({
   limit: '2mb',
   verify: (req, _res, buffer) => {
