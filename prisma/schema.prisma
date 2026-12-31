@@ -818,6 +818,7 @@ model MaxCodePreference {
   userId    String        @map("user_id") @db.Uuid
   scopeKey  String        @map("scope_key") @db.VarChar(100)
   settings  Json          @default("{}") @db.JsonB
+  codeModeEnabled Boolean? @map("code_mode_enabled")
   createdAt DateTime      @default(now()) @map("created_at")
   updatedAt DateTime      @updatedAt @map("updated_at")
   user      EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
