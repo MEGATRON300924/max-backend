@@ -18,7 +18,7 @@ const defaults = {
   selfCorrection: true,
   securityReview: true,
   documentationUpdates: false,
-  allowTerminalCommands: true,
+  allowTerminalCommands: false,
   allowFileModifications: true,
   allowPackageInstallation: false,
   allowNetworkAccess: false,
