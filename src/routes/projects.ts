@@ -243,7 +243,16 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     if (input.codingMode && maxCodeSettings && !maxCodeSettings.allowFileModifications) {
       throw new ApiError(403, 'MAX_CODE_FILE_MODIFICATIONS_DISABLED', 'File modifications are disabled in MAX Code Control Center. Enable them before asking MAX to change this project.');
     }
-    if (input.codingMode) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
+    if (input.codingMode) {
+      maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
+      if (workspace.conversationId) {
+        await prisma.maxCodePreference.upsert({
+          where: { userId_scopeKey: { userId: user.id, scopeKey: 'conversation:' + workspace.conversationId } },
+          create: { userId: user.id, scopeKey: 'conversation:' + workspace.conversationId, settings: {}, codeModeEnabled: true },
+          update: { codeModeEnabled: true }
+        });
+      }
+    }
     await touchWorkspace(projectId);
     const job = await prisma.projectGenerationJob.create({
       data: {
