@@ -86,6 +86,21 @@ describe('Gemini project-generation provider errors', () => {
   });
 });
 
+describe('MAX Code project-generation thinking configuration', () => {
+  it('sends the selected Gemini 3 thinking level to the provider', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    await generateGeminiProjectContent(
+      'system', 'prompt',
+      [{ name: 'primary', apiKey: 'code-secret', model: 'gemini-3.8-flash' }],
+      { sleep: async () => undefined },
+      'high'
+    );
+    const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(request.generationConfig.thinkingConfig.thinkingLevel).toBe('high');
+  });
+});
+
 describe('Gemini project-generation fallback', () => {
   it('uses the primary provider when it succeeds', async () => {
     const fetchMock = vi.fn().mockResolvedValue(okResponse());
