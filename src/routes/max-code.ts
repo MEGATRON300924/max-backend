@@ -73,6 +73,29 @@ maxCodeRouter.get('/preferences', async (req: AuthenticatedRequest, res, next) =
   } catch (error) { next(error); }
 });
 
+maxCodeRouter.get('/activity', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = await resolveEcosystemUser(req.auth!);
+    const query = z.object({
+      conversationId: z.string().uuid(),
+      limit: z.coerce.number().int().min(1).max(100).default(50)
+    }).parse(req.query);
+    const conversation = await prisma.conversation.findFirst({
+      where: { id: query.conversationId, userId: user.id },
+      select: { id: true }
+    });
+    if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'This conversation is unavailable.');
+    const activities = await prisma.maxCodeActivity.findMany({
+      where: { userId: user.id, conversationId: conversation.id },
+      orderBy: { createdAt: 'desc' },
+      take: query.limit,
+      select: { id: true, kind: true, label: true, toolName: true, query: true, url: true, createdAt: true }
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: activities });
+  } catch (error) { next(error); }
+});
+
 maxCodeRouter.put('/preferences', async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = await resolveEcosystemUser(req.auth!);
