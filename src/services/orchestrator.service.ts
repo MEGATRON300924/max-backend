@@ -331,7 +331,7 @@ async function getSchoolLearningContext(user: UserContext): Promise<SchoolLearni
 
 function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; key: string; value: string; source?: string | null; confidence?: number | null; importance?: number | null; isExplicit?: boolean; expiresAt?: Date | null; updatedAt?: Date }>, intent: string, personalization: Record<string, unknown> = {}, schoolContext: SchoolLearningContext[] = []) {
   const memoryText = memories.length
-    ? memories.map((memory) => `- ${memory.type.toLowerCase()}: ${memory.key} = ${memory.value}`).join('\n')
+    ? memories.map((memory) => `- ${memory.type.toLowerCase()} (${memory.isExplicit ? 'explicit user statement' : 'inferred/observed; tentative'}; confidence ${typeof memory.confidence === 'number' ? memory.confidence.toFixed(2) : 'unspecified'}; source ${memory.source || 'unknown'}): ${memory.key} = ${memory.value}`).join('\n')
     : '- No stored memories are available.';
   const unavailable = unavailableCapability(intent);
   const childSafety = personalization.childSafety && typeof personalization.childSafety === 'object'
