@@ -266,24 +266,32 @@ describe('MAX model profile routing', () => {
     expect(body.previous_interaction_id).toBe('code-interaction-id');
   });
 
-  it('does not silently downgrade MAX Code to a General model when Code providers are unavailable', async () => {
+  it('fails over MAX Code from its single dedicated key to the existing shared Gemini keys', async () => {
     vi.stubEnv('GEMINI_CODE_SECONDARY_API_KEY', '');
     vi.stubEnv('GEMINI_CODE_SECONDARY_MODEL', '');
     vi.stubEnv('GEMINI_CODE_TERTIARY_API_KEY', '');
     vi.stubEnv('GEMINI_CODE_TERTIARY_MODEL', '');
-    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Code model unavailable' } }));
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Code model temporarily unavailable' } }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'code-general-fallback',
+        output_text: 'The secure API implementation is ready.',
+        steps: []
+      }));
     vi.stubGlobal('fetch', fetchMock);
 
     const { generateGeminiResponseWithTools } = await import('./ai.service.js');
-    await expect(generateGeminiResponseWithTools(
+    const result = await generateGeminiResponseWithTools(
       [{ role: 'user', content: 'Implement a secure API' }],
       [],
       'MAX Code instructions',
       undefined,
       'code'
-    )).rejects.toThrow('Code model unavailable');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    );
+    expect(result.model).toBe('general-primary-model');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-only-key' });
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'general-primary-key' });
   });
 
 
