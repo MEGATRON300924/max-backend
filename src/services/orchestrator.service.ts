@@ -41,6 +41,8 @@ type ActivityUpdate = {
   currentFile?: string;
   filePaths?: string[];
   completedFiles?: string[];
+  query?: string;
+  url?: string;
 };
 
 type Confirmation = {
@@ -656,7 +658,13 @@ async function processToolCalls(
     if (tool.name.startsWith('home.')) {
       onActivity?.({ kind: 'connecting_to_max_home', label: 'Connecting to MAX Home' });
     } else if (!isNotionTool) {
-      onActivity?.({ kind: 'working', label: filename ? 'Working · ' + filename : 'Working · ' + tool.name, ...(filename ? { filename } : {}) });
+      onActivity?.({
+        kind: 'working', label: filename ? 'Working · ' + filename : 'Working · ' + tool.name,
+        toolName: tool.name,
+        ...(filename ? { filename } : {}),
+        ...(tool.name === 'browser.search' && typeof call.args.query === 'string' ? { query: call.args.query.slice(0, 300) } : {}),
+        ...(tool.name === 'browser.open' && typeof call.args.url === 'string' ? { url: call.args.url.slice(0, 1000) } : {})
+      });
     }
 
     if (tool.requiresConfirmation) {
