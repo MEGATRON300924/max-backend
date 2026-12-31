@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  createGeminiCodeProjectProviders,
   extractGeminiProviderError,
   generateGeminiProjectContent,
   type ProviderConfig
@@ -28,6 +29,36 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('MAX Code project-generation provider routing', () => {
+  it('uses only the dedicated MAX Code provider chain', () => {
+    const configured = createGeminiCodeProjectProviders({
+      GEMINI_TERTIARY_API_KEY: 'code-primary-secret',
+      GEMINI_TERTIARY_MODEL: 'code-primary-model',
+      GEMINI_CODE_SECONDARY_API_KEY: 'code-secondary-secret',
+      GEMINI_CODE_SECONDARY_MODEL: 'code-secondary-model',
+      GEMINI_CODE_TERTIARY_API_KEY: 'code-tertiary-secret',
+      GEMINI_CODE_TERTIARY_MODEL: 'code-tertiary-model'
+    });
+    expect(configured).toEqual([
+      { name: 'primary', apiKey: 'code-primary-secret', model: 'code-primary-model' },
+      { name: 'secondary', apiKey: 'code-secondary-secret', model: 'code-secondary-model' },
+      { name: 'tertiary', apiKey: 'code-tertiary-secret', model: 'code-tertiary-model' }
+    ]);
+  });
+
+  it('does not substitute general providers when dedicated Code credentials are absent', () => {
+    const configured = createGeminiCodeProjectProviders({
+      GEMINI_TERTIARY_API_KEY: undefined,
+      GEMINI_TERTIARY_MODEL: 'code-primary-model',
+      GEMINI_CODE_SECONDARY_API_KEY: undefined,
+      GEMINI_CODE_SECONDARY_MODEL: 'code-secondary-model',
+      GEMINI_CODE_TERTIARY_API_KEY: undefined,
+      GEMINI_CODE_TERTIARY_MODEL: 'code-tertiary-model'
+    });
+    expect(configured.filter(provider => provider.apiKey)).toHaveLength(0);
+  });
+});
+
 describe('Gemini project-generation provider errors', () => {
   it('extracts the provider code, status and message', () => {
     expect(extractGeminiProviderError({
@@ -52,6 +83,21 @@ describe('Gemini project-generation provider errors', () => {
 
   it('limits provider messages to 400 characters', () => {
     expect(extractGeminiProviderError({ error: { message: 'x'.repeat(600) } }).message).toHaveLength(400);
+  });
+});
+
+describe('MAX Code project-generation thinking configuration', () => {
+  it('sends the selected Gemini 3 thinking level to the provider', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(okResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    await generateGeminiProjectContent(
+      'system', 'prompt',
+      [{ name: 'primary', apiKey: 'code-secret', model: 'gemini-3.8-flash' }],
+      { sleep: async () => undefined },
+      'high'
+    );
+    const request = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(request.generationConfig.thinkingConfig.thinkingLevel).toBe('high');
   });
 });
 

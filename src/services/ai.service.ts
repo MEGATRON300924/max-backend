@@ -50,6 +50,7 @@ type StreamResult = {
 
 type GeminiCredential = { apiKey: string; model: string; label: string };
 export type GeminiModelProfile = 'general' | 'student' | 'code';
+export type GeminiThinkingLevel = 'low' | 'medium' | 'high';
 
 function geminiCredentials(profile: GeminiModelProfile = 'general'): GeminiCredential[] {
   const configured: Array<GeminiCredential | null> = profile === 'general' ? [
@@ -126,11 +127,13 @@ function geminiRequestBody(
   functions: GeminiFunctionDeclaration[],
   systemInstruction?: string,
   responseFormat?: GeminiResponseFormat,
-  profile: GeminiModelProfile = 'general'
+  profile: GeminiModelProfile = 'general',
+  thinkingLevel?: GeminiThinkingLevel
 ) {
   return {
     model: geminiCredentials(profile)[0]?.model ?? env.GEMINI_MODEL,
     input: interactionInput(turns),
+    ...(profile === 'code' && thinkingLevel ? { generation_config: { thinking_level: thinkingLevel } } : {}),
     ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
     ...(functions.length ? { tools: functionTools(functions) } : {}),
     ...(responseFormat ? { response_format: responseFormat } : {})
@@ -321,9 +324,10 @@ export async function generateGeminiResponseWithTools(
   functions: GeminiFunctionDeclaration[] = [],
   systemInstruction?: string,
   responseFormat?: GeminiResponseFormat,
-  profile: GeminiModelProfile = 'general'
+  profile: GeminiModelProfile = 'general',
+  thinkingLevel?: GeminiThinkingLevel
 ) {
-  const payload = await postGeminiInteraction(geminiRequestBody(turns, functions, systemInstruction, responseFormat, profile), profile);
+  const payload = await postGeminiInteraction(geminiRequestBody(turns, functions, systemInstruction, responseFormat, profile, thinkingLevel), profile);
   const extracted = extractGemini(payload);
   return { ...extracted, provider: 'gemini', model: payload.model ?? env.GEMINI_MODEL, interactionId: payload.id ?? null };
 }
@@ -334,7 +338,8 @@ export async function continueGeminiInteraction(
   functions: GeminiFunctionDeclaration[] = [],
   systemInstruction?: string,
   profile: GeminiModelProfile = 'general',
-  preferredModel?: string
+  preferredModel?: string,
+  thinkingLevel?: GeminiThinkingLevel
 ) {
   const payload = await postGeminiInteraction({
     model: env.GEMINI_MODEL,
@@ -346,7 +351,8 @@ export async function continueGeminiInteraction(
       result: [{ type: 'text', text: JSON.stringify(item.result) }]
     })),
     ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
-    ...(functions.length ? { tools: functionTools(functions) } : {})
+    ...(functions.length ? { tools: functionTools(functions) } : {}),
+    ...(profile === 'code' && thinkingLevel ? { generation_config: { thinking_level: thinkingLevel } } : {})
   }, profile, preferredModel);
   const extracted = extractGemini(payload);
   return { ...extracted, provider: 'gemini', model: payload.model ?? env.GEMINI_MODEL, interactionId: payload.id ?? interactionId };
@@ -480,9 +486,8 @@ async function streamGemini(
       if (done) break;
       consume(decoder.decode(value, { stream: true }));
     }
-    consume(decoder.decode());
-    // A final SSE data line need not end with a newline.
-    if (buffer.trim()) consume('\n');
+    // Flush a final unterminated SSE data line after the reader closes.
+    consume(`${decoder.decode()}\n`);
   } catch {
     logger.warn({ event: 'ai.provider.stream_interrupted', profile, provider: 'gemini', model: selectedModel, elapsedMs: Date.now() - requestStartedAt, emittedTextCharacters: fullText.length, emittedToolCalls: calls.size }, 'AI provider stream interrupted after stream start; request was not replayed');
     throw new ApiError(502, 'AI_STREAM_INTERRUPTED', 'The AI response stream was interrupted. Please retry your message.');
@@ -510,9 +515,10 @@ export async function streamGeminiResponseWithTools(
   functions: GeminiFunctionDeclaration[] = [],
   systemInstruction: string | undefined,
   onText: (text: string) => void,
-  profile: GeminiModelProfile = 'general'
+  profile: GeminiModelProfile = 'general',
+  thinkingLevel?: GeminiThinkingLevel
 ) {
-  const result = await streamGemini(geminiRequestBody(turns, functions, systemInstruction, undefined, profile), onText, profile);
+  const result = await streamGemini(geminiRequestBody(turns, functions, systemInstruction, undefined, profile, thinkingLevel), onText, profile);
   return { ...result, provider: 'gemini', model: result.model };
 }
 
@@ -523,7 +529,8 @@ export async function streamGeminiInteraction(
   systemInstruction: string | undefined,
   onText: (text: string) => void,
   profile: GeminiModelProfile = 'general',
-  preferredModel?: string
+  preferredModel?: string,
+  thinkingLevel?: GeminiThinkingLevel
 ) {
   const result = await streamGemini({
     model: env.GEMINI_MODEL,
@@ -535,7 +542,8 @@ export async function streamGeminiInteraction(
       result: [{ type: 'text', text: JSON.stringify(item.result) }]
     })),
     ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
-    ...(functions.length ? { tools: functionTools(functions) } : {})
+    ...(functions.length ? { tools: functionTools(functions) } : {}),
+    ...(profile === 'code' && thinkingLevel ? { generation_config: { thinking_level: thinkingLevel } } : {})
   }, onText, profile, preferredModel);
   return { ...result, provider: 'gemini', model: result.model };
 }

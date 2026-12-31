@@ -1,5 +1,5 @@
 import { prisma } from '../lib/prisma.js';
-import { continueGeminiInteraction, generateGeminiResponseWithTools, streamGeminiInteraction, streamGeminiResponseWithTools, type ChatTurn, type GeminiModelProfile } from './ai.service.js';
+import { continueGeminiInteraction, generateGeminiResponseWithTools, streamGeminiInteraction, streamGeminiResponseWithTools, type ChatTurn, type GeminiModelProfile, type GeminiThinkingLevel } from './ai.service.js';
 import { createPendingAction } from './confirmation.service.js';
 import { studentLearningGuidance } from './student-learning-guidance.js';
 import { createToolCallBudget, reserveToolCall, type ToolCallBudget } from './agent-execution-policy.service.js';
@@ -29,7 +29,7 @@ type UserContext = {
 };
 
 type ActivityUpdate = {
-  kind: 'thinking' | 'working' | 'connecting_to_max_home' | 'github_coding' | 'notion';
+  kind: 'thinking' | 'working' | 'connecting_to_max_home' | 'github_coding' | 'notion' | 'research';
   toolName?: string;
   label?: string;
   filename?: string;
@@ -41,6 +41,9 @@ type ActivityUpdate = {
   currentFile?: string;
   filePaths?: string[];
   completedFiles?: string[];
+  query?: string;
+  url?: string;
+  sources?: Array<{ title?: string; url: string }>;
 };
 
 type Confirmation = {
@@ -132,6 +135,39 @@ async function appendPublicImages(
   const supplementalContent = imageMarkdown || '\n\n' + fallbackSearchLink;
   onText?.(supplementalContent);
   return responseText + supplementalContent;
+}
+
+function maxCodeSettingsGuidance(settings?: {
+  thinkingLevel?: GeminiThinkingLevel;
+  autonomyMode?: 'supervised' | 'balanced' | 'autonomous';
+  deepAnalysis?: boolean; dependencyAnalysis?: boolean; testBeforeCompletion?: boolean;
+  selfCorrection?: boolean; securityReview?: boolean; documentationUpdates?: boolean;
+  allowTerminalCommands?: boolean; allowFileModifications?: boolean;
+  allowPackageInstallation?: boolean; allowNetworkAccess?: boolean; planBeforeEdit?: boolean;
+}) {
+  if (!settings) return '';
+  return [
+    '[MAX CODE CONTROL CENTER — EFFECTIVE EXECUTION CONFIGURATION]',
+    'The model request uses thinking level: ' + (settings.thinkingLevel || 'medium') + '.',
+    'Autonomy mode: ' + (settings.autonomyMode || 'balanced') + '.',
+    'Deep analysis: ' + (settings.deepAnalysis ? 'enabled' : 'disabled') + '.',
+    'Dependency analysis: ' + (settings.dependencyAnalysis ? 'enabled' : 'disabled') + '.',
+    'Test before completion: ' + (settings.testBeforeCompletion ? 'enabled' : 'disabled') + '.',
+    'Self-correction: ' + (settings.selfCorrection ? 'enabled' : 'disabled') + '.',
+    'Security review: ' + (settings.securityReview ? 'enabled' : 'disabled') + '.',
+    'Documentation updates: ' + (settings.documentationUpdates ? 'enabled' : 'disabled') + '.',
+    'Terminal commands allowed: ' + (settings.allowTerminalCommands ? 'yes' : 'no') + '.',
+    'File modifications allowed: ' + (settings.allowFileModifications ? 'yes' : 'no') + '.',
+    'Package installation allowed: ' + (settings.allowPackageInstallation ? 'yes' : 'no') + '.',
+    'Direct project runtime network access allowed: ' + (settings.allowNetworkAccess ? 'yes' : 'no') + '. MAX Browser research tools remain permitted for documentation and web research.',
+    'Plan before edits: ' + (settings.planBeforeEdit ? 'yes' : 'no') + '.',
+    'Destructive operations ALWAYS require explicit user approval. Never bypass connector confirmation or execution-policy checks.',
+    settings.autonomyMode === 'supervised'
+      ? 'Supervised mode: ask before each meaningful file change or state-changing command.'
+      : settings.autonomyMode === 'autonomous'
+        ? 'Autonomous mode: complete permitted non-destructive work independently, but pause for destructive, external, production-impacting, or protected actions.'
+        : 'Balanced mode: execute routine permitted work independently and request approval for meaningful risk, destructive actions, package installation, external writes, or production-impacting operations.'
+  ].join('\\n');
 }
 
 function joinContext(...parts: Array<string | undefined>): string {
@@ -561,7 +597,8 @@ async function processToolCalls(
   modelProfile: GeminiModelProfile = 'general',
   model?: string,
   richBlocks: RichBlock[] = [],
-  onBlocks?: (blocks: RichBlock[]) => void
+  onBlocks?: (blocks: RichBlock[]) => void,
+  maxCodeSettings?: Parameters<typeof maxCodeSettingsGuidance>[0]
 ) {
   const functionResults: Array<{ name: string; callId: string; result: unknown }> = [];
 
@@ -574,6 +611,12 @@ async function processToolCalls(
     const tool = resolveGeminiTool(call.name);
     if (!tool) {
       functionResults.push({ name: call.name, callId: call.id, result: { success: false, error: 'TOOL_NOT_AVAILABLE' } });
+      continue;
+    }
+
+    if (modelProfile === 'code' && maxCodeSettings?.allowFileModifications === false && tool.name === 'github.create_pull_request') {
+      functionResults.push({ name: call.name, callId: call.id, result: { success: false, error: 'MAX_CODE_FILE_MODIFICATIONS_DISABLED', message: 'File modifications are disabled in MAX Code Control Center.' } });
+      onActivity?.({ kind: 'working', toolName: tool.name, label: 'Blocked · file modifications are disabled' });
       continue;
     }
 
@@ -623,7 +666,13 @@ async function processToolCalls(
     if (tool.name.startsWith('home.')) {
       onActivity?.({ kind: 'connecting_to_max_home', label: 'Connecting to MAX Home' });
     } else if (!isNotionTool) {
-      onActivity?.({ kind: 'working', label: filename ? 'Working · ' + filename : 'Working · ' + tool.name, ...(filename ? { filename } : {}) });
+      onActivity?.({
+        kind: 'working', label: filename ? 'Working · ' + filename : 'Working · ' + tool.name,
+        toolName: tool.name,
+        ...(filename ? { filename } : {}),
+        ...(tool.name === 'browser.search' && typeof call.args.query === 'string' ? { query: call.args.query.slice(0, 300) } : {}),
+        ...(tool.name === 'browser.open' && typeof call.args.url === 'string' ? { url: call.args.url.slice(0, 1000) } : {})
+      });
     }
 
     if (tool.requiresConfirmation) {
@@ -701,6 +750,25 @@ async function processToolCalls(
         confirmed: false
       }, call.args);
       executed.push(tool.name);
+      if (tool.name === 'browser.search' || tool.name === 'browser.open') {
+        const research = output && typeof output === 'object' ? output as Record<string, unknown> : {};
+        const citations = Array.isArray(research.citations)
+          ? research.citations.flatMap((citation) => {
+              if (!citation || typeof citation !== 'object') return [];
+              const item = citation as Record<string, unknown>;
+              if (typeof item.url !== 'string' || (!item.url.startsWith('http://') && !item.url.startsWith('https://'))) return [];
+              return [{ ...(typeof item.title === 'string' ? { title: item.title.slice(0, 240) } : {}), url: item.url.slice(0, 2000) }];
+            }).slice(0, 10)
+          : [];
+        onActivity?.({
+          kind: 'research',
+          toolName: tool.name,
+          label: tool.name === 'browser.search' ? 'Web search completed · ' + citations.length + ' sources' : 'Web page reviewed',
+          ...(typeof call.args.query === 'string' ? { query: call.args.query.slice(0, 300) } : {}),
+          ...(typeof research.url === 'string' ? { url: research.url.slice(0, 1000) } : {}),
+          ...(citations.length ? { sources: citations } : {})
+        });
+      }
       if (tool.name === 'zoom.meeting.create') {
         const meetingBlock = buildZoomMeetingBlock(output);
         if (meetingBlock) {
@@ -755,14 +823,14 @@ async function processToolCalls(
   return functionResults;
 }
 
-async function runToolLoop(user: UserContext, conversationId: string, turns: ChatTurn[], system: string, intent = 'general', modelProfile: GeminiModelProfile = 'general', onBlocks?: (blocks: RichBlock[]) => void) {
+async function runToolLoop(user: UserContext, conversationId: string, turns: ChatTurn[], system: string, intent = 'general', modelProfile: GeminiModelProfile = 'general', onBlocks?: (blocks: RichBlock[]) => void, thinkingLevel?: GeminiThinkingLevel, maxCodeSettings?: Parameters<typeof maxCodeSettingsGuidance>[0]) {
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
   const blocks: RichBlock[] = [];
   const executionBudget = createToolCallBudget(12);
-  let result = await generateGeminiResponseWithTools(turns, tools, system, undefined, modelProfile);
+  let result = await generateGeminiResponseWithTools(turns, tools, system, undefined, modelProfile, thinkingLevel);
   let interactionId = result.interactionId;
 
   if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
@@ -774,14 +842,14 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
       return { ...result, executed, confirmations, connections, interactionId, blocks };
     }
 
-    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, executionBudget, undefined, modelProfile, result.model, blocks, onBlocks);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, executionBudget, undefined, modelProfile, result.model, blocks, onBlocks, maxCodeSettings);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
         connections.push({ provider: value.provider, authorizationUrl: value.authorizationUrl });
       }
     }
-    result = await continueGeminiInteraction(interactionId, functionResults, tools, system, modelProfile, result.model);
+    result = await continueGeminiInteraction(interactionId, functionResults, tools, system, modelProfile, result.model, thinkingLevel);
     interactionId = result.interactionId;
     if (!interactionId) throw new Error('Gemini continuation did not return an interaction identifier');
   }
@@ -808,7 +876,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
   };
 }
 
-export async function orchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext?: string, options: { codingMode?: boolean; studentMode?: boolean; richBlocks?: boolean } = {}): Promise<OrchestrationResult> {
+export async function orchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext?: string, options: { codingMode?: boolean; studentMode?: boolean; richBlocks?: boolean; thinkingLevel?: GeminiThinkingLevel; maxCodeSettings?: Parameters<typeof maxCodeSettingsGuidance>[0] } = {}): Promise<OrchestrationResult> {
   if (!options.richBlocks) return runOrchestrate(user, conversationId, turns, latestContent, additionalSystemContext, options, false);
   const rich = await resolveRichBlocks(latestContent, undefined, user.timezone || 'UTC');
   if (rich.directText) return directRichResult(rich);
@@ -816,7 +884,7 @@ export async function orchestrate(user: UserContext, conversationId: string, tur
   return rich.blocks.length ? { ...result, blocks: rich.blocks } : result;
 }
 
-async function runOrchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext: string | undefined, options: { codingMode?: boolean; studentMode?: boolean }, structuredBlocks: boolean): Promise<OrchestrationResult> {
+async function runOrchestrate(user: UserContext, conversationId: string, turns: ChatTurn[], latestContent: string, additionalSystemContext: string | undefined, options: { codingMode?: boolean; studentMode?: boolean; thinkingLevel?: GeminiThinkingLevel; maxCodeSettings?: Parameters<typeof maxCodeSettingsGuidance>[0] }, structuredBlocks: boolean): Promise<OrchestrationResult> {
   const explicitConnectionProvider = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnectionProvider) {
     return createIntegrationConnectionResult(user, explicitConnectionProvider, 'connect');
@@ -846,8 +914,8 @@ async function runOrchestrate(user: UserContext, conversationId: string, turns: 
     'Use verified school context only when it is present. Never invent curriculum requirements, grades, teacher instructions or school records.',
     ...studentLearningGuidance
   ].join('\n') : '';
-  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\n\n');
-  const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile);
+  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, maxCodeSettingsGuidance(options.maxCodeSettings), studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\n\n');
+  const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile, undefined, options.thinkingLevel, options.maxCodeSettings);
   const responseText = structuredBlocks ? generated.text : await appendPublicImages(generated.text, latestContent);
   return {
     text: responseText,
@@ -1037,7 +1105,7 @@ export async function orchestrateStream(
   onText: (text: string) => void,
   onActivity?: (activity: ActivityUpdate) => void,
   additionalSystemContext?: string,
-  options: { codingMode?: boolean; studentMode?: boolean; onBlocks?: (blocks: RichBlock[]) => void } = {}
+  options: { codingMode?: boolean; studentMode?: boolean; onBlocks?: (blocks: RichBlock[]) => void; thinkingLevel?: GeminiThinkingLevel; maxCodeSettings?: Parameters<typeof maxCodeSettingsGuidance>[0] } = {}
 ): Promise<OrchestrationResult> {
   const explicitConnection = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnection) return runOrchestrateStream(user, conversationId, turns, latestContent, onText, onActivity, additionalSystemContext, options);
@@ -1074,7 +1142,7 @@ async function runOrchestrateStream(
   onText: (text: string) => void,
   onActivity?: (activity: ActivityUpdate) => void,
   additionalSystemContext?: string,
-  options: { codingMode?: boolean; studentMode?: boolean; onBlocks?: (blocks: RichBlock[]) => void } = {}
+  options: { codingMode?: boolean; studentMode?: boolean; onBlocks?: (blocks: RichBlock[]) => void; thinkingLevel?: GeminiThinkingLevel; maxCodeSettings?: Parameters<typeof maxCodeSettingsGuidance>[0] } = {}
 ): Promise<OrchestrationResult> {
   const explicitConnectionProvider = detectExplicitIntegrationConnect(latestContent);
   if (explicitConnectionProvider) {
@@ -1120,14 +1188,14 @@ async function runOrchestrateStream(
     'For homework or assessed work, guide the learner through the reasoning rather than simply supplying a submission-ready answer. Give hints first when appropriate, then explain the solution when the learner is ready.',
     'Use verified school context only when it is present. Never invent curriculum requirements, grades, teacher instructions or school records.'
   ].join('\n') : '';
-  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, studentInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\n\n');
+  const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, maxCodeSettingsGuidance(options.maxCodeSettings), studentInstructions, buildMentionRoutingContext(explicitTargets), intent === 'family' ? '[MAX HOME FAMILY MESSAGING]\nFor every request to tell, message, remind, notify, or ask a person in the user’s family, use ONLY MAX Home household data. First call home_family_members and resolve the recipient using the household member display name, username, and familyRelationship. Google Contacts are not a source for family identity and must not be consulted. If MAX Home is not linked, explain how to link it in MAX Auth Connected Apps; never ask the user to reconnect Google. If no household member matches, say the person is not in the linked MAX Home. If multiple members match, ask the user to choose. Before sending, show the exact recipient and message and obtain explicit confirmation. Send only through home_family_message.' : '', additionalSystemContext ?? ''].filter(Boolean).join('\n\n');
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
   const connections: Array<{ provider: string; authorizationUrl: string }> = [];
   const blocks: RichBlock[] = [];
   const executionBudget = createToolCallBudget(12);
-  let interaction = await streamGeminiResponseWithTools(turns, tools, system, onText, modelProfile);
+  let interaction = await streamGeminiResponseWithTools(turns, tools, system, onText, modelProfile, options.thinkingLevel);
   let interactionId = interaction.interactionId;
   let fullText = interaction.text;
 
@@ -1150,7 +1218,7 @@ async function runOrchestrateStream(
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
     const confirmationCountBefore = confirmations.length;
-    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model, blocks, options.onBlocks);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model, blocks, options.onBlocks, options.maxCodeSettings);
     const newlyPendingConfirmations = confirmations.slice(confirmationCountBefore);
     const awaitingOnlyConfirmation = interaction.functionCalls.length > 0
       && interaction.functionCalls.every((call) => resolveGeminiTool(call.name)?.requiresConfirmation === true)
@@ -1179,7 +1247,7 @@ async function runOrchestrateStream(
         connections.push({ provider: value.provider, authorizationUrl: value.authorizationUrl });
       }
     }
-    interaction = await streamGeminiInteraction(interactionId, functionResults, tools, system, onText, modelProfile, interaction.model);
+    interaction = await streamGeminiInteraction(interactionId, functionResults, tools, system, onText, modelProfile, interaction.model, options.thinkingLevel);
     interactionId = interaction.interactionId;
     fullText += interaction.text;
   }

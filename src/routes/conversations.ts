@@ -22,6 +22,7 @@ import { resolveModelProfile } from '../services/model-routing.service.js';
 import { observeConversationInterest } from '../services/interest-learning.service.js';
 import { normalizeAiConversationTitle } from '../services/conversation-title.service.js';
 import { isCodingIntent } from '../services/max-code-intent.service.js';
+import { resolveMaxCodeSettings } from '../services/max-code-preferences.service.js';
 
 const createConversationSchema = z.object({ title: z.string().trim().min(1).max(200).optional() });
 const updateConversationSchema = z.object({ title: z.string().trim().min(1).max(100), source: z.enum(['manual', 'auto']).optional().default('manual') });
@@ -953,7 +954,8 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
     const schoolContext = await resolveSchoolChatContext(req, input.schoolId);
     const modelProfile = await resolveModelProfile(user, input.schoolId ?? req.header('x-max-school-id'), codingMode);
     const studentMode = modelProfile === 'student';
-    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, assignmentContext, user.simulationContext || ''].filter(Boolean).join('\n\n'), { codingMode, studentMode, richBlocks: true });
+    const maxCodeSettings = codingMode ? await resolveMaxCodeSettings(user.id, conversation.id) : undefined;
+    const generated = await orchestrate(user, conversation.id, turns, input.content, [clientPlatformMetadata(req, religionContext), schoolContext, assignmentContext, user.simulationContext || ''].filter(Boolean).join('\n\n'), { codingMode, studentMode, richBlocks: true, ...(maxCodeSettings ? { thinkingLevel: maxCodeSettings.thinkingLevel, maxCodeSettings } : {}) });
     const assistantMessage = await prisma.message.create({
       data: {
         conversationId: conversation.id,
@@ -1135,6 +1137,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     const schoolContext = await resolveSchoolChatContext(req, input.schoolId);
     const modelProfile = await resolveModelProfile(user, input.schoolId ?? req.header('x-max-school-id'), codingMode);
     const studentMode = modelProfile === 'student';
+    const maxCodeSettings = codingMode ? await resolveMaxCodeSettings(user.id, conversation.id) : undefined;
 
     res.status(200);
     res.setHeader('content-type', 'text/event-stream');
@@ -1147,6 +1150,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
     };
     writeStreamEvent('response_started', {});
+    const activityWrites: Promise<unknown>[] = [];
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
     const generated = await orchestrateStream(
@@ -1158,6 +1162,61 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
         writeStreamEvent('text_delta', { text });
       },
       (activity) => {
+        if (codingMode) {
+          const item = activity as unknown as Record<string, unknown>;
+          const toolName = typeof item.toolName === 'string' ? item.toolName.slice(0, 120) : null;
+          const query = typeof item.query === 'string' ? item.query.slice(0, 2000) : null;
+          let url: string | null = null;
+          if (typeof item.url === 'string') {
+            try {
+              const parsedUrl = new URL(item.url);
+              if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+                parsedUrl.search = '';
+                parsedUrl.hash = '';
+                url = parsedUrl.toString().slice(0, 2000);
+              }
+            } catch { /* Ignore malformed activity URLs. */ }
+          }
+          const filename = typeof item.filename === 'string' ? item.filename.slice(0, 240) : null;
+          if (toolName || query || url || filename) {
+            activityWrites.push(prisma.maxCodeActivity.create({
+              data: {
+                userId: user.id,
+                conversationId: conversation.id,
+                kind: typeof item.kind === 'string' ? item.kind.slice(0, 64) : 'working',
+                label: (typeof item.label === 'string' ? item.label : toolName || 'MAX Code activity').slice(0, 240),
+                ...(toolName ? { toolName } : {}),
+                ...(query ? { query } : {}),
+                ...(url ? { url } : {})
+              }
+            }).catch(() => undefined));
+          }
+          if (Array.isArray(item.sources)) {
+            for (const source of item.sources.slice(0, 10)) {
+              if (!source || typeof source !== 'object') continue;
+              const citation = source as Record<string, unknown>;
+              const title = typeof citation.title === 'string' ? citation.title.slice(0, 240) : 'Web research source';
+              if (typeof citation.url !== 'string') continue;
+              try {
+                const parsedSourceUrl = new URL(citation.url);
+                if (parsedSourceUrl.protocol !== 'http:' && parsedSourceUrl.protocol !== 'https:') continue;
+                parsedSourceUrl.search = '';
+                parsedSourceUrl.hash = '';
+                activityWrites.push(prisma.maxCodeActivity.create({
+                  data: {
+                    userId: user.id,
+                    conversationId: conversation.id,
+                    kind: 'research_source',
+                    label: title,
+                    toolName: toolName || 'browser.search',
+                    ...(query ? { query } : {}),
+                    url: parsedSourceUrl.toString().slice(0, 2000)
+                  }
+                }).catch(() => undefined));
+              } catch { /* Ignore malformed research source URLs. */ }
+            }
+          }
+        }
         writeStreamEvent('activity', activity);
       },
       [
@@ -1168,9 +1227,12 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       {
         codingMode,
         studentMode,
+        ...(maxCodeSettings ? { thinkingLevel: maxCodeSettings.thinkingLevel, maxCodeSettings } : {}),
         onBlocks: (blocks) => { for (const block of blocks) writeStreamEvent('rich_block', block); }
       }
     );
+
+    await Promise.allSettled(activityWrites);
 
     const assistantMessage = await prisma.message.create({
       data: {

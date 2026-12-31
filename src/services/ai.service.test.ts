@@ -147,6 +147,29 @@ describe('MAX model profile routing', () => {
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-only-key' });
   });
 
+  it('sends the selected MAX Code thinking level to Gemini 3 models', async () => {
+    vi.stubEnv('GEMINI_TERTIARY_MODEL', 'gemini-3.8-flash');
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse(200, {
+      id: 'code-thinking-interaction',
+      output_text: 'A deeply reasoned coding response',
+      steps: []
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { generateGeminiResponseWithTools } = await import('./ai.service.js');
+    await generateGeminiResponseWithTools(
+      [{ role: 'user', content: 'Debug this race condition' }],
+      [],
+      'Code system instruction',
+      undefined,
+      'code',
+      'high'
+    );
+
+    const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(requestBody.generation_config).toEqual({ thinking_level: 'high' });
+  });
+
   it('falls back from the dedicated Student model to the primary model without losing the conversation input', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))

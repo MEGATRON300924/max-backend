@@ -69,6 +69,8 @@ model EcosystemUser {
   homeMemberships  HomeMember[]
 
   projectWorkspaces ProjectWorkspace[]
+  maxCodePreferences MaxCodePreference[]
+  maxCodeActivities MaxCodeActivity[]
   projectBuildJobs ProjectBuildJob[]
   projectGenerationJobs ProjectGenerationJob[]
   codeExecutionJobs CodeExecutionJob[]
@@ -97,6 +99,7 @@ model Conversation {
   pendingActions PendingAction[]
 
   projectWorkspaces ProjectWorkspace[]
+  maxCodeActivities MaxCodeActivity[]
 
   @@index([userId, updatedAt])
   @@index([userId, status, updatedAt])
@@ -788,6 +791,41 @@ enum ProjectBuildStatus {
 enum ProjectBuildFormat {
   APK
   AAB
+  @@schema("max_backend")
+}
+
+model MaxCodeActivity {
+  id             String        @id @default(uuid()) @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  kind           String        @db.VarChar(64)
+  label          String        @db.VarChar(240)
+  toolName       String?       @map("tool_name") @db.VarChar(120)
+  query          String?       @db.Text
+  url            String?       @db.Text
+  createdAt      DateTime      @default(now()) @map("created_at")
+  user           EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+  @@index([userId, createdAt])
+  @@map("max_code_activities")
+  @@schema("max_backend")
+}
+
+model MaxCodePreference {
+  id        String        @id @default(uuid()) @db.Uuid
+  userId    String        @map("user_id") @db.Uuid
+  scopeKey  String        @map("scope_key") @db.VarChar(100)
+  settings  Json          @default("{}") @db.JsonB
+  codeModeEnabled Boolean? @map("code_mode_enabled")
+  createdAt DateTime      @default(now()) @map("created_at")
+  updatedAt DateTime      @updatedAt @map("updated_at")
+  user      EcosystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scopeKey])
+  @@index([userId, updatedAt])
+  @@map("max_code_preferences")
   @@schema("max_backend")
 }
 
@@ -1964,6 +2002,8 @@ model ProjectGenerationJob {
   status              ProjectGenerationStatus @default(QUEUED)
   prompt              String                  @db.Text
   codingMode          Boolean                 @default(false) @map("coding_mode")
+  thinkingLevel       String                  @default("medium") @map("thinking_level") @db.VarChar(16)
+  executionSettings   Json?                   @map("execution_settings") @db.JsonB
   sourceSnapshot      Json                    @map("source_snapshot")
   progress            Int                     @default(0)
   stage               String                  @default("Queued") @db.VarChar(120)

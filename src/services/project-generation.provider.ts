@@ -77,11 +77,20 @@ export type GeminiRetryOptions = {
   random?: () => number;
 };
 
-const providers: ProviderConfig[] = [
-  { name: 'primary', apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL },
-  { name: 'secondary', apiKey: env.GEMINI_FALLBACK_API_KEY, model: env.GEMINI_FALLBACK_MODEL },
-  { name: 'tertiary', apiKey: env.GEMINI_TERTIARY_API_KEY, model: env.GEMINI_TERTIARY_MODEL }
-];
+export function createGeminiCodeProjectProviders(config: Pick<typeof env,
+  'GEMINI_TERTIARY_API_KEY' | 'GEMINI_TERTIARY_MODEL' |
+  'GEMINI_CODE_SECONDARY_API_KEY' | 'GEMINI_CODE_SECONDARY_MODEL' |
+  'GEMINI_CODE_TERTIARY_API_KEY' | 'GEMINI_CODE_TERTIARY_MODEL'
+>): ProviderConfig[] {
+  return [
+    { name: 'primary', apiKey: config.GEMINI_TERTIARY_API_KEY, model: config.GEMINI_TERTIARY_MODEL },
+    { name: 'secondary', apiKey: config.GEMINI_CODE_SECONDARY_API_KEY, model: config.GEMINI_CODE_SECONDARY_MODEL },
+    { name: 'tertiary', apiKey: config.GEMINI_CODE_TERTIARY_API_KEY, model: config.GEMINI_CODE_TERTIARY_MODEL }
+  ];
+}
+
+const codeProjectProviders = createGeminiCodeProjectProviders(env);
+
 
 const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const DEFAULT_TOTAL_TIMEOUT_MS = 90_000;
@@ -126,8 +135,9 @@ function extractGeneratedText(payload: any): string {
 export async function generateGeminiProjectContent(
   systemInstruction: string,
   prompt: string,
-  providerConfigs: ProviderConfig[] = providers,
-  retryOptions: GeminiRetryOptions = {}
+  providerConfigs: ProviderConfig[] = codeProjectProviders,
+  retryOptions: GeminiRetryOptions = {},
+  thinkingLevel: 'low' | 'medium' | 'high' = 'medium'
 ): Promise<GeminiProjectGenerationResult> {
   const configured = providerConfigs.filter(provider => Boolean(provider.apiKey));
   if (!configured.length) {
@@ -167,7 +177,10 @@ export async function generateGeminiProjectContent(
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: [{ role: 'user', parts: [{ text: prompt }] }],
-              generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 12000 }
+              generationConfig: {
+                responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 12000,
+                ...( /^gemini-[34]/i.test(provider.model) ? { thinkingConfig: { thinkingLevel } } : {} )
+              }
             })
           }
         );

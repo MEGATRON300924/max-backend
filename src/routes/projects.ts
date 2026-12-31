@@ -7,6 +7,7 @@ import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-usage.service.js';
+import { resolveMaxCodeSettings } from '../services/max-code-preferences.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -213,7 +214,7 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     }).parse(req.body);
     const user = await getUser(req);
     const projectId = projectIdSchema.parse(req.params.projectId);
-    await getWorkspaceForUser(projectId, user.id);
+    const workspace = await getWorkspaceForUser(projectId, user.id);
 
     const activeProjectJobs = await prisma.projectGenerationJob.count({
       where: { workspaceId: projectId, userId: user.id, status: { in: ['QUEUED', 'RUNNING'] } }
@@ -238,7 +239,20 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
       throw new ApiError(413, 'PROJECT_CONTEXT_TOO_LARGE', 'This project is too large to send as context in one generation request. Ask MAX to work on a smaller set of files.');
     }
 
-    if (input.codingMode) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
+    const maxCodeSettings = input.codingMode ? await resolveMaxCodeSettings(user.id, workspace.conversationId || undefined, projectId) : undefined;
+    if (input.codingMode && maxCodeSettings && !maxCodeSettings.allowFileModifications) {
+      throw new ApiError(403, 'MAX_CODE_FILE_MODIFICATIONS_DISABLED', 'File modifications are disabled in MAX Code Control Center. Enable them before asking MAX to change this project.');
+    }
+    if (input.codingMode) {
+      maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
+      if (workspace.conversationId) {
+        await prisma.maxCodePreference.upsert({
+          where: { userId_scopeKey: { userId: user.id, scopeKey: 'conversation:' + workspace.conversationId } },
+          create: { userId: user.id, scopeKey: 'conversation:' + workspace.conversationId, settings: {}, codeModeEnabled: true },
+          update: { codeModeEnabled: true }
+        });
+      }
+    }
     await touchWorkspace(projectId);
     const job = await prisma.projectGenerationJob.create({
       data: {
@@ -247,11 +261,13 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
         authSubject: user.authSubject,
         prompt: input.prompt,
         codingMode: input.codingMode,
+        thinkingLevel: maxCodeSettings?.thinkingLevel || 'medium',
+        ...(maxCodeSettings ? { executionSettings: maxCodeSettings } : {}),
         sourceSnapshot: existingFiles,
         usageIdempotencyKey: maxCodeReservation?.idempotencyKey || 'standard:' + crypto.randomUUID(),
         stage: 'Queued for background generation'
       },
-      select: { id: true, workspaceId: true, status: true, codingMode: true, progress: true, stage: true, createdAt: true }
+      select: { id: true, workspaceId: true, status: true, codingMode: true, thinkingLevel: true, progress: true, stage: true, createdAt: true }
     });
     res.status(202).json({ data: job, message: 'Your project task is running in the background.' });
   } catch (error) {
