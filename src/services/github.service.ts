@@ -7,6 +7,14 @@ const API = 'https://api.github.com';
 type GithubRepo = { full_name: string; name: string; owner: { login: string }; default_branch: string; private: boolean; html_url: string };
 type GithubFile = { type: string; path: string; size?: number; content?: string; encoding?: string; html_url?: string };
 
+export function classifyGithubAppAuthFailure(status: number, message: string, rateLimitRemaining?: string | null) {
+  if (status === 429 || rateLimitRemaining === '0' || /rate limit|secondary rate limit|abuse detection/i.test(message)) return 'GITHUB_RATE_LIMITED';
+  if (status === 401) return 'GITHUB_APP_CREDENTIALS_INVALID';
+  if (status === 404) return 'GITHUB_INSTALLATION_NOT_FOUND';
+  if (status === 403) return 'GITHUB_APP_FORBIDDEN';
+  return 'GITHUB_AUTH_FAILED';
+}
+
 function config() {
   if (!env.GITHUB_APP_ID || !env.GITHUB_APP_PRIVATE_KEY || !env.GITHUB_APP_INSTALLATION_ID) throw new ApiError(503, 'GITHUB_NOT_CONFIGURED', 'MAX GitHub access is not configured yet.');
   return { appId: env.GITHUB_APP_ID, privateKey: env.GITHUB_APP_PRIVATE_KEY.replace(/\\n/g, '\n'), installationId: env.GITHUB_APP_INSTALLATION_ID };
@@ -22,14 +30,28 @@ async function installationToken() {
   const jwt = await appJwt();
   const response = await fetch(`${API}/app/installations/${encodeURIComponent(installationId)}/access_tokens`, { method: 'POST', headers: { Authorization: `Bearer ${jwt}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' }, signal: AbortSignal.timeout(10000) });
   const data = await response.json().catch(() => ({})) as { token?: string; message?: string };
-  if (!response.ok || !data.token) throw new ApiError(502, 'GITHUB_AUTH_FAILED', data.message ?? 'Could not obtain a GitHub installation token.');
+  if (!response.ok || !data.token) {
+    const message = data.message ?? 'GitHub did not return an installation token.';
+    const requestId = response.headers.get('x-github-request-id');
+    const code = classifyGithubAppAuthFailure(response.status, message, response.headers.get('x-ratelimit-remaining'));
+    throw new ApiError(502, code, `${message} (GitHub HTTP ${response.status}${requestId ? `; request ID ${requestId}` : ''}).`);
+  }
   return data.token;
 }
 async function github<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = await installationToken();
   const response = await fetch(API + path, { ...init, headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'Content-Type': 'application/json', ...(init.headers ?? {}) }, signal: init.signal ?? AbortSignal.timeout(20000) });
   const data = await response.json().catch(() => ({})) as { message?: string };
-  if (!response.ok) throw new ApiError(response.status === 404 ? 404 : response.status === 403 ? 403 : 502, 'GITHUB_API_ERROR', data.message ?? `GitHub request failed (${response.status}).`);
+  if (!response.ok) {
+    const message = data.message ?? `GitHub request failed (${response.status}).`;
+    const remaining = response.headers.get('x-ratelimit-remaining');
+    const rateLimited = response.status === 429 || remaining === '0' || /rate limit|secondary rate limit|abuse detection/i.test(message);
+    if (rateLimited) throw new ApiError(429, 'GITHUB_RATE_LIMITED', 'GitHub rate limit reached. Wait for the reset window before retrying.');
+    if (response.status === 404) throw new ApiError(404, 'GITHUB_RESOURCE_NOT_FOUND', 'GitHub could not find this resource for the installed App. A 404 does not prove that the repository is empty; verify App installation access and the requested branch/path.');
+    if (response.status === 403) throw new ApiError(403, 'GITHUB_PERMISSION_DENIED', message);
+    if (response.status === 401) throw new ApiError(502, 'GITHUB_INSTALLATION_TOKEN_INVALID', 'GitHub rejected the installation token. Recheck the GitHub App installation and credentials.');
+    throw new ApiError(502, 'GITHUB_API_ERROR', message);
+  }
   return data as T;
 }
 function allowedMaxUser(authSubject?: string) {
@@ -56,7 +78,10 @@ export async function inspectGithubRepository(ownerInput: string, repoInput: str
   const repo = safePart(repoInput, 'repository');
   allowedOwner(owner);
   const prefix = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
-  const metadata = await github<{ full_name: string; description?: string | null; default_branch: string; private: boolean; html_url: string; language?: string | null; updated_at?: string }>(prefix);
+  const metadata = await github<{ full_name: string; description?: string | null; default_branch?: string | null; private: boolean; html_url: string; language?: string | null; updated_at?: string }>(prefix);
+  if (!metadata.default_branch) {
+    return { success: true, initialized: false, repository: metadata.full_name, description: metadata.description ?? '', defaultBranch: null, commitSha: null, private: metadata.private, language: metadata.language ?? null, updatedAt: metadata.updated_at ?? null, readme: '', files: [], fileCount: 0, truncated: false, url: metadata.html_url, inspectionNote: 'The repository metadata is accessible, but GitHub reports no default branch. It may not have an initial commit yet.' };
+  }
   const branch = await github<{ commit: { sha: string } }>(`${prefix}/branches/${encodeURIComponent(metadata.default_branch)}`);
   const tree = await github<{ tree: Array<{ path: string; type: string; size?: number }>; truncated?: boolean }>(`${prefix}/git/trees/${encodeURIComponent(branch.commit.sha)}?recursive=1`);
   const readmeEntry = tree.tree.find((entry) => entry.type === 'blob' && /^README(?:\\.[^/]*)?$/i.test(entry.path));
@@ -69,14 +94,17 @@ export async function inspectGithubRepository(ownerInput: string, repoInput: str
   }
   return {
     success: true,
+    initialized: true,
     repository: metadata.full_name,
     description: metadata.description ?? '',
     defaultBranch: metadata.default_branch,
+    commitSha: branch.commit.sha,
     private: metadata.private,
     language: metadata.language ?? null,
     updatedAt: metadata.updated_at ?? null,
     readme,
     files: tree.tree.filter((entry) => entry.type === 'blob').slice(0, 300).map((entry) => ({ path: entry.path, size: entry.size ?? null })),
+    fileCount: tree.tree.filter((entry) => entry.type === 'blob').length,
     truncated: Boolean(tree.truncated) || tree.tree.length > 300,
     url: metadata.html_url
   };
