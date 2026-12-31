@@ -357,7 +357,7 @@ export async function continueGeminiInteraction(
       type: 'function_result',
       name: item.name,
       call_id: item.callId,
-      result: [{ type: 'text', text: JSON.stringify(item.result) }]
+      result: item.result
     })),
     ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
     ...(functions.length ? { tools: functionTools(functions) } : {}),
@@ -548,7 +548,7 @@ export async function streamGeminiInteraction(
       type: 'function_result',
       name: item.name,
       call_id: item.callId,
-      result: [{ type: 'text', text: JSON.stringify(item.result) }]
+      result: item.result
     })),
     ...(systemInstruction ? { system_instruction: systemInstruction } : {}),
     ...(functions.length ? { tools: functionTools(functions) } : {}),
