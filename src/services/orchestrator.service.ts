@@ -159,7 +159,7 @@ function maxCodeSettingsGuidance(settings?: {
     'Terminal commands allowed: ' + (settings.allowTerminalCommands ? 'yes' : 'no') + '.',
     'File modifications allowed: ' + (settings.allowFileModifications ? 'yes' : 'no') + '.',
     'Package installation allowed: ' + (settings.allowPackageInstallation ? 'yes' : 'no') + '.',
-    'Network access allowed: ' + (settings.allowNetworkAccess ? 'yes' : 'no') + '.',
+    'Direct project runtime network access allowed: ' + (settings.allowNetworkAccess ? 'yes' : 'no') + '. MAX Browser research tools remain permitted for documentation and web research.',
     'Plan before edits: ' + (settings.planBeforeEdit ? 'yes' : 'no') + '.',
     'Destructive operations ALWAYS require explicit user approval. Never bypass connector confirmation or execution-policy checks.',
     settings.autonomyMode === 'supervised'
