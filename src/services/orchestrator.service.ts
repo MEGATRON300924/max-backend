@@ -273,9 +273,9 @@ function unavailableCapability(intent: string) {
 async function getContext(user: UserContext) {
   return prisma.memory.findMany({
     where: { userId: user.id, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] },
-    orderBy: { updatedAt: 'desc' },
+    orderBy: [{ isExplicit: 'desc' }, { importance: 'desc' }, { updatedAt: 'desc' }],
     take: 50,
-    select: { type: true, key: true, value: true }
+    select: { type: true, key: true, value: true, source: true, confidence: true, importance: true, isExplicit: true, expiresAt: true, updatedAt: true }
   });
 }
 
@@ -329,7 +329,7 @@ async function getSchoolLearningContext(user: UserContext): Promise<SchoolLearni
   }
 }
 
-function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; key: string; value: string }>, intent: string, personalization: Record<string, unknown> = {}, schoolContext: SchoolLearningContext[] = []) {
+function buildSystemPrompt(user: UserContext, memories: Array<{ type: string; key: string; value: string; source?: string | null; confidence?: number | null; importance?: number | null; isExplicit?: boolean; expiresAt?: Date | null; updatedAt?: Date }>, intent: string, personalization: Record<string, unknown> = {}, schoolContext: SchoolLearningContext[] = []) {
   const memoryText = memories.length
     ? memories.map((memory) => `- ${memory.type.toLowerCase()}: ${memory.key} = ${memory.value}`).join('\n')
     : '- No stored memories are available.';
