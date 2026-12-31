@@ -306,7 +306,7 @@ describe('MAX model profile routing', () => {
       'data: ' + JSON.stringify({ event_type: 'interaction.created', interaction: { id: 'continued-stream', status: 'in_progress' } }),
       'data: ' + JSON.stringify({ event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'Repository review complete.' } }),
       ''
-    ].join('\\n');
+    ].join('\n');
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Dedicated Code model unavailable' } }))
       .mockResolvedValueOnce(new Response(streamBody, { status: 200, headers: { 'content-type': 'text/event-stream' } }));
