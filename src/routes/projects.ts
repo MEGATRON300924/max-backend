@@ -239,8 +239,11 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
       throw new ApiError(413, 'PROJECT_CONTEXT_TOO_LARGE', 'This project is too large to send as context in one generation request. Ask MAX to work on a smaller set of files.');
     }
 
-    if (input.codingMode) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
     const maxCodeSettings = input.codingMode ? await resolveMaxCodeSettings(user.id, workspace.conversationId || undefined, projectId) : undefined;
+    if (input.codingMode && maxCodeSettings && !maxCodeSettings.allowFileModifications) {
+      throw new ApiError(403, 'MAX_CODE_FILE_MODIFICATIONS_DISABLED', 'File modifications are disabled in MAX Code Control Center. Enable them before asking MAX to change this project.');
+    }
+    if (input.codingMode) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
     await touchWorkspace(projectId);
     const job = await prisma.projectGenerationJob.create({
       data: {
@@ -250,6 +253,7 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
         prompt: input.prompt,
         codingMode: input.codingMode,
         thinkingLevel: maxCodeSettings?.thinkingLevel || 'medium',
+        ...(maxCodeSettings ? { executionSettings: maxCodeSettings } : {}),
         sourceSnapshot: existingFiles,
         usageIdempotencyKey: maxCodeReservation?.idempotencyKey || 'standard:' + crypto.randomUUID(),
         stage: 'Queued for background generation'
