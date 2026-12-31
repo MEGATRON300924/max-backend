@@ -55,7 +55,7 @@ function systemInstruction(codingMode: boolean, executionSettings?: unknown) {
     'File modifications allowed: ' + (settings.allowFileModifications === true ? 'yes' : 'no') + '.',
     'Terminal commands allowed: ' + (settings.allowTerminalCommands === true ? 'yes' : 'no') + '.',
     'Package installation allowed: ' + (settings.allowPackageInstallation === true ? 'yes' : 'no') + '.',
-    'Network access allowed: ' + (settings.allowNetworkAccess === true ? 'yes' : 'no') + '.',
+    'Direct project runtime network access allowed: ' + (settings.allowNetworkAccess === true ? 'yes' : 'no') + '. MAX Browser research remains a separate permitted research capability.',
     'Plan before edits: ' + (settings.planBeforeEdit === false ? 'no' : 'yes') + '.',
     'The user request authorizes only the changes explicitly requested. Never claim that terminal commands, tests, installs, or network actions were executed by this file-generation worker.'
   ] : [];
