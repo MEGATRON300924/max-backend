@@ -7,6 +7,7 @@ import { ApiError } from '../middleware/errors.js';
 import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-usage.service.js';
+import { resolveMaxCodeSettings } from '../services/max-code-preferences.service.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -239,6 +240,7 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     }
 
     if (input.codingMode) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
+    const maxCodeSettings = input.codingMode ? await resolveMaxCodeSettings(user.id, undefined, projectId) : undefined;
     await touchWorkspace(projectId);
     const job = await prisma.projectGenerationJob.create({
       data: {
@@ -247,11 +249,12 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
         authSubject: user.authSubject,
         prompt: input.prompt,
         codingMode: input.codingMode,
+        thinkingLevel: maxCodeSettings?.thinkingLevel || 'medium',
         sourceSnapshot: existingFiles,
         usageIdempotencyKey: maxCodeReservation?.idempotencyKey || 'standard:' + crypto.randomUUID(),
         stage: 'Queued for background generation'
       },
-      select: { id: true, workspaceId: true, status: true, codingMode: true, progress: true, stage: true, createdAt: true }
+      select: { id: true, workspaceId: true, status: true, codingMode: true, thinkingLevel: true, progress: true, stage: true, createdAt: true }
     });
     res.status(202).json({ data: job, message: 'Your project task is running in the background.' });
   } catch (error) {
