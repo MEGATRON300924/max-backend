@@ -597,7 +597,8 @@ async function processToolCalls(
   modelProfile: GeminiModelProfile = 'general',
   model?: string,
   richBlocks: RichBlock[] = [],
-  onBlocks?: (blocks: RichBlock[]) => void
+  onBlocks?: (blocks: RichBlock[]) => void,
+  maxCodeSettings?: Parameters<typeof maxCodeSettingsGuidance>[0]
 ) {
   const functionResults: Array<{ name: string; callId: string; result: unknown }> = [];
 
@@ -610,6 +611,12 @@ async function processToolCalls(
     const tool = resolveGeminiTool(call.name);
     if (!tool) {
       functionResults.push({ name: call.name, callId: call.id, result: { success: false, error: 'TOOL_NOT_AVAILABLE' } });
+      continue;
+    }
+
+    if (modelProfile === 'code' && maxCodeSettings?.allowFileModifications === false && tool.name === 'github.create_pull_request') {
+      functionResults.push({ name: call.name, callId: call.id, result: { success: false, error: 'MAX_CODE_FILE_MODIFICATIONS_DISABLED', message: 'File modifications are disabled in MAX Code Control Center.' } });
+      onActivity?.({ kind: 'working', toolName: tool.name, label: 'Blocked · file modifications are disabled' });
       continue;
     }
 
@@ -816,7 +823,7 @@ async function processToolCalls(
   return functionResults;
 }
 
-async function runToolLoop(user: UserContext, conversationId: string, turns: ChatTurn[], system: string, intent = 'general', modelProfile: GeminiModelProfile = 'general', onBlocks?: (blocks: RichBlock[]) => void, thinkingLevel?: GeminiThinkingLevel) {
+async function runToolLoop(user: UserContext, conversationId: string, turns: ChatTurn[], system: string, intent = 'general', modelProfile: GeminiModelProfile = 'general', onBlocks?: (blocks: RichBlock[]) => void, thinkingLevel?: GeminiThinkingLevel, maxCodeSettings?: Parameters<typeof maxCodeSettingsGuidance>[0]) {
   const tools = getGeminiTools(intent);
   const executed: string[] = [];
   const confirmations: Confirmation[] = [];
@@ -835,7 +842,7 @@ async function runToolLoop(user: UserContext, conversationId: string, turns: Cha
       return { ...result, executed, confirmations, connections, interactionId, blocks };
     }
 
-    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, executionBudget, undefined, modelProfile, result.model, blocks, onBlocks);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, result.functionCalls, executed, confirmations, executionBudget, undefined, modelProfile, result.model, blocks, onBlocks, maxCodeSettings);
     for (const item of functionResults) {
       const value = item.result as Record<string, unknown> | null;
       if (value && value.connectionRequired === true && typeof value.provider === 'string' && typeof value.authorizationUrl === 'string') {
@@ -908,7 +915,7 @@ async function runOrchestrate(user: UserContext, conversationId: string, turns: 
     ...studentLearningGuidance
   ].join('\n') : '';
   const system = [buildSystemPrompt(user, memories, intent, personalization, schoolContext), healthSafetyInstructions, maxCodeInstructions, maxCodeSettingsGuidance(options.maxCodeSettings), studentInstructions, familyRouting, additionalSystemContext ?? ''].filter(Boolean).join('\n\n');
-  const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile, undefined, options.thinkingLevel);
+  const generated = await runToolLoop(user, conversationId, turns, system, intent, modelProfile, undefined, options.thinkingLevel, options.maxCodeSettings);
   const responseText = structuredBlocks ? generated.text : await appendPublicImages(generated.text, latestContent);
   return {
     text: responseText,
@@ -1211,7 +1218,7 @@ async function runOrchestrateStream(
 
     if (!interactionId) throw new Error('Gemini did not return an interaction identifier');
     const confirmationCountBefore = confirmations.length;
-    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model, blocks, options.onBlocks);
+    const functionResults = await processToolCalls(user, conversationId, interactionId, interaction.functionCalls, executed, confirmations, executionBudget, onActivity, modelProfile, interaction.model, blocks, options.onBlocks, options.maxCodeSettings);
     const newlyPendingConfirmations = confirmations.slice(confirmationCountBefore);
     const awaitingOnlyConfirmation = interaction.functionCalls.length > 0
       && interaction.functionCalls.every((call) => resolveGeminiTool(call.name)?.requiresConfirmation === true)
