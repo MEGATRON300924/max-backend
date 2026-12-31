@@ -1980,6 +1980,7 @@ model ProjectGenerationJob {
   status              ProjectGenerationStatus @default(QUEUED)
   prompt              String                  @db.Text
   codingMode          Boolean                 @default(false) @map("coding_mode")
+  thinkingLevel       String                  @default("medium") @map("thinking_level") @db.VarChar(16)
   sourceSnapshot      Json                    @map("source_snapshot")
   progress            Int                     @default(0)
   stage               String                  @default("Queued") @db.VarChar(120)
