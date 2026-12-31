@@ -91,7 +91,6 @@ export function createGeminiCodeProjectProviders(config: Pick<typeof env,
 
 const codeProjectProviders = createGeminiCodeProjectProviders(env);
 
-const providers: ProviderConfig[] = codeProjectProviders;
 
 const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
 const DEFAULT_TOTAL_TIMEOUT_MS = 90_000;
