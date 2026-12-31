@@ -106,8 +106,15 @@ memoriesRouter.put('/', async (req: AuthenticatedRequest, res, next) => {
 
     const input = memorySchema.parse(req.body);
     const user = await resolveEcosystemUser(req.auth!);
+    const memoryKey = { userId_type_key: { userId: user.id, type: input.type, key: input.key } };
+    // A tentative or unspecified write must never overwrite a fact the user explicitly stated.
+    const existing = await prisma.memory.findUnique({ where: memoryKey });
+    if (existing?.isExplicit && input.isExplicit !== true) {
+      res.json({ data: existing });
+      return;
+    }
     const memory = await prisma.memory.upsert({
-      where: { userId_type_key: { userId: user.id, type: input.type, key: input.key } },
+      where: memoryKey,
       create: { userId: user.id, ...input },
       update: {
         value: input.value,
