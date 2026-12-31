@@ -127,7 +127,8 @@ export async function generateGeminiProjectContent(
   systemInstruction: string,
   prompt: string,
   providerConfigs: ProviderConfig[] = providers,
-  retryOptions: GeminiRetryOptions = {}
+  retryOptions: GeminiRetryOptions = {},
+  thinkingLevel: 'low' | 'medium' | 'high' = 'medium'
 ): Promise<GeminiProjectGenerationResult> {
   const configured = providerConfigs.filter(provider => Boolean(provider.apiKey));
   if (!configured.length) {
@@ -167,7 +168,10 @@ export async function generateGeminiProjectContent(
             body: JSON.stringify({
               systemInstruction: { parts: [{ text: systemInstruction }] },
               contents: [{ role: 'user', parts: [{ text: prompt }] }],
-              generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 12000 }
+              generationConfig: {
+                responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 12000,
+                ...( /^gemini-[34]/i.test(provider.model) ? { thinkingConfig: { thinkingLevel } } : {} )
+              }
             })
           }
         );
