@@ -75,7 +75,27 @@ export function extractDocumentText(filename: string, mimeType: string, content:
   const ext = filename.toLowerCase().split('.').pop() || '';
   let format = ext, segments: Segment[] = [];
   if (ext === 'pdf' || mimeType === 'application/pdf') throw new ApiError(415, 'DOCUMENT_REQUIRES_MULTIMODAL', 'PDF requires multimodal analysis.');
-  if (ext === 'docx' || mimeType.includes('wordprocessingml.document')) {
+  if (ext === 'zip' || mimeType === 'application/zip' || mimeType === 'application/x-zip-compressed') {
+    const archive = zipEntries(content);
+    const readableExtensions = new Set([
+      'txt','md','csv','tsv','json','html','htm','xml','log','js','mjs','cjs','css','scss','yaml','yml',
+      'py','ipynb','sql','sh','bat','ps1','java','kt','swift','go','rs','c','h','cpp','hpp','cs','php','rb','dart','r','tex',
+      'docx','xlsx','pptx'
+    ]);
+    for (const [entryName, entryContent] of archive) {
+      const entryExt = entryName.toLowerCase().split('.').pop() || '';
+      if (!readableExtensions.has(entryExt)) continue;
+      try {
+        const extracted = extractDocumentText(entryName, 'application/octet-stream', entryContent);
+        if (extracted.segments.length) segments.push(...extracted.segments);
+        else if (extracted.text.trim()) segments.push({ source: entryName, text: extracted.text });
+      } catch {
+        segments.push({ source: entryName, text: '[MAX could not extract this file. It may be corrupt or use an unsupported document feature.]' });
+      }
+    }
+    if (!segments.length) throw new ApiError(415, 'DOCUMENT_ARCHIVE_NO_READABLE_FILES', 'This ZIP archive contains no supported text or Office documents. MAX can read source code, text, CSV, JSON, DOCX, XLSX and PPTX files inside ZIP archives.');
+    format = 'zip';
+  } else if (ext === 'docx' || mimeType.includes('wordprocessingml.document')) {
     if (content.subarray(0, 2).toString() !== 'PK') throw new ApiError(415, 'DOCUMENT_DOCX_INVALID', 'Invalid DOCX signature.');
     const xml = zipEntries(content).get('word/document.xml')?.toString('utf8');
     if (!xml) throw new ApiError(415, 'DOCUMENT_DOCX_INVALID', 'DOCX document body is missing.');
