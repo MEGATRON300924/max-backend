@@ -81,7 +81,7 @@ async function processJob(jobId: string) {
         : 'CURRENT PROJECT FILES: none. This is the first file-generation request for this project.'
     ].join('\\n\\n');
 
-    const generation = await generateGeminiProjectContent(systemInstruction(job.codingMode), prompt);
+    const generation = await generateGeminiProjectContent(systemInstruction(job.codingMode), prompt, undefined, {}, job.thinkingLevel === 'low' || job.thinkingLevel === 'high' ? job.thinkingLevel : 'medium');
     let parsed: unknown;
     try { parsed = JSON.parse(generation.text); }
     catch { throw Object.assign(new Error('MAX returned an invalid project-file response. Please retry.'), { code: 'PROJECT_GENERATION_INVALID' }); }
