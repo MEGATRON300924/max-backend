@@ -1165,7 +1165,17 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
           const item = activity as unknown as Record<string, unknown>;
           const toolName = typeof item.toolName === 'string' ? item.toolName.slice(0, 120) : null;
           const query = typeof item.query === 'string' ? item.query.slice(0, 2000) : null;
-          const url = typeof item.url === 'string' && /^https?:\/\//i.test(item.url) ? item.url.slice(0, 2000) : null;
+          let url: string | null = null;
+          if (typeof item.url === 'string') {
+            try {
+              const parsedUrl = new URL(item.url);
+              if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+                parsedUrl.search = '';
+                parsedUrl.hash = '';
+                url = parsedUrl.toString().slice(0, 2000);
+              }
+            } catch { /* Ignore malformed activity URLs. */ }
+          }
           const filename = typeof item.filename === 'string' ? item.filename.slice(0, 240) : null;
           if (toolName || query || url || filename) {
             void prisma.maxCodeActivity.create({
