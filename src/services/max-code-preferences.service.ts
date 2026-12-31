@@ -29,7 +29,7 @@ export const DEFAULT_MAX_CODE_SETTINGS: MaxCodeSettings = {
   selfCorrection: true,
   securityReview: true,
   documentationUpdates: false,
-  allowTerminalCommands: true,
+  allowTerminalCommands: false,
   allowFileModifications: true,
   allowPackageInstallation: false,
   allowNetworkAccess: false,
