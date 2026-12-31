@@ -411,4 +411,36 @@ describe('MAX model profile routing', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-secondary-key' });
   });
+
+  it('keeps MAX Code out of the Student fallback and continues through shared General credentials', async () => {
+    vi.stubEnv('GEMINI_CODE_SECONDARY_API_KEY', '');
+    vi.stubEnv('GEMINI_CODE_SECONDARY_MODEL', '');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_API_KEY', '');
+    vi.stubEnv('GEMINI_CODE_TERTIARY_MODEL', '');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(503, { error: { message: 'Dedicated Code model unavailable' } }))
+      .mockResolvedValueOnce(jsonResponse(429, { error: { message: 'RESOURCE_EXHAUSTED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, {
+        id: 'code-general-secondary',
+        output_text: 'Recovered MAX Code response.',
+        steps: []
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { generateGeminiResponseWithTools } = await import('./ai.service.js');
+    const result = await generateGeminiResponseWithTools(
+      [{ role: 'user', content: 'Inspect and improve the Taskflow application.' }],
+      [],
+      'MAX Code instructions',
+      undefined,
+      'code'
+    );
+
+    expect(result.model).toBe('general-secondary-model');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'code-only-key' });
+    expect(fetchMock.mock.calls[1]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'general-primary-key' });
+    expect(fetchMock.mock.calls[2]?.[1]?.headers).toMatchObject({ 'x-goog-api-key': 'general-backup-key' });
+    expect(fetchMock.mock.calls.some(call => call[1]?.headers?.['x-goog-api-key'] === 'student-only-key')).toBe(false);
+  });
 });
