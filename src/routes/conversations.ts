@@ -1150,6 +1150,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       res.write(`event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`);
     };
     writeStreamEvent('response_started', {});
+    const activityWrites: Promise<unknown>[] = [];
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
     const generated = await orchestrateStream(
@@ -1178,7 +1179,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
           }
           const filename = typeof item.filename === 'string' ? item.filename.slice(0, 240) : null;
           if (toolName || query || url || filename) {
-            void prisma.maxCodeActivity.create({
+            activityWrites.push(prisma.maxCodeActivity.create({
               data: {
                 userId: user.id,
                 conversationId: conversation.id,
@@ -1188,7 +1189,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
                 ...(query ? { query } : {}),
                 ...(url ? { url } : {})
               }
-            }).catch(() => undefined);
+            }).catch(() => undefined));
           }
         }
         writeStreamEvent('activity', activity);
@@ -1205,6 +1206,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
         onBlocks: (blocks) => { for (const block of blocks) writeStreamEvent('rich_block', block); }
       }
     );
+
+    await Promise.allSettled(activityWrites);
 
     const assistantMessage = await prisma.message.create({
       data: {
