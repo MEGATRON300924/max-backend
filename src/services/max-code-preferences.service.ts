@@ -59,7 +59,12 @@ function normalizeSettings(value: unknown): MaxCodeSettings {
 }
 
 export async function resolveMaxCodeSettings(userId: string, conversationId?: string, projectId?: string): Promise<MaxCodeSettings> {
-  const keys = [...(projectId ? ['project:' + projectId] : []), ...(conversationId ? ['conversation:' + conversationId] : []), 'default'];
+  let effectiveProjectId = projectId;
+  if (!effectiveProjectId && conversationId) {
+    const workspace = await prisma.projectWorkspace.findFirst({ where: { userId, conversationId }, select: { id: true } });
+    effectiveProjectId = workspace?.id;
+  }
+  const keys = [...(effectiveProjectId ? ['project:' + effectiveProjectId] : []), ...(conversationId ? ['conversation:' + conversationId] : []), 'default'];
   const rows = await prisma.maxCodePreference.findMany({
     where: { userId, scopeKey: { in: keys } },
     select: { scopeKey: true, settings: true }
