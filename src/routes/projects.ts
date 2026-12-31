@@ -214,7 +214,7 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     }).parse(req.body);
     const user = await getUser(req);
     const projectId = projectIdSchema.parse(req.params.projectId);
-    await getWorkspaceForUser(projectId, user.id);
+    const workspace = await getWorkspaceForUser(projectId, user.id);
 
     const activeProjectJobs = await prisma.projectGenerationJob.count({
       where: { workspaceId: projectId, userId: user.id, status: { in: ['QUEUED', 'RUNNING'] } }
@@ -240,7 +240,7 @@ router.post('/:projectId/generate', async (req: AuthenticatedRequest, res, next)
     }
 
     if (input.codingMode) maxCodeReservation = await reserveMaxCodeUsage(user.authSubject);
-    const maxCodeSettings = input.codingMode ? await resolveMaxCodeSettings(user.id, undefined, projectId) : undefined;
+    const maxCodeSettings = input.codingMode ? await resolveMaxCodeSettings(user.id, workspace.conversationId || undefined, projectId) : undefined;
     await touchWorkspace(projectId);
     const job = await prisma.projectGenerationJob.create({
       data: {
