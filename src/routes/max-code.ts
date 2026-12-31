@@ -73,6 +73,48 @@ maxCodeRouter.get('/preferences', async (req: AuthenticatedRequest, res, next) =
   } catch (error) { next(error); }
 });
 
+maxCodeRouter.get('/mode', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = await resolveEcosystemUser(req.auth!);
+    const query = z.object({ conversationId: z.string().uuid() }).parse(req.query);
+    const conversation = await prisma.conversation.findFirst({ where: { id: query.conversationId, userId: user.id }, select: { id: true } });
+    if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'This conversation is unavailable.');
+    const saved = await prisma.maxCodePreference.findUnique({
+      where: { userId_scopeKey: { userId: user.id, scopeKey: 'conversation:' + conversation.id } },
+      select: { settings: true }
+    });
+    const settings = saved?.settings && typeof saved.settings === 'object' && !Array.isArray(saved.settings)
+      ? saved.settings as Record<string, unknown>
+      : {};
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { configured: typeof settings.codeModeEnabled === 'boolean', enabled: settings.codeModeEnabled === true } });
+  } catch (error) { next(error); }
+});
+
+maxCodeRouter.put('/mode', async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = await resolveEcosystemUser(req.auth!);
+    const input = z.object({ conversationId: z.string().uuid(), enabled: z.boolean() }).parse(req.body);
+    const conversation = await prisma.conversation.findFirst({ where: { id: input.conversationId, userId: user.id }, select: { id: true } });
+    if (!conversation) throw new ApiError(404, 'CONVERSATION_NOT_FOUND', 'This conversation is unavailable.');
+    const scopeKey = 'conversation:' + conversation.id;
+    const existing = await prisma.maxCodePreference.findUnique({
+      where: { userId_scopeKey: { userId: user.id, scopeKey } },
+      select: { settings: true }
+    });
+    const current = existing?.settings && typeof existing.settings === 'object' && !Array.isArray(existing.settings)
+      ? existing.settings as Record<string, unknown>
+      : {};
+    await prisma.maxCodePreference.upsert({
+      where: { userId_scopeKey: { userId: user.id, scopeKey } },
+      create: { userId: user.id, scopeKey, settings: { codeModeEnabled: input.enabled } },
+      update: { settings: { ...current, codeModeEnabled: input.enabled } }
+    });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ data: { configured: true, enabled: input.enabled } });
+  } catch (error) { next(error); }
+});
+
 maxCodeRouter.get('/activity', async (req: AuthenticatedRequest, res, next) => {
   try {
     const user = await resolveEcosystemUser(req.auth!);
