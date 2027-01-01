@@ -633,10 +633,12 @@ const recordMessagesSchema = z.object({
   messages: z.array(z.object({
     id: z.string().trim().min(1).max(128).optional(),
     role: z.enum(['user', 'assistant']),
-    content: z.string().trim().min(1).max(20000),
+    content: z.string().trim().max(20000).optional().default(''),
     provider: z.string().trim().max(80).optional(),
     attachmentIds: z.array(z.string().uuid()).max(5).optional(),
     metadata: z.record(z.unknown()).optional()
+  }).refine(message => Boolean(message.content.trim() || message.attachmentIds?.length || (message.metadata && Object.keys(message.metadata).length)), {
+    message: 'A message, attachment or saved card is required.'
   })).min(1).max(20)
 });
 
