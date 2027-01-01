@@ -852,6 +852,14 @@ conversationsRouter.post('/:id/messages/record', async (req: AuthenticatedReques
             where: { conversationId: conversation.id, metadata: { path: ['clientMessageId'], equals: message.id } },
             include: { attachments: true }
           });
+          // Streaming messages already have server UUIDs; update those records directly
+          // instead of inserting a duplicate when a client-side card changes later.
+          if (!savedMessage && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(message.id)) {
+            savedMessage = await tx.message.findFirst({
+              where: { id: message.id, conversationId: conversation.id },
+              include: { attachments: true }
+            });
+          }
         }
         if (!savedMessage) {
           savedMessage = await tx.message.create({
