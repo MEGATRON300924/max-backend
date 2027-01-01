@@ -2008,6 +2008,8 @@ model ProjectGenerationJob {
   progress            Int                     @default(0)
   stage               String                  @default("Queued") @db.VarChar(120)
   summary             String?                 @db.VarChar(1200)
+  qualityScore        Int?                    @map("quality_score")
+  qualityReport       Json?                   @map("quality_report") @db.JsonB
   errorCode           String?                 @map("error_code") @db.VarChar(80)
   errorMessage        String?                 @map("error_message") @db.VarChar(500)
   usageIdempotencyKey String                  @map("usage_idempotency_key") @db.VarChar(160)

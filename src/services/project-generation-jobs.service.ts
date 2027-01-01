@@ -4,6 +4,7 @@ import { logger } from '../config/logger.js';
 import { generateGeminiProjectContent, GeminiProjectGenerationError } from './project-generation.provider.js';
 import { releaseMaxCodeUsage } from './max-code-usage.service.js';
 import { z } from 'zod';
+import { addRuntimeVerificationReason, evaluateProjectQuality, type ProjectQualityReport } from './project-quality-gate.service.js';
 
 const POLL_INTERVAL_MS = 1500;
 const JOB_LEASE_MS = 180_000;
@@ -76,6 +77,43 @@ function systemInstruction(codingMode: boolean, executionSettings?: unknown) {
   ].join(' ');
 }
 
+const generatedProjectResponseSchema = z.object({
+  summary: z.string().max(1200).optional().default('Project files updated.'),
+  files: z.array(z.object({ path: z.string().min(1).max(240), content: z.string().max(MAX_FILE_BYTES) })).min(1).max(30)
+});
+
+function prepareUpdates(files: Array<{ path: string; content: string }>, source: SourceFile[]) {
+  const updates = new Map<string, GeneratedFile>();
+  for (const file of files) {
+    const normalized = normalizePath(file.path);
+    if (updates.has(normalized)) throw Object.assign(new Error('MAX returned a duplicate project file path.'), { code: 'PROJECT_GENERATION_DUPLICATE_PATH' });
+    const sizeBytes = Buffer.byteLength(file.content, 'utf8');
+    if (sizeBytes > MAX_FILE_BYTES) throw Object.assign(new Error('A generated file exceeded the project file size limit.'), { code: 'PROJECT_FILE_TOO_LARGE' });
+    updates.set(normalized, { path: normalized, content: file.content, sizeBytes, mimeType: mimeType(normalized) });
+  }
+  const current = new Map(source.map(file => [file.path, file]));
+  let totalBytes = source.reduce((sum, file) => sum + file.sizeBytes, 0);
+  let fileCount = source.length;
+  for (const file of updates.values()) {
+    const previous = current.get(file.path);
+    totalBytes += file.sizeBytes - (previous?.sizeBytes || 0);
+    if (!previous) fileCount += 1;
+  }
+  if (fileCount > MAX_FILES) throw Object.assign(new Error('A project can contain up to 100 files.'), { code: 'PROJECT_FILE_LIMIT' });
+  if (totalBytes > MAX_PROJECT_BYTES) throw Object.assign(new Error('A project can contain up to 5 MB of source files.'), { code: 'PROJECT_SIZE_LIMIT' });
+  return updates;
+}
+
+function combineProjectFiles(source: SourceFile[], updates: Map<string, GeneratedFile>) {
+  const combined = new Map(source.map(file => [file.path, { path: file.path, content: file.content }]));
+  for (const file of updates.values()) combined.set(file.path, { path: file.path, content: file.content });
+  return [...combined.values()];
+}
+
+function settingsRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
 async function processJob(jobId: string) {
   const now = new Date();
   const leaseExpiresAt = new Date(now.getTime() + JOB_LEASE_MS);
@@ -88,6 +126,15 @@ async function processJob(jobId: string) {
 
   const job = await prisma.projectGenerationJob.findFirst({ where: { id: jobId, workerId: WORKER_ID, leaseToken, status: 'RUNNING' } });
   if (!job) return;
+  const heartbeat = setInterval(() => {
+    void prisma.projectGenerationJob.updateMany({
+      where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING' },
+      data: { leaseExpiresAt: new Date(Date.now() + JOB_LEASE_MS) }
+    }).then(result => {
+      if (result.count !== 1) logger.warn({ event: 'project.generation.lease_heartbeat_lost', jobId: job.id }, 'Project generation worker lost its lease');
+    }).catch(error => logger.warn({ event: 'project.generation.lease_heartbeat_failed', jobId: job.id, errorType: error instanceof Error ? error.name : typeof error }, 'Project generation lease heartbeat failed'));
+  }, 30_000);
+  heartbeat.unref();
   try {
     const source = Array.isArray(job.sourceSnapshot) ? job.sourceSnapshot as unknown as SourceFile[] : [];
     const existingContext = source.map(file =>
@@ -106,33 +153,68 @@ async function processJob(jobId: string) {
     try { parsed = JSON.parse(generation.text); }
     catch { throw Object.assign(new Error('MAX returned an invalid project-file response. Please retry.'), { code: 'PROJECT_GENERATION_INVALID' }); }
 
-    const result = z.object({
-      summary: z.string().max(1200).optional().default('Project files updated.'),
-      files: z.array(z.object({
-        path: z.string().min(1).max(240),
-        content: z.string().max(MAX_FILE_BYTES)
-      })).min(1).max(30)
-    }).parse(parsed);
-
-    const updates = new Map<string, GeneratedFile>();
-    for (const file of result.files) {
-      const path = normalizePath(file.path);
-      if (updates.has(path)) throw Object.assign(new Error('MAX returned a duplicate project file path.'), { code: 'PROJECT_GENERATION_DUPLICATE_PATH' });
-      const sizeBytes = Buffer.byteLength(file.content, 'utf8');
-      if (sizeBytes > MAX_FILE_BYTES) throw Object.assign(new Error('A generated file exceeded the project file size limit.'), { code: 'PROJECT_FILE_TOO_LARGE' });
-      updates.set(path, { path, content: file.content, sizeBytes, mimeType: mimeType(path) });
+    let result = generatedProjectResponseSchema.parse(parsed);
+    let updates = prepareUpdates(result.files, source);
+    const settings = settingsRecord(job.executionSettings);
+    let qualityReport = addRuntimeVerificationReason(
+      evaluateProjectQuality(combineProjectFiles(source, updates), [...updates.keys()]),
+      settings,
+      false
+    );
+    const qualityFailures = () => qualityReport.checks.filter(item => item.status === 'FAIL');
+    qualityReport.selfCorrection.enabled = job.codingMode && settings.selfCorrection === true;
+    if (qualityFailures().length && qualityReport.selfCorrection.enabled && settings.allowFileModifications === true) {
+      qualityReport.selfCorrection.attempted = true;
+      await prisma.projectGenerationJob.updateMany({
+        where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING' },
+        data: { stage: 'Self-correcting generated files', progress: 82 }
+      });
+      try {
+        const currentFiles = combineProjectFiles(source, updates);
+        const findings = qualityFailures().map(item => '- ' + item.label + ': ' + item.message).join('\n');
+        const repairPrompt = [
+          'REPAIR THE GENERATED PROJECT FILES.',
+          'Original user request:',
+          job.prompt,
+          'The deterministic static quality gate found these issues:',
+          findings,
+          'Return complete replacement contents only for files that need changes. Preserve all unrelated files and existing architecture.',
+          'Current project files:',
+          currentFiles.map(file => '--- FILE: ' + file.path + ' ---\n' + file.content + '\n--- END FILE ---').join('\n\n')
+        ].join('\n\n');
+        const repair = await generateGeminiProjectContent(
+          systemInstruction(job.codingMode, job.executionSettings),
+          repairPrompt,
+          undefined,
+          {},
+          job.thinkingLevel === 'low' || job.thinkingLevel === 'high' ? job.thinkingLevel : 'medium'
+        );
+        const repaired = generatedProjectResponseSchema.parse(JSON.parse(repair.text));
+        const repairedUpdates = prepareUpdates(repaired.files, source);
+        updates = new Map([...updates, ...repairedUpdates]);
+        result = { summary: repaired.summary || result.summary, files: [...updates.values()].map(file => ({ path: file.path, content: file.content })) };
+        qualityReport = addRuntimeVerificationReason(
+          evaluateProjectQuality(combineProjectFiles(source, updates), [...updates.keys()]),
+          settings,
+          false
+        );
+        qualityReport.selfCorrection = {
+          enabled: true,
+          attempted: true,
+          outcome: qualityFailures().length ? 'UNRESOLVED' : 'RESOLVED'
+        };
+      } catch (repairError) {
+        qualityReport.selfCorrection = { enabled: true, attempted: true, outcome: 'FAILED' };
+        logger.warn({ event: 'project.generation.self_correction_failed', jobId: job.id, errorType: repairError instanceof Error ? repairError.name : typeof repairError }, 'MAX Code self-correction attempt failed');
+      }
     }
-
-    const current = new Map(source.map(file => [file.path, file]));
-    let totalBytes = source.reduce((sum, file) => sum + file.sizeBytes, 0);
-    let fileCount = source.length;
-    for (const file of updates.values()) {
-      const previous = current.get(file.path);
-      totalBytes += file.sizeBytes - (previous?.sizeBytes || 0);
-      if (!previous) fileCount += 1;
-    }
-    if (fileCount > MAX_FILES) throw Object.assign(new Error('A project can contain up to 100 files.'), { code: 'PROJECT_FILE_LIMIT' });
-    if (totalBytes > MAX_PROJECT_BYTES) throw Object.assign(new Error('A project can contain up to 5 MB of source files.'), { code: 'PROJECT_SIZE_LIMIT' });
+    const qualitySummary = 'Static quality review: ' + (qualityReport.score === null ? 'not scored' : qualityReport.score + '/100') +
+      ' (' + qualityReport.status + '). Runtime verification: ' + qualityReport.runtimeVerification.status + '.';
+    const finalSummary = [result.summary, qualitySummary].filter(Boolean).join(' ').slice(0, 1200);
+    await prisma.projectGenerationJob.updateMany({
+      where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING' },
+      data: { stage: 'Saving project files and quality report', progress: 95 }
+    });
 
     await prisma.$transaction(async tx => {
       const lease = await tx.projectGenerationJob.findFirst({
@@ -149,14 +231,14 @@ async function processJob(jobId: string) {
       }
       await tx.projectGenerationJob.update({
         where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING' },
-        data: { status: 'SUCCEEDED', stage: 'Project files saved', progress: 100, summary: result.summary, completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null }
+        data: { status: 'SUCCEEDED', stage: 'Project files saved · quality reviewed', progress: 100, summary: finalSummary, qualityScore: qualityReport.score, qualityReport: qualityReport as object, completedAt: new Date(), workerId: null, leaseToken: null, leaseExpiresAt: null }
       });
       await tx.projectWorkspace.update({
         where: { id: job.workspaceId },
         data: { lastActivityAt: new Date(), expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
       });
     });
-    logger.info({ event: 'project.generation.job_succeeded', jobId: job.id, workspaceId: job.workspaceId, provider: generation.provider, model: generation.model, codingMode: job.codingMode }, 'Background project generation completed');
+    logger.info({ event: 'project.generation.job_succeeded', jobId: job.id, workspaceId: job.workspaceId, provider: generation.provider, model: generation.model, codingMode: job.codingMode, qualityScore: qualityReport.score, qualityStatus: qualityReport.status, runtimeVerification: qualityReport.runtimeVerification.status, selfCorrection: qualityReport.selfCorrection.outcome }, 'Background project generation completed');
   } catch (error) {
     if (error instanceof GeminiProjectGenerationError) {
       for (const attempt of error.attempts) {
@@ -196,6 +278,8 @@ async function processJob(jobId: string) {
       await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
     }
     logger.error({ event: 'project.generation.job_failed', jobId: job.id, workspaceId: job.workspaceId, errorCode: code, errorType: error instanceof Error ? error.name : typeof error }, 'Background project generation failed');
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 
