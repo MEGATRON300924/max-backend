@@ -973,8 +973,7 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
           confirmations: jsonMetadata(generated.confirmations),
           interactionId: generated.interactionId,
           clientPlatform: clientPlatformFromRequest(req),
-          ...(generated.blocks?.length ? { richBlocks: jsonMetadata(generated.blocks) } : {}),
-          ...(persistedActivityEvents.length ? { activityEvents: jsonMetadata(persistedActivityEvents) } : {})
+          ...(generated.blocks?.length ? { richBlocks: jsonMetadata(generated.blocks) } : {})
         }
       }
     });
@@ -1188,9 +1187,9 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
             }
           }
           if (Object.keys(snapshot).length) {
-            const identity = [snapshot.kind || snapshot.type || '', snapshot.toolName || snapshot.tool || snapshot.name || '', snapshot.operation || snapshot.action || ''].join(':');
+            const identity = [snapshot.kind || snapshot.type || '', snapshot.toolName || snapshot.tool || snapshot.name || '', snapshot.operation || snapshot.action || '', snapshot.label || snapshot.message || snapshot.description || ''].join(':');
             const existingIndex = persistedActivityEvents.findIndex(event =>
-              [event.kind || event.type || '', event.toolName || event.tool || event.name || '', event.operation || event.action || ''].join(':') === identity
+              [event.kind || event.type || '', event.toolName || event.tool || event.name || '', event.operation || event.action || '', event.label || event.message || event.description || ''].join(':') === identity
             );
             if (existingIndex >= 0) persistedActivityEvents[existingIndex] = snapshot;
             else persistedActivityEvents.push(snapshot);
@@ -1282,7 +1281,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
           confirmations: jsonMetadata(generated.confirmations),
           interactionId: generated.interactionId,
           clientPlatform: clientPlatformFromRequest(req),
-          ...(generated.blocks?.length ? { richBlocks: jsonMetadata(generated.blocks) } : {})
+          ...(generated.blocks?.length ? { richBlocks: jsonMetadata(generated.blocks) } : {}),
+          ...(persistedActivityEvents.length ? { activityEvents: jsonMetadata(persistedActivityEvents) } : {})
         }
       }
     });
