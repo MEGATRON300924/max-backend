@@ -33,6 +33,7 @@ const messageSchema = z.object({
   imageContext: z.string().max(12000).optional().default(''),
   documentContext: z.string().max(30000).optional().default(''),
   cloudFiles: z.array(z.object({ id: z.string().uuid(), name: z.string().max(255), mimeType: z.string().max(255), sizeBytes: z.number().int().nonnegative() })).max(5).optional().default([]),
+  selectedIntegrations: z.array(z.enum(['github', 'maxhome', 'maxmusic', 'maxcloud', 'maxbrowser', 'maxsecurity', 'maxstudio', 'maxtv', 'maxhotels', 'maxauth', 'google', 'notion', 'linear', 'slack', 'trello', 'zoom', 'paystack', 'hubspot', 'figma', 'canva', 'gitlab', 'vercel', 'supabase', 'render', 'cloudflare', 'classroom', 'moodle'])).max(8).optional().default([]),
   footballContext: z.string().max(12000).optional().default(''),
   footballMatch: z.record(z.unknown()).optional(),
   schoolId: z.string().uuid().optional(),
@@ -933,7 +934,10 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
       accessToken: user.authAccessToken,
       simulatedLimit: user.isSimulator ? (Number(user.simulation?.messagesPerConversation) || ({ FREE: 50, STUDENT: 100, PLUS: 150, PRO: 400, ULTRA: 1000, ONE: 1500 }[String(user.tier || 'FREE')] || 50)) : undefined,
       content: input.content,
-      metadata: { clientPlatform: clientPlatformFromRequest(req) },
+      metadata: {
+        clientPlatform: clientPlatformFromRequest(req),
+        ...(input.selectedIntegrations.length ? { selectedIntegrations: input.selectedIntegrations } : {})
+      },
       selectIdOnly: true
     });
     void observeConversationInterest(user.id, input.content).catch(() => undefined);
@@ -969,7 +973,8 @@ conversationsRouter.post('/:id/messages', async (req: AuthenticatedRequest, res,
           confirmations: jsonMetadata(generated.confirmations),
           interactionId: generated.interactionId,
           clientPlatform: clientPlatformFromRequest(req),
-          ...(generated.blocks?.length ? { richBlocks: jsonMetadata(generated.blocks) } : {})
+          ...(generated.blocks?.length ? { richBlocks: jsonMetadata(generated.blocks) } : {}),
+          ...(persistedActivityEvents.length ? { activityEvents: jsonMetadata(persistedActivityEvents) } : {})
         }
       }
     });
@@ -1106,7 +1111,8 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
       clientPlatform: clientPlatformFromRequest(req),
       ...(input.imageContext ? { visionContext: input.imageContext } : {}),
       ...(input.documentContext ? { documentContext: input.documentContext } : {}),
-      ...(input.cloudFiles.length ? { cloudFiles: input.cloudFiles } : {})
+      ...(input.cloudFiles.length ? { cloudFiles: input.cloudFiles } : {}),
+      ...(input.selectedIntegrations.length ? { selectedIntegrations: input.selectedIntegrations } : {})
     };
     const userMessage = await createUserMessageWithinAllowance({
       userId: user.id,
@@ -1151,6 +1157,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
     };
     writeStreamEvent('response_started', {});
     const activityWrites: Promise<unknown>[] = [];
+    const persistedActivityEvents: Record<string, unknown>[] = [];
 
     const religionContext = await resolveReligionContext(user.id, user.authAccessToken);
     const generated = await orchestrateStream(
@@ -1162,6 +1169,34 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
         writeStreamEvent('text_delta', { text });
       },
       (activity) => {
+        if (activity && typeof activity === 'object' && !Array.isArray(activity)) {
+          const source = activity as Record<string, unknown>;
+          const snapshot: Record<string, unknown> = {};
+          const stringLimits: Record<string, number> = {
+            kind: 64, type: 64, status: 32, toolName: 120, tool: 120, name: 120,
+            service: 80, provider: 80, operation: 80, action: 80, method: 80,
+            operationName: 80, label: 220, message: 220, description: 220,
+            userFacingMessage: 220, filename: 240, fileName: 240, filePath: 400,
+            file_path: 400, path: 400, currentFile: 400, current_file: 400
+          };
+          for (const [key, limit] of Object.entries(stringLimits)) {
+            if (typeof source[key] === 'string' && String(source[key]).trim()) snapshot[key] = String(source[key]).trim().slice(0, limit);
+          }
+          for (const key of ['filePaths', 'completedFiles']) {
+            if (Array.isArray(source[key])) {
+              snapshot[key] = (source[key] as unknown[]).filter((value): value is string => typeof value === 'string' && value.trim()).slice(0, 30).map(value => value.trim().slice(0, 400));
+            }
+          }
+          if (Object.keys(snapshot).length) {
+            const identity = [snapshot.kind || snapshot.type || '', snapshot.toolName || snapshot.tool || snapshot.name || '', snapshot.operation || snapshot.action || ''].join(':');
+            const existingIndex = persistedActivityEvents.findIndex(event =>
+              [event.kind || event.type || '', event.toolName || event.tool || event.name || '', event.operation || event.action || ''].join(':') === identity
+            );
+            if (existingIndex >= 0) persistedActivityEvents[existingIndex] = snapshot;
+            else persistedActivityEvents.push(snapshot);
+            if (persistedActivityEvents.length > 24) persistedActivityEvents.shift();
+          }
+        }
         if (codingMode) {
           const item = activity as unknown as Record<string, unknown>;
           const toolName = typeof item.toolName === 'string' ? item.toolName.slice(0, 120) : null;
