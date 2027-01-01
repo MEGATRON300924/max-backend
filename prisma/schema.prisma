@@ -919,6 +919,7 @@ enum CodeExecutionOperation {
   TEST
   LINT
   TYPECHECK
+  VERIFY
   @@schema("max_backend")
 }
 
@@ -950,6 +951,8 @@ model CodeExecutionJob {
   operation           CodeExecutionOperation
   status              CodeExecutionStatus     @default(QUEUED)
   packageManager      String                  @map("package_manager") @db.VarChar(20)
+  installDependencies Boolean                 @default(false) @map("install_dependencies")
+  billable            Boolean                 @default(true)
   sourceSnapshot      Json                    @map("source_snapshot")
   idempotencyKey      String                  @unique @map("idempotency_key") @db.VarChar(160)
   usageIdempotencyKey String                  @map("usage_idempotency_key") @db.VarChar(160)
@@ -2008,6 +2011,8 @@ model ProjectGenerationJob {
   progress            Int                     @default(0)
   stage               String                  @default("Queued") @db.VarChar(120)
   summary             String?                 @db.VarChar(1200)
+  qualityScore        Int?                    @map("quality_score")
+  qualityReport       Json?                   @map("quality_report") @db.JsonB
   errorCode           String?                 @map("error_code") @db.VarChar(80)
   errorMessage        String?                 @map("error_message") @db.VarChar(500)
   usageIdempotencyKey String                  @map("usage_idempotency_key") @db.VarChar(160)

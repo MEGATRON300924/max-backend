@@ -38,7 +38,7 @@ The runner is an execution component only. It does not host Gemini or MAX Backen
 
 ## Generic Node.js/TypeScript execution (feature-gated)
 
-The generic execution API and a separate Node.js worker are included as an initial vertical slice. The first supported runtime is Node.js; supported operations are dependency installation, build, test, lint and typecheck. The API accepts an operation enum, never an arbitrary shell command. Build/test/lint/typecheck require the matching named script in the root `package.json`.
+The generic execution API and a separate Node.js worker are included as an initial vertical slice. The first supported runtime is Node.js; supported operations are dependency installation, build, test, lint, typecheck and a combined `VERIFY` pass. The API accepts an operation enum, never an arbitrary shell command. Build/test/lint/typecheck require the matching named script in the root `package.json`. `VERIFY` runs whichever of `typecheck`, `lint`, `test`, and `build` are defined, in that order, in one disposable container. When `installDependencies` is authorised, the worker installs dependencies inside that same container before running the requested operation; it never persists `node_modules` or verification build outputs into the project workspace.
 
 The generic queue uses its own `CodeExecutionJob` and append-only `CodeExecutionEvent` tables. It does not reuse or mutate Android `ProjectBuildJob` records. MAX Auth remains the usage authority; the backend reserves usage before enqueue and releases it for queued cancellation or worker infrastructure failure.
 
@@ -64,7 +64,8 @@ The worker launches a disposable container with no credentials or Docker socket.
 ### API outline
 
 User-authenticated:
-- `POST /api/v1/code-execution/workspaces/:workspaceId/jobs` with `Idempotency-Key` and `{ "operation": "BUILD" }`.
+- `POST /api/v1/code-execution/workspaces/:workspaceId/jobs` with `Idempotency-Key` and `{ "operation": "BUILD", "installDependencies": true }` when dependency installation is permitted.
+- `{ "operation": "VERIFY", "installDependencies": true }` runs all configured standard checks in one isolated job. The backend enforces the Control Center's Terminal commands and Package installation permissions.
 - `GET /api/v1/code-execution/jobs/:jobId` for status and events.
 - `POST /api/v1/code-execution/jobs/:jobId/cancel` to cancel.
 

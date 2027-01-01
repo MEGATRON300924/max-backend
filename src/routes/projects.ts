@@ -285,7 +285,7 @@ router.get('/:projectId/generation-jobs', async (req: AuthenticatedRequest, res,
       where: { workspaceId: projectId, userId: user.id },
       orderBy: { createdAt: 'desc' },
       take: 10,
-      select: { id: true, status: true, codingMode: true, progress: true, stage: true, summary: true, errorCode: true, errorMessage: true, createdAt: true, startedAt: true, completedAt: true }
+      select: { id: true, status: true, codingMode: true, progress: true, stage: true, summary: true, qualityScore: true, qualityReport: true, errorCode: true, errorMessage: true, createdAt: true, startedAt: true, completedAt: true }
     });
     res.setHeader('Cache-Control', 'no-store');
     res.json({ data: jobs });
@@ -300,7 +300,7 @@ router.get('/:projectId/generation-jobs/:jobId', async (req: AuthenticatedReques
     await getWorkspaceForUser(projectId, user.id);
     const job = await prisma.projectGenerationJob.findFirst({
       where: { id: jobId, workspaceId: projectId, userId: user.id },
-      select: { id: true, status: true, codingMode: true, progress: true, stage: true, summary: true, errorCode: true, errorMessage: true, createdAt: true, startedAt: true, completedAt: true }
+      select: { id: true, status: true, codingMode: true, progress: true, stage: true, summary: true, qualityScore: true, qualityReport: true, errorCode: true, errorMessage: true, createdAt: true, startedAt: true, completedAt: true }
     });
     if (!job) throw new ApiError(404, 'PROJECT_GENERATION_JOB_NOT_FOUND', 'This project task could not be found.');
     res.setHeader('Cache-Control', 'no-store');
