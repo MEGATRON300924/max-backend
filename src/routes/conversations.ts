@@ -1183,7 +1183,7 @@ conversationsRouter.post('/:id/messages/stream', async (req: AuthenticatedReques
           }
           for (const key of ['filePaths', 'completedFiles']) {
             if (Array.isArray(source[key])) {
-              snapshot[key] = (source[key] as unknown[]).filter((value): value is string => typeof value === 'string' && value.trim()).slice(0, 8).map(value => value.trim().slice(0, 160));
+              snapshot[key] = (source[key] as unknown[]).filter((value): value is string => typeof value === 'string' && value.trim().length > 0).slice(0, 8).map(value => value.trim().slice(0, 160));
             }
           }
           if (Object.keys(snapshot).length) {
