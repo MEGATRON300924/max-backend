@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectNodePackageManager, requiredNodeScript, validatePythonProject } from './code-execution-policy.js';
+import { detectNodePackageManager, requiredNodeScript, selectNodeVerificationScripts, validatePythonProject } from './code-execution-policy.js';
 
 describe('MAX Code Node execution policy', () => {
   it('selects npm by default and detects lockfiles', () => {
@@ -18,6 +18,9 @@ describe('MAX Code Node execution policy', () => {
     expect(requiredNodeScript('TEST')).toBe('test');
     expect(requiredNodeScript('LINT')).toBe('lint');
     expect(requiredNodeScript('TYPECHECK')).toBe('typecheck');
+    expect(requiredNodeScript('VERIFY')).toBeNull();
+    expect(selectNodeVerificationScripts({ typecheck: 'tsc --noEmit', test: 'vitest run', build: 'vite build' })).toEqual(['typecheck', 'test', 'build']);
+    expect(selectNodeVerificationScripts({ lint: '', test: 'vitest run' })).toEqual(['test']);
   });
 });
 

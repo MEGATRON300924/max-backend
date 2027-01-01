@@ -124,16 +124,22 @@ async function collectSourceChanges(directory, originalSource) {
 function commandFor(job) {
   const pm = job.packageManager;
   if (!['npm', 'pnpm', 'yarn'].includes(pm)) throw new Error('Unsupported package manager.');
-  if (job.operation === 'INSTALL') {
-    if (pm === 'npm') return 'if [ -f package-lock.json ]; then npm ci; else npm install; fi';
-    if (pm === 'pnpm') return 'corepack pnpm install --frozen-lockfile';
-    return 'corepack yarn install --immutable';
+  const install = pm === 'npm'
+    ? 'if [ -f package-lock.json ]; then npm ci; else npm install; fi'
+    : pm === 'pnpm' ? 'corepack pnpm install' : 'corepack yarn install';
+  if (job.operation === 'INSTALL') return install;
+  const runScript = script => pm === 'npm' ? 'npm run ' + script
+    : pm === 'pnpm' ? 'corepack pnpm run ' + script
+      : 'corepack yarn ' + script;
+  if (job.operation === 'VERIFY') {
+    const scripts = job.projectScripts && typeof job.projectScripts === 'object' ? job.projectScripts : {};
+    const selected = ['typecheck', 'lint', 'test', 'build'].filter(name => typeof scripts[name] === 'string' && scripts[name].trim());
+    if (!selected.length) throw new Error('No standard typecheck, lint, test or build scripts were found.');
+    return [...(job.installDependencies ? [install] : []), ...selected.map(runScript)].join(' && ');
   }
   const script = { BUILD: 'build', TEST: 'test', LINT: 'lint', TYPECHECK: 'typecheck' }[job.operation];
   if (!script) throw new Error('Unsupported Node.js operation.');
-  if (pm === 'npm') return 'npm run ' + script;
-  if (pm === 'pnpm') return 'corepack pnpm run ' + script;
-  return 'corepack yarn ' + script;
+  return [...(job.installDependencies ? [install] : []), runScript(script)].join(' && ');
 }
 
 function stopContainer(name) {
@@ -268,6 +274,7 @@ async function processJob(job) {
     if (!packageFile) throw new Error('Root package.json is missing from the source snapshot.');
     const packageJson = JSON.parse(packageFile.content);
     if (!packageJson || typeof packageJson !== 'object' || Array.isArray(packageJson)) throw new Error('package.json must contain a JSON object.');
+    job.projectScripts = packageJson.scripts && typeof packageJson.scripts === 'object' ? packageJson.scripts : {};
 
     stage = job.operation === 'INSTALL' ? 'Installing dependencies' : 'Running ' + job.operation.toLowerCase();
     progress = 15;
@@ -315,7 +322,7 @@ async function processJob(job) {
       return;
     }
 
-    const output = await collectSourceChanges(directory, source.sourceSnapshot);
+    const output = job.operation === 'VERIFY' ? { sourceChanges: [], deletedPaths: [] } : await collectSourceChanges(directory, source.sourceSnapshot);
     const artifact = result.exitCode === 0 ? await uploadBuildArtifact(job, directory, leaseToken) : null;
     const completion = {
       exitCode: result.exitCode,

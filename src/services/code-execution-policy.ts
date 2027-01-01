@@ -1,5 +1,5 @@
 export type NodePackageManager = 'npm' | 'pnpm' | 'yarn';
-export type NodeExecutionOperation = 'INSTALL' | 'BUILD' | 'TEST' | 'LINT' | 'TYPECHECK';
+export type NodeExecutionOperation = 'INSTALL' | 'BUILD' | 'TEST' | 'LINT' | 'TYPECHECK' | 'VERIFY';
 export type CodeExecutionOperation = NodeExecutionOperation;
 
 export function detectNodePackageManager(packageJson: Record<string, unknown>, paths: ReadonlySet<string>): NodePackageManager {
@@ -15,8 +15,12 @@ export function detectNodePackageManager(packageJson: Record<string, unknown>, p
   return selected;
 }
 
+export function selectNodeVerificationScripts(scripts: Record<string, unknown>): Array<'typecheck' | 'lint' | 'test' | 'build'> {
+  return (['typecheck', 'lint', 'test', 'build'] as const).filter(name => typeof scripts[name] === 'string' && String(scripts[name]).trim().length > 0);
+}
+
 export function requiredNodeScript(operation: NodeExecutionOperation): string | null {
-  return operation === 'INSTALL' ? null : ({ BUILD: 'build', TEST: 'test', LINT: 'lint', TYPECHECK: 'typecheck' } as const)[operation];
+  return operation === 'INSTALL' || operation === 'VERIFY' ? null : ({ BUILD: 'build', TEST: 'test', LINT: 'lint', TYPECHECK: 'typecheck' } as const)[operation];
 }
 
 export function validatePythonProject(paths: readonly string[], operation: CodeExecutionOperation): 'requirements' | 'pyproject' {

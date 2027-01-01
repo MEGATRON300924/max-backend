@@ -19,7 +19,7 @@ export type ProjectQualityReport = {
   status: 'STATIC_PASS' | 'NEEDS_REVIEW' | 'BLOCKED';
   checks: ProjectQualityCheck[];
   runtimeVerification: {
-    status: 'NOT_RUN' | 'DISABLED_BY_SETTING' | 'BLOCKED_BY_PERMISSION' | 'WORKER_UNAVAILABLE';
+    status: 'NOT_RUN' | 'DISABLED_BY_SETTING' | 'BLOCKED_BY_PERMISSION' | 'WORKER_UNAVAILABLE' | 'NOT_APPLICABLE' | 'PASSED' | 'FAILED' | 'TIMED_OUT';
     reason: string;
   };
   selfCorrection: {

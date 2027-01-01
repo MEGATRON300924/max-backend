@@ -1,10 +1,12 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { prisma } from '../lib/prisma.js';
 import { logger } from '../config/logger.js';
 import { generateGeminiProjectContent, GeminiProjectGenerationError } from './project-generation.provider.js';
 import { releaseMaxCodeUsage } from './max-code-usage.service.js';
 import { z } from 'zod';
-import { addRuntimeVerificationReason, evaluateProjectQuality, type ProjectQualityReport } from './project-quality-gate.service.js';
+import { env } from '../config/env.js';
+import { detectNodePackageManager } from './code-execution-policy.js';
+import { evaluateProjectQuality, type ProjectQualityReport } from './project-quality-gate.service.js';
 
 const POLL_INTERVAL_MS = 1500;
 const JOB_LEASE_MS = 180_000;
@@ -114,6 +116,119 @@ function settingsRecord(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
 
+function verificationResult(status: ProjectQualityReport['runtimeVerification']['status'], reason: string) {
+  return { status, reason: reason.slice(0, 500) };
+}
+
+function hasPackageDependencies(packageJson: Record<string, unknown>) {
+  return ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'].some(field => {
+    const value = packageJson[field];
+    return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value as Record<string, unknown>).length > 0;
+  });
+}
+
+async function runIsolatedProjectVerification(
+  job: { id: string; workspaceId: string; userId: string; authSubject: string },
+  files: Array<{ path: string; content: string }>,
+  settings: Record<string, unknown>
+): Promise<ProjectQualityReport['runtimeVerification']> {
+  if (settings.testBeforeCompletion === false) return verificationResult('DISABLED_BY_SETTING', 'Test-before-completion is disabled in this project Control Center configuration.');
+  if (settings.allowTerminalCommands !== true) return verificationResult('BLOCKED_BY_PERMISSION', 'Terminal execution is not permitted by the current Control Center settings. Static checks were still performed.');
+
+  const packageFile = files.find(file => file.path === 'package.json');
+  if (!packageFile) return verificationResult('NOT_APPLICABLE', 'No root package.json was found, so Node.js project verification does not apply.');
+  let packageJson: Record<string, unknown>;
+  try {
+    const parsed = JSON.parse(packageFile.content);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return verificationResult('NOT_APPLICABLE', 'The root package.json is not a JSON object.');
+    packageJson = parsed as Record<string, unknown>;
+  } catch {
+    return verificationResult('NOT_APPLICABLE', 'The root package.json could not be parsed; the static JSON check reports this issue.');
+  }
+
+  const scripts = packageJson.scripts && typeof packageJson.scripts === 'object' && !Array.isArray(packageJson.scripts)
+    ? packageJson.scripts as Record<string, unknown> : {};
+  const selectedScripts = ['typecheck', 'lint', 'test', 'build'].filter(name => typeof scripts[name] === 'string' && String(scripts[name]).trim());
+  if (!selectedScripts.length) return verificationResult('NOT_APPLICABLE', 'No standard typecheck, lint, test or build scripts are defined in package.json.');
+
+  const installDependencies = hasPackageDependencies(packageJson);
+  if (installDependencies && settings.allowPackageInstallation !== true) {
+    return verificationResult('BLOCKED_BY_PERMISSION', 'This project declares external packages, but package installation is disabled in MAX Code Control Center.');
+  }
+  if (!env.MAX_CODE_EXECUTION_ENABLED || !env.MAX_CODE_EXECUTION_EGRESS_RESTRICTED || !env.MAX_CODE_EXECUTION_WORKER_TOKEN) {
+    return verificationResult('WORKER_UNAVAILABLE', 'The isolated Node.js execution worker is disabled or its restricted-egress configuration is incomplete. Runtime checks were not run.');
+  }
+
+  let packageManager: string;
+  try {
+    packageManager = detectNodePackageManager(packageJson, new Set(files.map(file => file.path)));
+  } catch (error) {
+    return verificationResult('NOT_APPLICABLE', error instanceof Error ? error.message : 'The project package manager could not be resolved.');
+  }
+
+  const sortedFiles = [...files].sort((a, b) => a.path.localeCompare(b.path));
+  const fingerprint = createHash('sha256').update(JSON.stringify(sortedFiles)).digest('hex').slice(0, 24);
+  const idempotencyKey = 'project-quality:' + job.id + ':' + fingerprint;
+  let executionJob = await prisma.codeExecutionJob.findUnique({ where: { idempotencyKey } });
+  if (!executionJob) {
+    const activeCount = await prisma.codeExecutionJob.count({
+      where: { userId: job.userId, status: { in: ['QUEUED', 'CLAIMED', 'RUNNING', 'CANCEL_REQUESTED'] } }
+    });
+    if (activeCount >= env.MAX_CODE_BUILD_MAX_ACTIVE_PER_USER) {
+      return verificationResult('WORKER_UNAVAILABLE', 'The isolated execution queue is busy with another MAX Code job for this account.');
+    }
+    try {
+      executionJob = await prisma.codeExecutionJob.create({
+        data: {
+          workspaceId: job.workspaceId, userId: job.userId, authSubject: job.authSubject,
+          runtime: 'NODE', operation: 'VERIFY', packageManager, installDependencies,
+          billable: false, sourceSnapshot: sortedFiles, idempotencyKey, usageIdempotencyKey: idempotencyKey,
+          stage: 'Queued for isolated MAX Code verification'
+        }
+      });
+      await prisma.codeExecutionEvent.create({
+        data: { jobId: executionJob.id, type: 'STAGE', stage: executionJob.stage, progress: 0, message: 'Non-billable project verification queued by MAX Code.' }
+      });
+    } catch (error) {
+      logger.warn({ event: 'project.generation.verification_enqueue_failed', jobId: job.id, errorType: error instanceof Error ? error.name : typeof error }, 'Could not enqueue isolated project verification');
+      return verificationResult('WORKER_UNAVAILABLE', 'MAX could not enqueue an isolated verification job. Runtime checks were not run.');
+    }
+  }
+
+  const noClaimDeadline = Date.now() + 45_000;
+  const overallDeadline = Date.now() + Math.min(env.MAX_CODE_BUILD_TIMEOUT_SECONDS * 1000, 15 * 60 * 1000);
+  while (Date.now() < overallDeadline) {
+    const current = await prisma.codeExecutionJob.findUnique({
+      where: { id: executionJob.id },
+      select: { status: true, errorMessage: true, result: true }
+    });
+    if (!current) return verificationResult('WORKER_UNAVAILABLE', 'The isolated verification job could not be found.');
+    if (current.status === 'SUCCEEDED') return verificationResult('PASSED', 'All configured checks passed: ' + selectedScripts.join(', ') + '.');
+    if (current.status === 'FAILED') {
+      const result = current.result && typeof current.result === 'object' ? current.result as Record<string, unknown> : {};
+      const detail = String(current.errorMessage || result.logTail || 'One or more configured project checks failed.');
+      return verificationResult('FAILED', 'Isolated checks failed: ' + detail.replace(/AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9]{24,}/g, '[REDACTED]'));
+    }
+    if (current.status === 'TIMED_OUT') return verificationResult('TIMED_OUT', 'The isolated project verification exceeded its execution time limit.');
+    if (current.status === 'CANCELLED') return verificationResult('TIMED_OUT', 'The isolated project verification was cancelled before all checks completed.');
+
+    if (current.status === 'QUEUED' && Date.now() >= noClaimDeadline) {
+      await prisma.codeExecutionJob.updateMany({ where: { id: executionJob.id, status: 'QUEUED' }, data: { status: 'CANCELLED', stage: 'Verification worker unavailable', completedAt: new Date() } });
+      await prisma.codeExecutionEvent.create({
+        data: { jobId: executionJob.id, type: 'DIAGNOSTIC', stage: 'Verification worker unavailable', message: 'No isolated Node.js worker claimed this verification job within 45 seconds.' }
+      }).catch(() => undefined);
+      return verificationResult('WORKER_UNAVAILABLE', 'No isolated Node.js worker claimed the verification job. Runtime checks were not run.');
+    }
+    await new Promise(resolve => setTimeout(resolve, 2500));
+  }
+
+  await prisma.codeExecutionJob.updateMany({
+    where: { id: executionJob.id, status: { in: ['QUEUED', 'CLAIMED', 'RUNNING'] } },
+    data: { status: 'CANCEL_REQUESTED', stage: 'Verification time limit reached' }
+  });
+  return verificationResult('TIMED_OUT', 'The isolated verification did not finish within the MAX Code quality-check time budget.');
+}
+
 async function processJob(jobId: string) {
   const now = new Date();
   const leaseExpiresAt = new Date(now.getTime() + JOB_LEASE_MS);
@@ -156,14 +271,13 @@ async function processJob(jobId: string) {
     let result = generatedProjectResponseSchema.parse(parsed);
     let updates = prepareUpdates(result.files, source);
     const settings = settingsRecord(job.executionSettings);
-    let qualityReport = addRuntimeVerificationReason(
-      evaluateProjectQuality(combineProjectFiles(source, updates), [...updates.keys()]),
-      settings,
-      false
-    );
+    let qualityReport = evaluateProjectQuality(combineProjectFiles(source, updates), [...updates.keys()]);
+    qualityReport.runtimeVerification = await runIsolatedProjectVerification(job, combineProjectFiles(source, updates), settings);
     const qualityFailures = () => qualityReport.checks.filter(item => item.status === 'FAIL');
     qualityReport.selfCorrection.enabled = job.codingMode && settings.selfCorrection === true;
-    if (qualityFailures().length && qualityReport.selfCorrection.enabled && settings.allowFileModifications === true) {
+    const runtimeFailed = () => qualityReport.runtimeVerification.status === 'FAILED';
+    const initialRuntimeFailed = runtimeFailed();
+    if ((qualityFailures().length || initialRuntimeFailed) && qualityReport.selfCorrection.enabled && settings.allowFileModifications === true) {
       qualityReport.selfCorrection.attempted = true;
       await prisma.projectGenerationJob.updateMany({
         where: { id: job.id, workerId: WORKER_ID, leaseToken, status: 'RUNNING' },
@@ -171,7 +285,10 @@ async function processJob(jobId: string) {
       });
       try {
         const currentFiles = combineProjectFiles(source, updates);
-        const findings = qualityFailures().map(item => '- ' + item.label + ': ' + item.message).join('\n');
+        const findings = [
+          ...qualityFailures().map(item => '- ' + item.label + ': ' + item.message),
+          ...(runtimeFailed() ? ['- Runtime verification: ' + qualityReport.runtimeVerification.reason] : [])
+        ].join('\n');
         const repairPrompt = [
           'REPAIR THE GENERATED PROJECT FILES.',
           'Original user request:',
@@ -195,15 +312,13 @@ async function processJob(jobId: string) {
         for (const [filePath, file] of repairedUpdates) combinedUpdates.set(filePath, file);
         updates = prepareUpdates([...combinedUpdates.values()], source);
         result = { summary: repaired.summary || result.summary, files: [...updates.values()].map(file => ({ path: file.path, content: file.content })) };
-        qualityReport = addRuntimeVerificationReason(
-          evaluateProjectQuality(combineProjectFiles(source, updates), [...updates.keys()]),
-          settings,
-          false
-        );
+        qualityReport = evaluateProjectQuality(combineProjectFiles(source, updates), [...updates.keys()]);
+        qualityReport.runtimeVerification = await runIsolatedProjectVerification(job, combineProjectFiles(source, updates), settings);
         qualityReport.selfCorrection = {
           enabled: true,
           attempted: true,
-          outcome: qualityFailures().length ? 'UNRESOLVED' : 'RESOLVED'
+          outcome: qualityFailures().length || qualityReport.runtimeVerification.status === 'FAILED' ||
+            (initialRuntimeFailed && qualityReport.runtimeVerification.status !== 'PASSED') ? 'UNRESOLVED' : 'RESOLVED'
         };
       } catch (repairError) {
         qualityReport.selfCorrection = { enabled: true, attempted: true, outcome: 'FAILED' };

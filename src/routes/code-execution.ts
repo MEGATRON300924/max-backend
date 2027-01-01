@@ -8,9 +8,10 @@ import type { AuthenticatedRequest } from '../types/auth.js';
 import { resolveEcosystemUser } from '../services/user.service.js';
 import { reserveMaxCodeUsage, releaseMaxCodeUsage } from '../services/max-code-usage.service.js';
 import { env } from '../config/env.js';
-import { detectNodePackageManager, requiredNodeScript, validatePythonProject } from '../services/code-execution-policy.js';
+import { detectNodePackageManager, requiredNodeScript, selectNodeVerificationScripts, validatePythonProject } from '../services/code-execution-policy.js';
 import { validateExecutionOutput, mimeTypeForExecutionPath } from '../services/code-execution-output.js';
 import { createCloudStorageProvider } from '../services/cloud-storage.provider.js';
+import { resolveMaxCodeSettings } from '../services/max-code-preferences.service.js';
 
 const userRouter = Router();
 userRouter.use(requireAuth);
@@ -18,7 +19,7 @@ const workerRouter = Router();
 const uuid = z.string().uuid();
 const workerIdSchema = z.string().trim().min(3).max(120).regex(/^[A-Za-z0-9._-]+$/);
 const leaseTokenSchema = z.string().min(64).max(128).regex(/^[a-f0-9]+$/i);
-const operations = ['INSTALL', 'BUILD', 'TEST', 'LINT', 'TYPECHECK'] as const;
+const operations = ['INSTALL', 'BUILD', 'TEST', 'LINT', 'TYPECHECK', 'VERIFY'] as const;
 const CODE_ARTIFACT_RETENTION_DAYS = 30;
 const CODE_ARTIFACT_MIME = 'application/gzip';
 
@@ -64,7 +65,7 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
       throw new ApiError(503, 'CODE_EXECUTION_NOT_ENABLED', 'General-purpose execution is not enabled yet. Android builds continue to use the existing build service.');
     }
     const workspaceId = uuid.parse(req.params.workspaceId);
-    const input = z.object({ runtime: z.enum(['NODE', 'PYTHON']).default('NODE'), operation: z.enum(operations) }).parse(req.body);
+    const input = z.object({ runtime: z.enum(['NODE', 'PYTHON']).default('NODE'), operation: z.enum(operations), installDependencies: z.boolean().optional().default(false) }).parse(req.body);
     const requestKey = z.string().trim().min(8).max(120).regex(/^[A-Za-z0-9._:-]+$/).parse(req.header('idempotency-key'));
     const user = await resolveEcosystemUser(req.auth!);
     const idempotencyKey = user.id + ':' + requestKey;
@@ -75,9 +76,11 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
     }
     const workspace = await prisma.projectWorkspace.findFirst({
       where: { id: workspaceId, userId: user.id, expiresAt: { gt: new Date() } },
-      select: { id: true }
+      select: { id: true, conversationId: true }
     });
     if (!workspace) throw new ApiError(404, 'PROJECT_WORKSPACE_NOT_FOUND', 'This project workspace is unavailable or has expired.');
+    const codeSettings = await resolveMaxCodeSettings(user.id, workspace.conversationId || undefined, workspaceId);
+    if (!codeSettings.allowTerminalCommands) throw new ApiError(403, 'MAX_CODE_TERMINAL_PERMISSION_REQUIRED', 'Enable Terminal commands in MAX Code Control Center before running project execution.');
     const files = await prisma.projectFile.findMany({
       where: { workspaceId }, orderBy: { path: 'asc' },
       select: { path: true, content: true, sizeBytes: true }
@@ -86,6 +89,7 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
     const sourceBytes = files.reduce((sum, file) => sum + file.sizeBytes, 0);
     if (sourceBytes > env.MAX_CODE_BUILD_MAX_SOURCE_BYTES) throw new ApiError(413, 'CODE_EXECUTION_SOURCE_TOO_LARGE', 'This project exceeds the 5 MB execution source limit.');
     let packageManager = 'none';
+    let installDependencies = input.operation === 'INSTALL' || input.installDependencies;
     if (input.runtime === 'NODE') {
       const packageFile = files.find(file => file.path === 'package.json');
       if (!packageFile) throw new ApiError(422, 'NODE_PROJECT_NOT_DETECTED', 'A root package.json is required for Node.js/TypeScript execution.');
@@ -107,14 +111,31 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
       if (scriptName && (typeof scripts[scriptName] !== 'string' || !String(scripts[scriptName]).trim())) {
         throw new ApiError(422, 'PROJECT_SCRIPT_MISSING', 'The project package.json must define the "' + scriptName + '" script before this operation can run.');
       }
+      if (input.operation === 'VERIFY' && !selectNodeVerificationScripts(scripts).length) {
+        throw new ApiError(422, 'PROJECT_VERIFY_SCRIPTS_MISSING', 'Add at least one of the standard typecheck, lint, test or build scripts before requesting verification.');
+      }
+      const dependencyFields = ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies'];
+      const hasDependencies = dependencyFields.some(field => {
+        const value = packageJson[field];
+        return value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value as Record<string, unknown>).length > 0;
+      });
+      if (hasDependencies && !codeSettings.allowPackageInstallation) {
+        throw new ApiError(403, 'MAX_CODE_PACKAGE_INSTALL_PERMISSION_REQUIRED', 'This project needs package installation. Enable Package installation in MAX Code Control Center before running it.');
+      }
+      installDependencies = input.operation === 'INSTALL' || hasDependencies;
     } else {
+      if (input.operation === 'VERIFY') throw new ApiError(422, 'PYTHON_VERIFY_NOT_SUPPORTED', 'The combined VERIFY operation is currently supported for Node.js projects only.');
       try {
         validatePythonProject(files.map(file => file.path), input.operation);
       } catch (error) {
         throw new ApiError(422, 'PYTHON_PROJECT_INVALID', error instanceof Error ? error.message : 'The Python project is invalid.');
       }
       packageManager = 'pip';
+      const hasPythonDependencies = files.some(file => file.path === 'requirements.txt' || file.path === 'pyproject.toml');
+      if (hasPythonDependencies && !codeSettings.allowPackageInstallation) throw new ApiError(403, 'MAX_CODE_PACKAGE_INSTALL_PERMISSION_REQUIRED', 'This Python project needs package installation. Enable Package installation in MAX Code Control Center before running it.');
+      installDependencies = hasPythonDependencies || input.operation === 'INSTALL';
     }
+    if (installDependencies && !codeSettings.allowPackageInstallation) throw new ApiError(403, 'MAX_CODE_PACKAGE_INSTALL_PERMISSION_REQUIRED', 'Package installation is disabled in MAX Code Control Center.');
     const activeCount = await prisma.codeExecutionJob.count({
       where: { userId: user.id, status: { in: ['QUEUED', 'CLAIMED', 'RUNNING', 'CANCEL_REQUESTED'] } }
     });
@@ -123,7 +144,7 @@ userRouter.post('/workspaces/:workspaceId/jobs', async (req: AuthenticatedReques
     const job = await prisma.codeExecutionJob.create({
       data: {
         workspaceId, userId: user.id, authSubject: req.auth!.subject,
-        runtime: input.runtime, operation: input.operation, packageManager,
+        runtime: input.runtime, operation: input.operation, packageManager, installDependencies,
         sourceSnapshot: files.map(file => ({ path: file.path, content: file.content })),
         idempotencyKey, usageIdempotencyKey: reservation.idempotencyKey,
         stage: input.runtime === 'PYTHON' ? 'Queued for isolated Python execution' : 'Queued for isolated Node.js execution'
@@ -199,7 +220,7 @@ userRouter.post('/jobs/:jobId/cancel', async (req: AuthenticatedRequest, res, ne
         data: { status: 'CANCELLED', stage: 'Cancelled before execution', completedAt: new Date(), leaseToken: null, leaseExpiresAt: null }
       });
       if (result.count === 1) {
-        await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
+        if (job.billable) await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
         res.json({ data: { id: jobId, status: 'CANCELLED' } });
         return;
       }
@@ -221,7 +242,7 @@ workerRouter.post('/claim', async (req, res, next) => {
     const now = new Date();
     const expired = await prisma.codeExecutionJob.findMany({
       where: { status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { lt: now } },
-      select: { id: true, attempt: true, authSubject: true, usageIdempotencyKey: true }
+      select: { id: true, attempt: true, authSubject: true, usageIdempotencyKey: true, billable: true }
     });
     for (const item of expired) {
       if (item.attempt >= 3) {
@@ -235,7 +256,7 @@ workerRouter.post('/claim', async (req, res, next) => {
           }
         });
         if (failed.count === 1) {
-          await releaseMaxCodeUsage({ authSubject: item.authSubject, idempotencyKey: item.usageIdempotencyKey });
+          if (item.billable) await releaseMaxCodeUsage({ authSubject: item.authSubject, idempotencyKey: item.usageIdempotencyKey });
           await prisma.codeExecutionEvent.create({
             data: { jobId: item.id, type: 'DIAGNOSTIC', stage: 'Worker lease attempts exhausted', message: 'Execution stopped after three worker lease attempts.' }
           });
@@ -272,7 +293,7 @@ workerRouter.post('/claim', async (req, res, next) => {
     if (claimed.count !== 1) { res.status(204).send(); return; }
     const job = await prisma.codeExecutionJob.findUnique({
       where: { id: candidate.id },
-      select: { id: true, runtime: true, operation: true, packageManager: true, attempt: true, createdAt: true }
+      select: { id: true, runtime: true, operation: true, packageManager: true, installDependencies: true, attempt: true, createdAt: true }
     });
     await prisma.codeExecutionEvent.create({
       data: { jobId: candidate.id, type: 'STAGE', stage: 'Worker claimed job', progress: 2, message: 'An isolated worker claimed this execution job.' }
@@ -288,7 +309,7 @@ workerRouter.get('/:jobId/source', async (req, res, next) => {
     const leaseToken = leaseTokenSchema.parse(req.header('x-max-code-execution-lease-token'));
     const job = await prisma.codeExecutionJob.findFirst({
       where: { id: jobId, workerId, leaseToken, status: { in: ['CLAIMED', 'RUNNING'] }, leaseExpiresAt: { gt: new Date() } },
-      select: { id: true, runtime: true, operation: true, packageManager: true, sourceSnapshot: true }
+      select: { id: true, runtime: true, operation: true, packageManager: true, installDependencies: true, sourceSnapshot: true }
     });
     if (!job) throw new ApiError(409, 'CODE_EXECUTION_LEASE_INVALID', 'The worker lease is expired or no longer valid.');
     res.json({ data: job });
@@ -511,7 +532,7 @@ workerRouter.post('/:jobId/complete', async (req, res, next) => {
       });
     });
     
-    if (!success && input.exitCode === -1) {
+    if (!success && input.exitCode === -1 && job.billable) {
       await releaseMaxCodeUsage({ authSubject: job.authSubject, idempotencyKey: job.usageIdempotencyKey });
     }
     res.json({ success: true, data: { status: success ? 'SUCCEEDED' : 'FAILED' } });
