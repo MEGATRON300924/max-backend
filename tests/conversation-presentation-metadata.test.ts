@@ -14,10 +14,10 @@ describe('conversation presentation metadata', () => {
     expect(route).toContain('persistedActivityEvents.length > 12');
     expect(route).toContain('activityEvents: jsonMetadata(persistedActivityEvents)');
   });
-});
 
   it('accepts and updates saved card-only messages without duplicating server messages', () => {
     expect(route).toContain("content: z.string().trim().max(20000).optional().default('')");
     expect(route).toContain('A message, attachment or saved card is required.');
     expect(route).toContain('if (!savedMessage && /^[0-9a-f]{8}-');
   });
+});
