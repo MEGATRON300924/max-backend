@@ -11,7 +11,7 @@ describe('conversation presentation metadata', () => {
 
   it('persists a bounded, sanitized activity event history with assistant messages', () => {
     expect(route).toContain('const persistedActivityEvents: Record<string, unknown>[] = [];');
-    expect(route).toContain('persistedActivityEvents.length > 24');
+    expect(route).toContain('persistedActivityEvents.length > 12');
     expect(route).toContain('activityEvents: jsonMetadata(persistedActivityEvents)');
   });
 });
