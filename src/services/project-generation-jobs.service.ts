@@ -191,7 +191,9 @@ async function processJob(jobId: string) {
         );
         const repaired = generatedProjectResponseSchema.parse(JSON.parse(repair.text));
         const repairedUpdates = prepareUpdates(repaired.files, source);
-        updates = new Map([...updates, ...repairedUpdates]);
+        const combinedUpdates = new Map(updates);
+        for (const [filePath, file] of repairedUpdates) combinedUpdates.set(filePath, file);
+        updates = prepareUpdates([...combinedUpdates.values()], source);
         result = { summary: repaired.summary || result.summary, files: [...updates.values()].map(file => ({ path: file.path, content: file.content })) };
         qualityReport = addRuntimeVerificationReason(
           evaluateProjectQuality(combineProjectFiles(source, updates), [...updates.keys()]),
