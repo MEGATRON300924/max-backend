@@ -7,7 +7,7 @@ from app import main
 
 class FakeEngine:
     def get_voices(self):
-        return ["af_sarah", "am_adam", "am_michael"]
+        return ["af_sarah", "am_adam", "am_eric", "am_michael"]
 
     def create(self, text, voice, speed, lang):
         assert text == "Hello from MAX"
@@ -20,9 +20,9 @@ class FakeEngine:
 @pytest.fixture()
 def client(monkeypatch):
     monkeypatch.setattr(main, "API_KEY", "test-service-token-with-at-least-32-characters")
-    monkeypatch.setattr(main, "DEFAULT_VOICE", "am_adam")
+    monkeypatch.setattr(main, "DEFAULT_VOICE", "am_eric")
     monkeypatch.setattr(main, "_engine", FakeEngine())
-    monkeypatch.setattr(main, "_available_voices", {"af_sarah", "am_adam", "am_michael"})
+    monkeypatch.setattr(main, "_available_voices", {"af_sarah", "am_adam", "am_eric", "am_michael"})
     with TestClient(main.app) as test_client:
         yield test_client
 
@@ -37,8 +37,8 @@ def test_voice_inventory_requires_service_token(client):
     assert client.get("/v1/audio/voices").status_code == 401
     response = client.get("/v1/audio/voices", headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"})
     assert response.status_code == 200
-    assert "am_adam" in response.json()["voices"]
-    assert response.json()["defaultVoice"] == "am_adam"
+    assert "am_eric" in response.json()["voices"]
+    assert response.json()["defaultVoice"] == "am_eric"
 
 
 def test_speech_returns_wav_and_requires_service_token(client):
