@@ -74,7 +74,7 @@ def split_text(text: str, max_chars: int = MAX_CHUNK_CHARS) -> list[str]:
     if max_chars < 1:
         raise ValueError("max_chars must be positive")
 
-    sentences = re.split(r"(?<=[.!?])\\s+", normalized)
+    sentences = re.split(r"(?<=[.!?])\s+", normalized)
     chunks: list[str] = []
     current = ""
 
