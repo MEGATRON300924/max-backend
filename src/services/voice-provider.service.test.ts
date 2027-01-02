@@ -33,7 +33,7 @@ describe('MAX voice provider adapter', () => {
     mocks.env.ELEVENLABS_VOICE_ID = 'eleven-voice';
     mocks.env.MAX_VOICE_ENGINE_URL = 'https://voice.internal';
     mocks.env.MAX_VOICE_ENGINE_TOKEN = 'kokoro-token';
-    mocks.env.MAX_VOICE_ENGINE_VOICE = 'am_adam';
+    mocks.env.MAX_VOICE_ENGINE_VOICE = 'am_eric';
     mocks.elevenLabs.mockResolvedValue({
       audio: Buffer.from('eleven-audio'),
       contentType: 'audio/mpeg',
