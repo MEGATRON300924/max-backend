@@ -6,6 +6,7 @@ import os
 import re
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
@@ -26,7 +27,16 @@ MIN_SPEED = 0.8
 
 _engine: Any | None = None
 _available_voices: set[str] = set()
+_nonverbal_assets: dict[str, tuple[np.ndarray, int]] = {}
 _synthesis_lock = threading.Lock()
+
+
+class SpeechSegment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["text", "event"]
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=MAX_TEXT_CHARS)] | None = None
+    event: Literal["laugh"] | None = None
 
 
 class SpeechRequest(BaseModel):
@@ -36,6 +46,7 @@ class SpeechRequest(BaseModel):
     voice: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)] | None = None
     speed: float = Field(default=1.0, ge=MIN_SPEED, le=MAX_SPEED)
     language: Literal["en-us", "en-gb"] = "en-us"
+    segments: list[SpeechSegment] | None = Field(default=None, max_length=64)
 
 
 def _split_long_sentence(sentence: str, max_chars: int) -> list[str]:
@@ -100,6 +111,29 @@ def split_text(text: str, max_chars: int = MAX_CHUNK_CHARS) -> list[str]:
     return chunks
 
 
+def _load_nonverbal_assets() -> None:
+    global _nonverbal_assets
+    asset_path = Path(__file__).resolve().parent.parent / "assets" / "nonverbal" / "laugh.ogg"
+    if not asset_path.is_file():
+        _nonverbal_assets = {}
+        return
+    samples, sample_rate = sf.read(asset_path, dtype="float32")
+    if samples.ndim > 1:
+        samples = samples.mean(axis=1)
+    _nonverbal_assets = {"laugh": (np.asarray(samples, dtype=np.float32).reshape(-1), int(sample_rate))}
+
+
+def _resample_audio(samples: np.ndarray, source_rate: int, target_rate: int) -> np.ndarray:
+    if source_rate == target_rate:
+        return samples
+    if samples.size < 2:
+        return np.repeat(samples, max(1, int(round(target_rate / source_rate)))).astype(np.float32)
+    target_length = max(1, int(round(samples.size * target_rate / source_rate)))
+    source_positions = np.arange(samples.size, dtype=np.float32)
+    target_positions = np.linspace(0, samples.size - 1, target_length, dtype=np.float32)
+    return np.interp(target_positions, source_positions, samples).astype(np.float32)
+
+
 def _load_engine() -> None:
     global _engine, _available_voices
     if len(API_KEY) < 32:
@@ -117,6 +151,7 @@ def _load_engine() -> None:
         raise RuntimeError("MAX_VOICE_ID is not present in the installed voice pack")
     _engine = instance
     _available_voices = voices
+    _load_nonverbal_assets()
 
 
 @asynccontextmanager
@@ -150,7 +185,7 @@ def health() -> dict[str, Any]:
 def readiness() -> dict[str, Any]:
     if _engine is None:
         raise HTTPException(status_code=503, detail="Voice model is not ready")
-    return {"status": "ready", "engine": "max-kokoro-onnx", "voiceCount": len(_available_voices)}
+    return {"status": "ready", "engine": "max-kokoro-onnx", "voiceCount": len(_available_voices), "nonverbalEvents": sorted(_nonverbal_assets)}
 
 
 @app.get("/v1/audio/voices", dependencies=[Depends(require_service_token)])
@@ -169,32 +204,55 @@ def synthesize(request: SpeechRequest) -> Response:
     if voice not in _available_voices:
         raise HTTPException(status_code=422, detail="Requested voice is not available")
 
+    segments = request.segments or [SpeechSegment(type="text", text=request.input)]
+    text_length = sum(len(segment.text or "") for segment in segments if segment.type == "text")
+    if text_length > MAX_TEXT_CHARS:
+        raise HTTPException(status_code=422, detail="Speech segments exceed the text limit")
+
     try:
-        chunks = split_text(request.input)
         audio_parts: list[np.ndarray] = []
         sample_rate: int | None = None
+        text_chunks = 0
+        event_count = 0
 
         # The ONNX session is shared by requests. Serialize inference until concurrency
         # benchmarks prove a higher parallelism level is safe for the selected CPU plan.
         with _synthesis_lock:
-            for index, chunk in enumerate(chunks):
-                samples, chunk_sample_rate = _engine.create(
-                    chunk,
-                    voice=voice,
-                    speed=request.speed,
-                    lang=request.language,
-                )
-                if sample_rate is not None and chunk_sample_rate != sample_rate:
-                    raise RuntimeError("The speech engine changed sample rate between chunks")
-                sample_rate = chunk_sample_rate
-                if index:
-                    audio_parts.append(
-                        np.zeros(int(sample_rate * CHUNK_PAUSE_SECONDS), dtype=np.float32)
-                    )
-                audio_parts.append(np.asarray(samples, dtype=np.float32).reshape(-1))
+            for segment in segments:
+                if segment.type == "text":
+                    for chunk in split_text(segment.text or ""):
+                        samples, chunk_sample_rate = _engine.create(
+                            chunk,
+                            voice=voice,
+                            speed=request.speed,
+                            lang=request.language,
+                        )
+                        if sample_rate is not None and chunk_sample_rate != sample_rate:
+                            raise RuntimeError("The speech engine changed sample rate between chunks")
+                        sample_rate = chunk_sample_rate
+                        if audio_parts:
+                            audio_parts.append(
+                                np.zeros(int(sample_rate * CHUNK_PAUSE_SECONDS), dtype=np.float32)
+                            )
+                        audio_parts.append(np.asarray(samples, dtype=np.float32).reshape(-1))
+                        text_chunks += 1
+                elif segment.type == "event":
+                    if not segment.event or segment.event not in _nonverbal_assets:
+                        raise HTTPException(status_code=422, detail="Requested non-verbal event is unavailable")
+                    event_samples, event_rate = _nonverbal_assets[segment.event]
+                    target_rate = sample_rate or 24000
+                    event_samples = _resample_audio(event_samples, event_rate, target_rate)
+                    if sample_rate is None:
+                        sample_rate = target_rate
+                    if audio_parts:
+                        audio_parts.append(
+                            np.zeros(int(sample_rate * 0.10), dtype=np.float32)
+                        )
+                    audio_parts.append(event_samples)
+                    event_count += 1
 
         if not audio_parts or sample_rate is None:
-            raise RuntimeError("The speech engine returned no audio chunks")
+            raise RuntimeError("The speech engine returned no audio segments")
         combined_samples = np.concatenate(audio_parts)
         output = io.BytesIO()
         sf.write(output, combined_samples, sample_rate, format="WAV", subtype="PCM_16")
@@ -213,7 +271,8 @@ def synthesize(request: SpeechRequest) -> Response:
         headers={
             "Cache-Control": "no-store",
             "X-Sample-Rate": str(sample_rate),
-            "X-MAX-Voice-Chunks": str(len(chunks)),
+            "X-MAX-Voice-Chunks": str(text_chunks),
+            "X-MAX-Voice-Events": str(event_count),
             "X-MAX-Voice-Engine": "kokoro-onnx-int8",
         },
     )
