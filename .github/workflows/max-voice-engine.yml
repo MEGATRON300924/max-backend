@@ -43,7 +43,7 @@ jobs:
             -e MAX_VOICE_ID=am_eric \
             max-voice-engine:ci
           if [ "$?" -ne 0 ]; then
-            echo "### Render 0.5 CPU / 512 MB probe: container failed to start" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Render 0.5 CPU / 512 MB probe: container failed to start" | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -60,33 +60,33 @@ jobs:
           STARTUP_SECONDS=$((READY_AT - STARTED_AT))
 
           if [ "$READY" -ne 1 ]; then
-            echo "### Render free-tier probe: model did not become ready within 90 seconds" >> "$GITHUB_STEP_SUMMARY"
-            docker inspect max-voice-free-probe --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' >> "$GITHUB_STEP_SUMMARY"
-            docker logs max-voice-free-probe 2>&1 | tail -n 50
-            docker rm -f max-voice-free-probe >/dev/null 2>&1
+            echo "### Render 0.5 CPU / 512 MB probe: model did not become ready within 90 seconds" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker inspect max-voice-starter-probe --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' | tee -a "$GITHUB_STEP_SUMMARY"
+            docker logs max-voice-starter-probe 2>&1 | tail -n 50
+            docker rm -f max-voice-starter-probe >/dev/null 2>&1
             exit 0
           fi
 
-          SYNTH_SECONDS=$(curl -sS --max-time 40 -o /tmp/max-voice-free-probe.wav -w '%{time_total}' \
+          SYNTH_SECONDS=$(curl -sS --max-time 40 -o /tmp/max-voice-starter-probe.wav -w '%{time_total}' \
             -H "X-MAX-Voice-Token: $TOKEN" \
             -H 'Content-Type: application/json' \
             -d '{"input":"What will you use MAX AI for?","voice":"am_eric","speed":1.0,"language":"en-us"}' \
             http://127.0.0.1:8000/v1/audio/speech)
           SYNTH_STATUS=$?
-          MEMORY=$(docker stats --no-stream --format '{{.MemUsage}}' max-voice-free-probe 2>/dev/null)
-          if [ "$SYNTH_STATUS" -eq 0 ] && [ -s /tmp/max-voice-free-probe.wav ] && \
-             python -c "from pathlib import Path; p=Path('/tmp/max-voice-free-probe.wav'); assert p.read_bytes()[:4] == b'RIFF'"; then
-            echo "### Render free-tier probe: passed" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Startup to ready: ${STARTUP_SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Speech synthesis: ${SYNTH_SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Container memory after synthesis: ${MEMORY}" >> "$GITHUB_STEP_SUMMARY"
+          MEMORY=$(docker stats --no-stream --format '{{.MemUsage}}' max-voice-starter-probe 2>/dev/null)
+          if [ "$SYNTH_STATUS" -eq 0 ] && [ -s /tmp/max-voice-starter-probe.wav ] && \
+             python -c "from pathlib import Path; p=Path('/tmp/max-voice-starter-probe.wav'); assert p.read_bytes()[:4] == b'RIFF'"; then
+            echo "### Render 0.5 CPU / 512 MB probe: passed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Startup to ready: ${STARTUP_SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Speech synthesis: ${SYNTH_SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Container memory after synthesis: ${MEMORY}" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "### Render free-tier probe: synthesis failed" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Startup to ready: ${STARTUP_SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Container memory: ${MEMORY}" >> "$GITHUB_STEP_SUMMARY"
-            docker logs max-voice-free-probe 2>&1 | tail -n 50
+            echo "### Render 0.5 CPU / 512 MB probe: synthesis failed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Startup to ready: ${STARTUP_SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Container memory: ${MEMORY}" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker logs max-voice-starter-probe 2>&1 | tail -n 50
           fi
-          docker rm -f max-voice-free-probe >/dev/null 2>&1
+          docker rm -f max-voice-starter-probe >/dev/null 2>&1
 
   benchmark:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
