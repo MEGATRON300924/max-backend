@@ -3,10 +3,12 @@ from __future__ import annotations
 import hmac
 import io
 import os
+import re
 import threading
 from contextlib import asynccontextmanager
 from typing import Any, Literal
 
+import numpy as np
 import soundfile as sf
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
@@ -16,7 +18,9 @@ MODEL_PATH = os.getenv("MAX_VOICE_MODEL_PATH", "/models/kokoro-v1.0.int8.onnx")
 VOICES_PATH = os.getenv("MAX_VOICE_VOICES_PATH", "/models/voices-v1.0.bin")
 API_KEY = os.getenv("MAX_VOICE_API_KEY", "")
 DEFAULT_VOICE = os.getenv("MAX_VOICE_ID", "am_eric")
-MAX_TEXT_CHARS = int(os.getenv("MAX_VOICE_MAX_TEXT_CHARS", "4000"))
+MAX_TEXT_CHARS = int(os.getenv("MAX_VOICE_MAX_TEXT_CHARS", "10000"))
+MAX_CHUNK_CHARS = 3500
+CHUNK_PAUSE_SECONDS = 0.18
 MAX_SPEED = 1.2
 MIN_SPEED = 0.8
 
@@ -32,6 +36,68 @@ class SpeechRequest(BaseModel):
     voice: Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=80)] | None = None
     speed: float = Field(default=1.0, ge=MIN_SPEED, le=MAX_SPEED)
     language: Literal["en-us", "en-gb"] = "en-us"
+
+
+def _split_long_sentence(sentence: str, max_chars: int) -> list[str]:
+    words = sentence.split()
+    chunks: list[str] = []
+    current: list[str] = []
+    current_length = 0
+
+    for word in words:
+        if len(word) > max_chars:
+            if current:
+                chunks.append(" ".join(current))
+                current = []
+                current_length = 0
+            chunks.extend(word[index:index + max_chars] for index in range(0, len(word), max_chars))
+            continue
+
+        next_length = current_length + (1 if current else 0) + len(word)
+        if current and next_length > max_chars:
+            chunks.append(" ".join(current))
+            current = [word]
+            current_length = len(word)
+        else:
+            current.append(word)
+            current_length = next_length
+
+    if current:
+        chunks.append(" ".join(current))
+    return chunks
+
+
+def split_text(text: str, max_chars: int = MAX_CHUNK_CHARS) -> list[str]:
+    normalized = text.strip()
+    if not normalized:
+        return []
+    if max_chars < 1:
+        raise ValueError("max_chars must be positive")
+
+    sentences = re.split(r"(?<=[.!?])\\s+", normalized)
+    chunks: list[str] = []
+    current = ""
+
+    for sentence in sentences:
+        if not sentence:
+            continue
+        if len(sentence) > max_chars:
+            if current:
+                chunks.append(current)
+                current = ""
+            chunks.extend(_split_long_sentence(sentence, max_chars))
+            continue
+
+        candidate = f"{current} {sentence}".strip()
+        if current and len(candidate) > max_chars:
+            chunks.append(current)
+            current = sentence
+        else:
+            current = candidate
+
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def _load_engine() -> None:
@@ -104,17 +170,34 @@ def synthesize(request: SpeechRequest) -> Response:
         raise HTTPException(status_code=422, detail="Requested voice is not available")
 
     try:
+        chunks = split_text(request.input)
+        audio_parts: list[np.ndarray] = []
+        sample_rate: int | None = None
+
         # The ONNX session is shared by requests. Serialize inference until concurrency
         # benchmarks prove a higher parallelism level is safe for the selected CPU plan.
         with _synthesis_lock:
-            samples, sample_rate = _engine.create(
-                request.input,
-                voice=voice,
-                speed=request.speed,
-                lang=request.language,
-            )
+            for index, chunk in enumerate(chunks):
+                samples, chunk_sample_rate = _engine.create(
+                    chunk,
+                    voice=voice,
+                    speed=request.speed,
+                    lang=request.language,
+                )
+                if sample_rate is not None and chunk_sample_rate != sample_rate:
+                    raise RuntimeError("The speech engine changed sample rate between chunks")
+                sample_rate = chunk_sample_rate
+                if index:
+                    audio_parts.append(
+                        np.zeros(int(sample_rate * CHUNK_PAUSE_SECONDS), dtype=np.float32)
+                    )
+                audio_parts.append(np.asarray(samples, dtype=np.float32).reshape(-1))
+
+        if not audio_parts or sample_rate is None:
+            raise RuntimeError("The speech engine returned no audio chunks")
+        combined_samples = np.concatenate(audio_parts)
         output = io.BytesIO()
-        sf.write(output, samples, sample_rate, format="WAV", subtype="PCM_16")
+        sf.write(output, combined_samples, sample_rate, format="WAV", subtype="PCM_16")
         audio = output.getvalue()
         if not audio:
             raise RuntimeError("The speech engine returned an empty audio buffer")
@@ -130,6 +213,7 @@ def synthesize(request: SpeechRequest) -> Response:
         headers={
             "Cache-Control": "no-store",
             "X-Sample-Rate": str(sample_rate),
+            "X-MAX-Voice-Chunks": str(len(chunks)),
             "X-MAX-Voice-Engine": "kokoro-onnx-int8",
         },
     )
