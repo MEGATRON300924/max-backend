@@ -15,7 +15,7 @@ from typing_extensions import Annotated
 MODEL_PATH = os.getenv("MAX_VOICE_MODEL_PATH", "/models/kokoro-v1.0.int8.onnx")
 VOICES_PATH = os.getenv("MAX_VOICE_VOICES_PATH", "/models/voices-v1.0.bin")
 API_KEY = os.getenv("MAX_VOICE_API_KEY", "")
-DEFAULT_VOICE = os.getenv("MAX_VOICE_ID", "am_adam")
+DEFAULT_VOICE = os.getenv("MAX_VOICE_ID", "am_eric")
 MAX_TEXT_CHARS = int(os.getenv("MAX_VOICE_MAX_TEXT_CHARS", "4000"))
 MAX_SPEED = 1.2
 MIN_SPEED = 0.8
