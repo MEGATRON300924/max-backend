@@ -37,6 +37,12 @@ def test_health_is_public_and_reports_loaded_engine(client):
     assert response.json()["loaded"] is True
 
 
+def test_readiness_reports_loaded_nonverbal_events(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert "laugh" in response.json()["nonverbalEvents"]
+
+
 def test_voice_inventory_requires_service_token(client):
     assert client.get("/v1/audio/voices").status_code == 401
     response = client.get("/v1/audio/voices", headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"})
