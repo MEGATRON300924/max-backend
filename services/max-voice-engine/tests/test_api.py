@@ -6,12 +6,15 @@ from app import main
 
 
 class FakeEngine:
+    def __init__(self):
+        self.calls = []
+
     def get_voices(self):
         return ["af_sarah", "am_adam", "am_eric", "am_michael"]
 
     def create(self, text, voice, speed, lang):
-        assert text == "Hello from MAX"
-        assert voice == "am_adam"
+        self.calls.append({"text": text, "voice": voice, "speed": speed, "lang": lang})
+        assert voice in {"am_adam", "am_eric", "am_michael"}
         assert speed == 1.0
         assert lang == "en-us"
         return np.zeros(2400, dtype=np.float32), 24000
@@ -73,3 +76,26 @@ def test_invalid_speed_is_rejected(client):
         headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"},
     )
     assert response.status_code == 422
+
+
+def test_split_text_keeps_chunks_within_limit_and_preserves_words():
+    text = ("MAX can help you build things. " * 180).strip()
+    chunks = main.split_text(text, max_chars=3500)
+    assert len(chunks) > 1
+    assert all(0 < len(chunk) <= 3500 for chunk in chunks)
+    assert " ".join(chunks).replace("  ", " ") == text
+
+
+def test_long_speech_is_chunked_and_returned_as_one_wav(client):
+    text = ("MAX can help you build things. " * 180).strip()
+    response = client.post(
+        "/v1/audio/speech",
+        json={"input": text, "voice": "am_eric", "speed": 1.0},
+        headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"},
+    )
+    assert response.status_code == 200
+    assert int(response.headers["x-max-voice-chunks"]) > 1
+    assert response.headers["content-type"] == "audio/wav"
+    assert response.content[:4] == b"RIFF"
+    assert len(main._engine.calls) > 1
+    assert all(len(call["text"]) <= main.MAX_CHUNK_CHARS for call in main._engine.calls)
