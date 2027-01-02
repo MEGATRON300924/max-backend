@@ -67,7 +67,7 @@ jobs:
             exit 0
           fi
 
-          SYNTH_SECONDS=$(curl -sS --max-time 60 -o /tmp/max-voice-free-probe.wav -w '%{time_total}' \
+          SYNTH_SECONDS=$(curl -sS --max-time 40 -o /tmp/max-voice-free-probe.wav -w '%{time_total}' \
             -H "X-MAX-Voice-Token: $TOKEN" \
             -H 'Content-Type: application/json' \
             -d '{"input":"What will you use MAX AI for?","voice":"am_eric","speed":1.0,"language":"en-us"}' \
