@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     ELEVENLABS_STT_MODEL: 'scribe_v2',
     MAX_VOICE_ENGINE_URL: 'https://voice.internal',
     MAX_VOICE_ENGINE_TOKEN: 'kokoro-token',
-    MAX_VOICE_ENGINE_VOICE: 'am_adam',
+    MAX_VOICE_ENGINE_VOICE: 'am_eric',
     MAX_VOICE_ENGINE_TIMEOUT_MS: 5000
   },
   elevenLabs: vi.fn()
@@ -33,7 +33,7 @@ describe('MAX voice provider adapter', () => {
     mocks.env.ELEVENLABS_VOICE_ID = 'eleven-voice';
     mocks.env.MAX_VOICE_ENGINE_URL = 'https://voice.internal';
     mocks.env.MAX_VOICE_ENGINE_TOKEN = 'kokoro-token';
-    mocks.env.MAX_VOICE_ENGINE_VOICE = 'am_adam';
+    mocks.env.MAX_VOICE_ENGINE_VOICE = 'am_eric';
     mocks.elevenLabs.mockResolvedValue({
       audio: Buffer.from('eleven-audio'),
       contentType: 'audio/mpeg',
@@ -48,7 +48,7 @@ describe('MAX voice provider adapter', () => {
     const result = await synthesizeVoiceResponse('Hello MAX');
     expect(result.provider).toBe('kokoro');
     expect(result.model).toBe('kokoro-onnx-int8');
-    expect(result.voiceId).toBe('am_adam');
+    expect(result.voiceId).toBe('am_eric');
     expect(mocks.elevenLabs).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledWith('https://voice.internal/v1/audio/speech', expect.objectContaining({
       method: 'POST',
@@ -57,7 +57,7 @@ describe('MAX voice provider adapter', () => {
     }));
     expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
       input: 'Hello MAX',
-      voice: 'am_adam',
+      voice: 'am_eric',
       language: 'en-us'
     });
   });
@@ -85,12 +85,34 @@ describe('MAX voice provider adapter', () => {
       primaryProvider: 'kokoro',
       fallbackProvider: 'elevenlabs',
       providers: {
-        kokoro: { configured: true, role: 'primary', voice: 'am_adam' },
+        kokoro: { configured: true, role: 'primary', voice: 'am_eric' },
         elevenlabs: { configured: true, role: 'fallback' }
       }
     });
     expect(JSON.stringify(status)).not.toContain('eleven-key');
     expect(JSON.stringify(status)).not.toContain('kokoro-token');
+  });
+
+
+  it('converts explicit laughter text into a non-verbal event segment', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockKokoroResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    await synthesizeVoiceResponse('Haha, that is funny!');
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(payload.input).toBe('Haha, that is funny!');
+    expect(payload.segments).toEqual([
+      { type: 'event', event: 'laugh' },
+      { type: 'text', text: 'that is funny!' }
+    ]);
+  });
+
+  it('leaves ordinary text unchanged without adding event segments', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockKokoroResponse());
+    vi.stubGlobal('fetch', fetchMock);
+    await synthesizeVoiceResponse('Hello MAX, I can help.');
+    const payload = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+    expect(payload.input).toBe('Hello MAX, I can help.');
+    expect(payload.segments).toBeUndefined();
   });
 
   it('rejects synthesis when no provider is configured', async () => {
