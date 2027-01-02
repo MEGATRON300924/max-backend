@@ -45,6 +45,11 @@ const schema = z.object({
   DISCORD_PUBLIC_KEY: z.string().regex(/^[a-f0-9]{64}$/i).optional(),
   DISCORD_STAFF_CHANNEL_ID: z.string().regex(/^\d{15,22}$/).default('1358871225119539303'),
   DISCORD_GATEWAY_ENABLED: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
+  // Private self-hosted Kokoro engine. Leave URL empty until the service is deployed.
+  MAX_VOICE_ENGINE_URL: z.union([z.string().url(), z.literal('')]).default(''),
+  MAX_VOICE_ENGINE_TOKEN: z.string().optional(),
+  MAX_VOICE_ENGINE_VOICE: z.string().min(2).max(80).default('am_adam'),
+  MAX_VOICE_ENGINE_TIMEOUT_MS: z.coerce.number().int().positive().max(120000).default(45000),
   ELEVENLABS_API_KEY: z.string().optional(),
   ELEVENLABS_VOICE_ID: z.string().optional(),
   ELEVENLABS_VOICE_1_ID: z.string().optional(),
