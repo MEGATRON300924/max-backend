@@ -32,25 +32,26 @@ type KokoroSpeechSegment =
   | { type: 'event'; event: 'laugh' };
 
 function buildKokoroSegments(text: string): KokoroSpeechSegment[] | undefined {
-  const expression = /\\b(?:ha(?:[\\s-]*ha)+|he(?:[\\s-]*he)+)\\b/giu;
+  const expression = /\b(?:ha(?:[\s-]*ha)+|he(?:[\s-]*he)+)\b/giu;
   const segments: KokoroSpeechSegment[] = [];
   let cursor = 0;
 
   for (const match of text.matchAll(expression)) {
     const start = match.index ?? cursor;
-    const before = text.slice(cursor, start).replace(/[\\s,;:]+$/u, '');
-    if (/[\\p{L}\\p{N}]/u.test(before)) segments.push({ type: 'text', text: before });
+    const before = text.slice(cursor, start).replace(/[\s,;:]+$/u, '');
+    if (/[\p{L}\p{N}]/u.test(before)) segments.push({ type: 'text', text: before });
     segments.push({ type: 'event', event: 'laugh' });
     cursor = start + match[0].length;
   }
 
-  const after = text.slice(cursor).replace(/^[\\s,;:]+/u, '').trim();
-  if (/[\\p{L}\\p{N}]/u.test(after)) segments.push({ type: 'text', text: after });
+  const after = text.slice(cursor).replace(/^[\s,;:]+/u, '').trim();
+  if (/[\p{L}\p{N}]/u.test(after)) segments.push({ type: 'text', text: after });
   return segments.some((segment) => segment.type === 'event') ? segments : undefined;
 }
 
 async function synthesizeWithKokoro(text: string): Promise<VoiceSynthesisResult> {
   if (!hasKokoro()) throw new ApiError(503, 'VOICE_NOT_CONFIGURED', 'The self-hosted MAX voice engine is not configured');
+  const speechSegments = buildKokoroSegments(text);
   let response: Response;
   try {
     response = await fetch(`${env.MAX_VOICE_ENGINE_URL.replace(/\/+$/, '')}/v1/audio/speech`, {
@@ -62,7 +63,7 @@ async function synthesizeWithKokoro(text: string): Promise<VoiceSynthesisResult>
       },
       body: JSON.stringify({
         input: text,
-        ...(buildKokoroSegments(text) ? { segments: buildKokoroSegments(text) } : {}),
+        ...(speechSegments ? { segments: speechSegments } : {}),
         voice: env.MAX_VOICE_ENGINE_VOICE,
         speed: 1,
         language: 'en-us'
