@@ -32,6 +32,62 @@ jobs:
       - name: Build Docker image
         run: docker build -t max-voice-engine:ci .
 
+      - name: Probe Render free-tier CPU and memory envelope
+        timeout-minutes: 6
+        run: |
+          set +e
+          TOKEN="test-max-voice-engine-token-0123456789abcdef"
+          docker run --detach --name max-voice-free-probe --memory=512m --cpus=0.1 \
+            -p 8000:8000 \
+            -e MAX_VOICE_API_KEY="$TOKEN" \
+            -e MAX_VOICE_ID=am_eric \
+            max-voice-engine:ci
+          if [ "$?" -ne 0 ]; then
+            echo "### Render free-tier probe: container failed to start" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          STARTED_AT=$(date +%s)
+          READY=0
+          for attempt in $(seq 1 180); do
+            if curl -fsS http://127.0.0.1:8000/ready >/tmp/max-voice-ready.json; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          READY_AT=$(date +%s)
+          STARTUP_SECONDS=$((READY_AT - STARTED_AT))
+
+          if [ "$READY" -ne 1 ]; then
+            echo "### Render free-tier probe: model did not become ready within 180 seconds" >> "$GITHUB_STEP_SUMMARY"
+            docker inspect max-voice-free-probe --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' >> "$GITHUB_STEP_SUMMARY"
+            docker logs max-voice-free-probe 2>&1 | tail -n 50
+            docker rm -f max-voice-free-probe >/dev/null 2>&1
+            exit 0
+          fi
+
+          SYNTH_SECONDS=$(curl -sS --max-time 120 -o /tmp/max-voice-free-probe.wav -w '%{time_total}' \
+            -H "X-MAX-Voice-Token: $TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d '{"input":"What will you use MAX AI for?","voice":"am_eric","speed":1.0,"language":"en-us"}' \
+            http://127.0.0.1:8000/v1/audio/speech)
+          SYNTH_STATUS=$?
+          MEMORY=$(docker stats --no-stream --format '{{.MemUsage}}' max-voice-free-probe 2>/dev/null)
+          if [ "$SYNTH_STATUS" -eq 0 ] && [ -s /tmp/max-voice-free-probe.wav ] && \
+             python -c "from pathlib import Path; p=Path('/tmp/max-voice-free-probe.wav'); assert p.read_bytes()[:4] == b'RIFF'":
+            echo "### Render free-tier probe: passed" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Startup to ready: ${STARTUP_SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Speech synthesis: ${SYNTH_SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Container memory after synthesis: ${MEMORY}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### Render free-tier probe: synthesis failed" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Startup to ready: ${STARTUP_SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
+            echo "- Container memory: ${MEMORY}" >> "$GITHUB_STEP_SUMMARY"
+            docker logs max-voice-free-probe 2>&1 | tail -n 50
+          fi
+          docker rm -f max-voice-free-probe >/dev/null 2>&1
+
   benchmark:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
