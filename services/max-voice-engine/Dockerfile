@@ -28,6 +28,7 @@ RUN useradd --create-home --uid 10001 appuser \
 USER appuser
 
 COPY --chown=appuser:appuser app ./app
+COPY --chown=appuser:appuser assets ./assets
 COPY --chown=appuser:appuser benchmark_voices.py ./benchmark_voices.py
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
