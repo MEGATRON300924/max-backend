@@ -7,11 +7,11 @@ from app import main
 
 class FakeEngine:
     def get_voices(self):
-        return ["af_sarah", "am_michael"]
+        return ["af_sarah", "am_adam", "am_michael"]
 
     def create(self, text, voice, speed, lang):
         assert text == "Hello from MAX"
-        assert voice == "am_michael"
+        assert voice == "am_adam"
         assert speed == 1.0
         assert lang == "en-us"
         return np.zeros(2400, dtype=np.float32), 24000
@@ -19,10 +19,10 @@ class FakeEngine:
 
 @pytest.fixture()
 def client(monkeypatch):
-    monkeypatch.setattr(main, "API_KEY", "test-service-token")
-    monkeypatch.setattr(main, "DEFAULT_VOICE", "af_sarah")
+    monkeypatch.setattr(main, "API_KEY", "test-service-token-with-at-least-32-characters")
+    monkeypatch.setattr(main, "DEFAULT_VOICE", "am_adam")
     monkeypatch.setattr(main, "_engine", FakeEngine())
-    monkeypatch.setattr(main, "_available_voices", {"af_sarah", "am_michael"})
+    monkeypatch.setattr(main, "_available_voices", {"af_sarah", "am_adam", "am_michael"})
     with TestClient(main.app) as test_client:
         yield test_client
 
@@ -35,19 +35,20 @@ def test_health_is_public_and_reports_loaded_engine(client):
 
 def test_voice_inventory_requires_service_token(client):
     assert client.get("/v1/audio/voices").status_code == 401
-    response = client.get("/v1/audio/voices", headers={"X-MAX-Voice-Token": "test-service-token"})
+    response = client.get("/v1/audio/voices", headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"})
     assert response.status_code == 200
-    assert "am_michael" in response.json()["voices"]
+    assert "am_adam" in response.json()["voices"]
+    assert response.json()["defaultVoice"] == "am_adam"
 
 
 def test_speech_returns_wav_and_requires_service_token(client):
-    payload = {"input": "Hello from MAX", "voice": "am_michael", "speed": 1.0}
+    payload = {"input": "Hello from MAX", "voice": "am_adam", "speed": 1.0}
     assert client.post("/v1/audio/speech", json=payload).status_code == 401
 
     response = client.post(
         "/v1/audio/speech",
         json=payload,
-        headers={"X-MAX-Voice-Token": "test-service-token"},
+        headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"},
     )
     assert response.status_code == 200
     assert response.headers["content-type"] == "audio/wav"
@@ -60,7 +61,7 @@ def test_unknown_voice_is_rejected(client):
     response = client.post(
         "/v1/audio/speech",
         json={"input": "Hello from MAX", "voice": "not-a-real-voice"},
-        headers={"X-MAX-Voice-Token": "test-service-token"},
+        headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"},
     )
     assert response.status_code == 422
 
@@ -69,6 +70,6 @@ def test_invalid_speed_is_rejected(client):
     response = client.post(
         "/v1/audio/speech",
         json={"input": "Hello from MAX", "speed": 2.0},
-        headers={"X-MAX-Voice-Token": "test-service-token"},
+        headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"},
     )
     assert response.status_code == 422

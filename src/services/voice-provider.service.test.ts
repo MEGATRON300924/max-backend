@@ -4,11 +4,13 @@ const mocks = vi.hoisted(() => ({
   env: {
     ELEVENLABS_API_KEY: 'eleven-key',
     ELEVENLABS_VOICE_ID: 'eleven-voice',
+    ELEVENLABS_VOICE_1_ID: '',
+    ELEVENLABS_VOICE_2_ID: '',
     ELEVENLABS_TTS_MODEL: 'eleven_multilingual_v2',
     ELEVENLABS_STT_MODEL: 'scribe_v2',
     MAX_VOICE_ENGINE_URL: 'https://voice.internal',
     MAX_VOICE_ENGINE_TOKEN: 'kokoro-token',
-    MAX_VOICE_ENGINE_VOICE: 'max-test',
+    MAX_VOICE_ENGINE_VOICE: 'am_adam',
     MAX_VOICE_ENGINE_TIMEOUT_MS: 5000
   },
   elevenLabs: vi.fn()
@@ -19,13 +21,19 @@ vi.mock('./voice.service.js', () => ({ synthesizeWithElevenLabs: mocks.elevenLab
 
 import { getVoiceProviderStatus, synthesizeVoiceResponse } from './voice-provider.service.js';
 
+function mockKokoroResponse(bytes = Buffer.from('RIFF-audio')) {
+  return new Response(bytes, { status: 200, headers: { 'content-type': 'audio/wav' } });
+}
+
 describe('MAX voice provider adapter', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.unstubAllGlobals();
     mocks.env.ELEVENLABS_API_KEY = 'eleven-key';
     mocks.env.ELEVENLABS_VOICE_ID = 'eleven-voice';
     mocks.env.MAX_VOICE_ENGINE_URL = 'https://voice.internal';
     mocks.env.MAX_VOICE_ENGINE_TOKEN = 'kokoro-token';
+    mocks.env.MAX_VOICE_ENGINE_VOICE = 'am_adam';
     mocks.elevenLabs.mockResolvedValue({
       audio: Buffer.from('eleven-audio'),
       contentType: 'audio/mpeg',
@@ -34,60 +42,55 @@ describe('MAX voice provider adapter', () => {
     });
   });
 
-  it('uses ElevenLabs as primary when configured', async () => {
-    const result = await synthesizeVoiceResponse('Hello MAX');
-    expect(result.provider).toBe('elevenlabs');
-    expect(result.model).toBe('eleven_multilingual_v2');
-    expect(result.audio.toString()).toBe('eleven-audio');
-    expect(mocks.elevenLabs).toHaveBeenCalledWith('Hello MAX', 'eleven-voice');
-  });
-
-  it('falls back to authenticated Kokoro when ElevenLabs fails', async () => {
-    mocks.elevenLabs.mockRejectedValueOnce(new Error('provider unavailable'));
-    const fetchMock = vi.fn().mockResolvedValue(new Response(Buffer.from('RIFF-audio'), {
-      status: 200,
-      headers: { 'content-type': 'audio/wav' }
-    }));
+  it('uses the self-hosted American male Kokoro voice as primary', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(mockKokoroResponse());
     vi.stubGlobal('fetch', fetchMock);
-    const result = await synthesizeVoiceResponse('Fallback speech');
+    const result = await synthesizeVoiceResponse('Hello MAX');
     expect(result.provider).toBe('kokoro');
     expect(result.model).toBe('kokoro-onnx-int8');
+    expect(result.voiceId).toBe('am_adam');
+    expect(mocks.elevenLabs).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledWith('https://voice.internal/v1/audio/speech', expect.objectContaining({
       method: 'POST',
       headers: expect.objectContaining({ 'X-MAX-Voice-Token': 'kokoro-token' }),
       signal: expect.any(AbortSignal)
     }));
-    const requestInit = fetchMock.mock.calls[0]?.[1];
-    expect(requestInit).toBeDefined();
-    expect(JSON.parse(String(requestInit?.body))).toMatchObject({
-      input: 'Fallback speech',
-      voice: 'max-test',
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toMatchObject({
+      input: 'Hello MAX',
+      voice: 'am_adam',
       language: 'en-us'
     });
   });
 
-  it('uses Kokoro as primary when ElevenLabs is not configured', async () => {
-    mocks.env.ELEVENLABS_API_KEY = '';
-    mocks.env.ELEVENLABS_VOICE_ID = '';
-    const fetchMock = vi.fn().mockResolvedValue(new Response(Buffer.from('RIFF-audio'), {
-      status: 200,
-      headers: { 'content-type': 'audio/wav' }
-    }));
-    vi.stubGlobal('fetch', fetchMock);
-    const result = await synthesizeVoiceResponse('Self-hosted speech');
-    expect(result.provider).toBe('kokoro');
-    expect(mocks.elevenLabs).not.toHaveBeenCalled();
+  it('uses ElevenLabs only as a fallback when Kokoro is unavailable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('private engine offline')));
+    const result = await synthesizeVoiceResponse('Fallback speech');
+    expect(result.provider).toBe('elevenlabs');
+    expect(mocks.elevenLabs).toHaveBeenCalledWith('Fallback speech', 'eleven-voice');
   });
 
-  it('reports provider readiness without exposing credentials', () => {
-    expect(getVoiceProviderStatus()).toMatchObject({
+  it('preserves the legacy ElevenLabs path until Kokoro is configured', async () => {
+    mocks.env.MAX_VOICE_ENGINE_URL = '';
+    mocks.env.MAX_VOICE_ENGINE_TOKEN = '';
+    const result = await synthesizeVoiceResponse('Legacy speech');
+    expect(result.provider).toBe('elevenlabs');
+    expect(mocks.elevenLabs).toHaveBeenCalledWith('Legacy speech', 'eleven-voice');
+  });
+
+  it('reports Kokoro as primary and never exposes provider credentials', () => {
+    const status = getVoiceProviderStatus();
+    expect(status).toMatchObject({
       speechToText: true,
       textToSpeech: true,
-      primaryProvider: 'elevenlabs',
-      fallbackProvider: 'kokoro'
+      primaryProvider: 'kokoro',
+      fallbackProvider: 'elevenlabs',
+      providers: {
+        kokoro: { configured: true, role: 'primary', voice: 'am_adam' },
+        elevenlabs: { configured: true, role: 'fallback' }
+      }
     });
-    expect(JSON.stringify(getVoiceProviderStatus())).not.toContain('eleven-key');
-    expect(JSON.stringify(getVoiceProviderStatus())).not.toContain('kokoro-token');
+    expect(JSON.stringify(status)).not.toContain('eleven-key');
+    expect(JSON.stringify(status)).not.toContain('kokoro-token');
   });
 
   it('rejects synthesis when no provider is configured', async () => {

@@ -15,7 +15,7 @@ from typing_extensions import Annotated
 MODEL_PATH = os.getenv("MAX_VOICE_MODEL_PATH", "/models/kokoro-v1.0.int8.onnx")
 VOICES_PATH = os.getenv("MAX_VOICE_VOICES_PATH", "/models/voices-v1.0.bin")
 API_KEY = os.getenv("MAX_VOICE_API_KEY", "")
-DEFAULT_VOICE = os.getenv("MAX_VOICE_ID", "af_sarah")
+DEFAULT_VOICE = os.getenv("MAX_VOICE_ID", "am_adam")
 MAX_TEXT_CHARS = int(os.getenv("MAX_VOICE_MAX_TEXT_CHARS", "4000"))
 MAX_SPEED = 1.2
 MIN_SPEED = 0.8
@@ -36,8 +36,8 @@ class SpeechRequest(BaseModel):
 
 def _load_engine() -> None:
     global _engine, _available_voices
-    if not API_KEY:
-        raise RuntimeError("MAX_VOICE_API_KEY must be configured before starting the voice engine")
+    if len(API_KEY) < 32:
+        raise RuntimeError("MAX_VOICE_API_KEY must be a 32+ character secret before starting the voice engine")
     if not os.path.isfile(MODEL_PATH) or not os.path.isfile(VOICES_PATH):
         raise RuntimeError("Kokoro model assets are missing; check MAX_VOICE_MODEL_PATH and MAX_VOICE_VOICES_PATH")
 
@@ -69,7 +69,7 @@ app = FastAPI(
 
 
 def require_service_token(x_max_voice_token: str | None = Header(default=None)) -> None:
-    if not API_KEY:
+    if len(API_KEY) < 32:
         raise HTTPException(status_code=503, detail="Voice engine authentication is not configured")
     if not x_max_voice_token or not hmac.compare_digest(x_max_voice_token, API_KEY):
         raise HTTPException(status_code=401, detail="Invalid voice engine token")
