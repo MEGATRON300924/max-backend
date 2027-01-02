@@ -48,7 +48,7 @@ const schema = z.object({
   // Private self-hosted Kokoro engine. Leave URL empty until the service is deployed.
   MAX_VOICE_ENGINE_URL: z.union([z.string().url(), z.literal('')]).default(''),
   MAX_VOICE_ENGINE_TOKEN: z.string().optional(),
-  MAX_VOICE_ENGINE_VOICE: z.string().min(2).max(80).default('am_adam'),
+  MAX_VOICE_ENGINE_VOICE: z.string().min(2).max(80).default('am_eric'),
   MAX_VOICE_ENGINE_TIMEOUT_MS: z.coerce.number().int().positive().max(120000).default(45000),
   ELEVENLABS_API_KEY: z.string().optional(),
   ELEVENLABS_VOICE_ID: z.string().optional(),
