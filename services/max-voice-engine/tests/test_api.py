@@ -26,6 +26,7 @@ def client(monkeypatch):
     monkeypatch.setattr(main, "DEFAULT_VOICE", "am_eric")
     monkeypatch.setattr(main, "_engine", FakeEngine())
     monkeypatch.setattr(main, "_available_voices", {"af_sarah", "am_adam", "am_eric", "am_michael"})
+    monkeypatch.setattr(main, "_nonverbal_assets", {"laugh": (np.zeros(2400, dtype=np.float32), 24000)})
     with TestClient(main.app) as test_client:
         yield test_client
 
@@ -99,3 +100,36 @@ def test_long_speech_is_chunked_and_returned_as_one_wav(client):
     assert response.content[:4] == b"RIFF"
     assert len(main._engine.calls) > 1
     assert all(len(call["text"]) <= main.MAX_CHUNK_CHARS for call in main._engine.calls)
+
+
+
+def test_laughter_event_is_inserted_into_the_wav(client):
+    response = client.post(
+        "/v1/audio/speech",
+        json={
+            "input": "Haha, that is funny!",
+            "voice": "am_eric",
+            "segments": [
+                {"type": "event", "event": "laugh"},
+                {"type": "text", "text": "That is funny!"},
+            ],
+        },
+        headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"},
+    )
+    assert response.status_code == 200
+    assert response.headers["x-max-voice-events"] == "1"
+    assert response.headers["x-max-voice-chunks"] == "1"
+    assert response.content[:4] == b"RIFF"
+
+
+def test_unavailable_nonverbal_event_is_rejected(client, monkeypatch):
+    monkeypatch.setattr(main, "_nonverbal_assets", {})
+    response = client.post(
+        "/v1/audio/speech",
+        json={
+            "input": "Haha",
+            "segments": [{"type": "event", "event": "laugh"}],
+        },
+        headers={"X-MAX-Voice-Token": "test-service-token-with-at-least-32-characters"},
+    )
+    assert response.status_code == 422
