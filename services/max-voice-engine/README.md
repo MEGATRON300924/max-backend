@@ -17,7 +17,7 @@ This is a prototype foundation, not yet the production MAX Voice Engine. It does
 
 The service uses the 82M-parameter Kokoro model through the MIT-licensed `kokoro-onnx` runtime. The upstream Kokoro model weights are Apache-2.0. Keep the upstream model notices and runtime/dependency notices with any redistributed image. Model source: https://huggingface.co/hexgrad/Kokoro-82M. Runtime: https://github.com/thewh1teagle/kokoro-onnx.
 
-The initial default voice is a stock American male voice profile (`am_adam`) so the service can be smoke-tested. It is not the final MAX voice identity. Select a suitable licensed profile, then design an original MAX voice identity. Do not clone an identifiable person's voice without their explicit permission and rights to the recordings.
+The initial MAX voice baseline is the stock American male profile (`am_eric`). In the reference-line audition, its median fundamental frequency measured about 158.7 Hz versus about 162.2 Hz in the supplied reference. This is a useful pitch alignment, not proof of identical timbre or a voice clone. The profile remains configurable; do not clone an identifiable person's voice without their explicit permission and rights to the recordings.
 
 ## Local run
 
@@ -30,7 +30,7 @@ The initial default voice is a stock American male voice profile (`am_adam`) so 
 MAX_VOICE_API_KEY=replace-with-a-random-secret-of-at-least-32-characters
 MAX_VOICE_MODEL_PATH=./models/kokoro-v1.0.int8.onnx
 MAX_VOICE_VOICES_PATH=./models/voices-v1.0.bin
-MAX_VOICE_ID=am_adam
+MAX_VOICE_ID=am_eric
 ```
 
 5. Start the service: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
@@ -54,7 +54,7 @@ Send `X-MAX-Voice-Token` on the two `/v1/audio/*` endpoints. Example request:
 }
 ```
 
-The response is `audio/wav` with a PCM-16 WAV payload. The default voice is `am_adam` (American English, male); confirm it is present in the loaded voice pack using `GET /v1/audio/voices`.
+The response is `audio/wav` with a PCM-16 WAV payload. The default voice is `am_eric` (American English, male); confirm it is present in the loaded voice pack using `GET /v1/audio/voices`.
 
 ## Audition male voice profiles
 
@@ -66,7 +66,7 @@ To run the audition locally after downloading the pinned model assets:
 python benchmark_voices.py --output-dir voice-audition
 ```
 
-To audition only selected available American male profiles, pass `--voices am_adam,am_michael`. The benchmark is for listening and selection; its metadata is not an objective voice-quality score. The short reference phrase is useful for direct comparison, while the longer line reveals pacing and conversational character.
+To audition only selected available American male profiles, pass `--voices am_eric,am_michael`. The benchmark is for listening and selection; its metadata is not an objective voice-quality score. The short reference phrase is useful for direct comparison, while the longer line reveals pacing and conversational character.
 
 ## Render deployment plan (not yet deployed)
 
