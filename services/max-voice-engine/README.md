@@ -17,7 +17,7 @@ This is a prototype foundation, not yet the production MAX Voice Engine. It does
 
 The service uses the 82M-parameter Kokoro model through the MIT-licensed `kokoro-onnx` runtime. The upstream Kokoro model weights are Apache-2.0. Keep the upstream model notices and runtime/dependency notices with any redistributed image. Model source: https://huggingface.co/hexgrad/Kokoro-82M. Runtime: https://github.com/thewh1teagle/kokoro-onnx.
 
-The initial default voice is a temporary stock voice profile (`af_sarah`) so the service can be smoke-tested. It is not the final MAX voice identity. Select a suitable licensed profile, then design an original MAX voice identity. Do not clone an identifiable person's voice without their explicit permission and rights to the recordings.
+The initial default voice is a stock American male voice profile (`am_adam`) so the service can be smoke-tested. It is not the final MAX voice identity. Select a suitable licensed profile, then design an original MAX voice identity. Do not clone an identifiable person's voice without their explicit permission and rights to the recordings.
 
 ## Local run
 
@@ -27,10 +27,10 @@ The initial default voice is a temporary stock voice profile (`af_sarah`) so the
 4. Set environment variables:
 
 ```bash
-MAX_VOICE_API_KEY=replace-with-a-long-random-secret
+MAX_VOICE_API_KEY=replace-with-a-random-secret-of-at-least-32-characters
 MAX_VOICE_MODEL_PATH=./models/kokoro-v1.0.int8.onnx
 MAX_VOICE_VOICES_PATH=./models/voices-v1.0.bin
-MAX_VOICE_ID=af_sarah
+MAX_VOICE_ID=am_adam
 ```
 
 5. Start the service: `uvicorn app.main:app --host 0.0.0.0 --port 8000`.
@@ -54,7 +54,7 @@ Send `X-MAX-Voice-Token` on the two `/v1/audio/*` endpoints. Example request:
 }
 ```
 
-The response is `audio/wav` with a PCM-16 WAV payload.
+The response is `audio/wav` with a PCM-16 WAV payload. The default voice is `am_adam` (American English, male); confirm it is present in the loaded voice pack using `GET /v1/audio/voices`.
 
 ## Render deployment plan (not yet deployed)
 
