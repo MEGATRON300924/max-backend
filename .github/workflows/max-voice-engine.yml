@@ -144,6 +144,62 @@ jobs:
           fi
           docker rm -f max-voice-standard-probe >/dev/null 2>&1
 
+      - name: Probe 2 CPU and 2 GB shared VPS allocation
+        timeout-minutes: 4
+        run: |
+          set +e
+          TOKEN="test-max-voice-engine-token-0123456789abcdef"
+          docker run --detach --name max-voice-vps-probe --memory=2g --cpus=2 \
+            -p 8002:8000 \
+            -e MAX_VOICE_API_KEY="$TOKEN" \
+            -e MAX_VOICE_ID=am_eric \
+            max-voice-engine:ci
+          if [ "$?" -ne 0 ]; then
+            echo "### 2 CPU / 2 GB VPS probe: container failed to start" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          STARTED_AT=$(date +%s)
+          READY=0
+          for attempt in $(seq 1 90); do
+            if curl -fsS http://127.0.0.1:8002/ready 2>/dev/null >/tmp/max-voice-vps-ready.json; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          READY_AT=$(date +%s)
+          STARTUP_SECONDS=$((READY_AT - STARTED_AT))
+
+          if [ "$READY" -ne 1 ]; then
+            echo "### 2 CPU / 2 GB VPS probe: model did not become ready within 90 seconds" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker inspect max-voice-vps-probe --format 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}}' | tee -a "$GITHUB_STEP_SUMMARY"
+            docker logs max-voice-vps-probe 2>&1 | tail -n 50
+            docker rm -f max-voice-vps-probe >/dev/null 2>&1
+            exit 0
+          fi
+
+          SYNTH_SECONDS=$(curl -sS --max-time 40 -o /tmp/max-voice-vps-probe.wav -w '%{time_total}' \
+            -H "X-MAX-Voice-Token: $TOKEN" \
+            -H 'Content-Type: application/json' \
+            -d '{"input":"What will you use MAX AI for? I am here to help you build something useful.","voice":"am_eric","speed":1.0,"language":"en-us"}' \
+            http://127.0.0.1:8002/v1/audio/speech)
+          SYNTH_STATUS=$?
+          MEMORY=$(docker stats --no-stream --format '{{.MemUsage}}' max-voice-vps-probe 2>/dev/null)
+          if [ "$SYNTH_STATUS" -eq 0 ] && [ -s /tmp/max-voice-vps-probe.wav ] && \
+             python -c "from pathlib import Path; p=Path('/tmp/max-voice-vps-probe.wav'); assert p.read_bytes()[:4] == b'RIFF'"; then
+            echo "### 2 CPU / 2 GB VPS probe: passed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Startup to ready: ${STARTUP_SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Speech synthesis: ${SYNTH_SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Container memory after synthesis: ${MEMORY}" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "### 2 CPU / 2 GB VPS probe: synthesis failed" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Startup to ready: ${STARTUP_SECONDS}s" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "- Container memory: ${MEMORY}" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker logs max-voice-vps-probe 2>&1 | tail -n 50
+          fi
+          docker rm -f max-voice-vps-probe >/dev/null 2>&1
+
   benchmark:
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
