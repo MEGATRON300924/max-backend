@@ -75,7 +75,7 @@ jobs:
           SYNTH_STATUS=$?
           MEMORY=$(docker stats --no-stream --format '{{.MemUsage}}' max-voice-free-probe 2>/dev/null)
           if [ "$SYNTH_STATUS" -eq 0 ] && [ -s /tmp/max-voice-free-probe.wav ] && \
-             python -c "from pathlib import Path; p=Path('/tmp/max-voice-free-probe.wav'); assert p.read_bytes()[:4] == b'RIFF'":
+             python -c "from pathlib import Path; p=Path('/tmp/max-voice-free-probe.wav'); assert p.read_bytes()[:4] == b'RIFF'"; then
             echo "### Render free-tier probe: passed" >> "$GITHUB_STEP_SUMMARY"
             echo "- Startup to ready: ${STARTUP_SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
             echo "- Speech synthesis: ${SYNTH_SECONDS}s" >> "$GITHUB_STEP_SUMMARY"
