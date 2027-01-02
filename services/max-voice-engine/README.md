@@ -56,6 +56,18 @@ Send `X-MAX-Voice-Token` on the two `/v1/audio/*` endpoints. Example request:
 
 The response is `audio/wav` with a PCM-16 WAV payload. The default voice is `am_adam` (American English, male); confirm it is present in the loaded voice pack using `GET /v1/audio/voices`.
 
+## Audition male voice profiles
+
+The `max-voice-engine.yml` workflow generates comparable WAV samples for every American male (`am_*`) profile in the pinned Kokoro voice pack when a pull request changes this service. Download the `max-voice-audition` artifact from that workflow run. Each profile is synthesized with the same two lines: the reference phrase `What will you use MAX AI for?` and a longer conversational sample. The artifact includes a `manifest.json` with voice IDs, durations, sample rates, and basic audio levels.
+
+To run the audition locally after downloading the pinned model assets:
+
+```bash
+python benchmark_voices.py --output-dir voice-audition
+```
+
+To audition only selected available American male profiles, pass `--voices am_adam,am_michael`. The benchmark is for listening and selection; its metadata is not an objective voice-quality score. The short reference phrase is useful for direct comparison, while the longer line reveals pacing and conversational character.
+
 ## Render deployment plan (not yet deployed)
 
 Create a separate Render Docker web service from this repository:
