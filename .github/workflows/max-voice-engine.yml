@@ -67,6 +67,13 @@ jobs:
             exit 0
           fi
 
+          if ! grep -q '"laugh"' /tmp/max-voice-ready.json; then
+            echo "### Render 0.5 CPU / 512 MB probe: laugh asset was not loaded" | tee -a "$GITHUB_STEP_SUMMARY"
+            docker logs max-voice-starter-probe 2>&1 | tail -n 50
+            docker rm -f max-voice-starter-probe >/dev/null 2>&1
+            exit 0
+          fi
+
           SYNTH_SECONDS=$(curl -sS --max-time 40 -o /tmp/max-voice-starter-probe.wav -w '%{time_total}' \
             -H "X-MAX-Voice-Token: $TOKEN" \
             -H 'Content-Type: application/json' \
